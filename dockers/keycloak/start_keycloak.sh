@@ -1,4 +1,5 @@
 #!/bin/bash
+# Starts or restarts Keycloak in Docker with shared PostgreSQL and LeoBot theme settings.
 set -e
 
 # ==========================================

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Starts the development environment, including PostgreSQL, optional Keycloak,
+# seeded geo-place data, a Python virtual environment, and the FastAPI app.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

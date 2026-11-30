@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Imports or exports public.geo_places PostgreSQL data from a chosen folder.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

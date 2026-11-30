@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Stops the Keycloak Docker container if it is running.
 set -euo pipefail
 
 CONTAINER_NAME="${KEYCLOAK_CONTAINER_NAME:-keycloak}"

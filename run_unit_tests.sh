@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run all tests in ./tests: Python (pytest) and JavaScript (node --test *.test.cjs).
+# Runs all tests in ./tests: Python via pytest and JavaScript via node --test.
 # Extra arguments are forwarded to pytest, e.g.:
 #   ./run_unit_tests.sh -k nearby -x
 #   ./run_unit_tests.sh tests/test_nearby_places.py   (runs only that path)

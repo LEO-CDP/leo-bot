@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Logs and restarts the LeoBot chatbot and Dagster services under the service account.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

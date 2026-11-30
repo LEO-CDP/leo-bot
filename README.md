@@ -734,6 +734,26 @@ Attribution is appreciated but not required..
 
 ---
 
+## Shell scripts
+
+| Script | Purpose |
+| --- | --- |
+| [`dev_start.sh`](dev_start.sh) | Starts PostgreSQL, optional Keycloak and seed data, and the development FastAPI server. |
+| [`start_app.sh`](start_app.sh) | Starts PostgreSQL, Dagster, and LeoBot as managed background services. |
+| [`stop_app.sh`](stop_app.sh) | Stops managed and legacy LeoBot and Dagster processes. |
+| [`restart_app.sh`](restart_app.sh) | Stops and restarts LeoBot and Dagster under the configured service account. |
+| [`start_dagster.sh`](start_dagster.sh) | Starts PostgreSQL and Dagster in development or cluster mode. |
+| [`start-seeding-data.sh`](start-seeding-data.sh) | Applies the canonical schema and seeds or clears geo-place data. |
+| [`geo_places.sh`](geo_places.sh) | Imports or exports PostgreSQL geo-place data. |
+| [`run_unit_tests.sh`](run_unit_tests.sh) | Runs the Python pytest and JavaScript Node test suites. |
+| [`system_check_leobot.sh`](system_check_leobot.sh) | Checks application health and restarts it when it is unhealthy. |
+| [`remove_logs.sh`](remove_logs.sh) | Deletes dated LeoBot log files from the current log directory. |
+| [`dockers/pgsql/start_pgsql_pgvector.sh`](dockers/pgsql/start_pgsql_pgvector.sh) | Starts PostgreSQL/PostGIS/pgvector and initializes LeoBot databases and schemas. |
+| [`dockers/keycloak/start_keycloak.sh`](dockers/keycloak/start_keycloak.sh) | Starts or restarts the Keycloak Docker container. |
+| [`dockers/keycloak/stop_keycloak.sh`](dockers/keycloak/stop_keycloak.sh) | Stops the Keycloak Docker container. |
+
+---
+
 ## 💡 Vision
 
 LeoBot embodies the union of **Dataism** and **AI pragmatism** — an assistant that connects people and data through natural conversation.

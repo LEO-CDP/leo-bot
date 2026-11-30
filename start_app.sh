@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Starts PostgreSQL, Dagster, and the LeoBot FastAPI application as managed
+# background services, with optional database reset or data seeding.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

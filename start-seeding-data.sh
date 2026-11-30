@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Applies the canonical database schema and seeds geo-place data, with optional
+# destructive database clearing or recreation when explicitly confirmed.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
