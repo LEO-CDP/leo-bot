@@ -776,8 +776,8 @@ div.leobot-question .botui-message-content,
   .leobot-welcome {
     border: 1px solid rgba(255, 255, 255, 0.25);
     box-shadow: 0 12px 28px rgba(29, 48, 92, 0.12);
-    min-height: 102px;
-    padding: 0.8rem 0.95rem !important;
+    min-height: 48px;
+    padding: 0.7rem 0.9rem !important;
   }
 
   .leobot-brand-mark {
@@ -848,28 +848,44 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-welcome {
-    background-size: 9rem;
+    background-size: 6rem;
     margin-bottom: 0.75rem !important;
   }
 
   .leobot-welcome .row {
-    --bs-gutter-y: 0.75rem;
+    --bs-gutter-y: 0;
+    min-height: 0;
+  }
+
+  .leobot-welcome .col-12 {
+    align-items: center;
+    display: flex;
+    min-width: 0;
   }
 
   .leobot-eyebrow {
-    font-size: 0.68rem;
-    margin-bottom: 0.65rem !important;
+    flex: 0 0 auto;
+    font-size: 0.66rem;
+    margin-bottom: 0 !important;
+    margin-right: 0.6rem;
+  }
+
+  .leobot-welcome .leobot-eyebrow > span {
+    display: none;
   }
 
   .leobot-welcome h1 {
-    font-size: 1.4rem;
-    line-height: 1.14;
-    margin-bottom: 0.4rem !important;
+    font-size: 1rem;
+    line-height: 1.25;
+    margin-bottom: 0 !important;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .leobot-welcome p {
-    color: rgba(255, 255, 255, 0.82);
-    font-size: 0.76rem;
+    display: none;
   }
 
   .leobot-welcome .lead {
