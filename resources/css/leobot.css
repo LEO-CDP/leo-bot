@@ -865,9 +865,14 @@ div.leobot-question .botui-message-content,
 
   .leobot-eyebrow {
     flex: 0 0 auto;
-    font-size: 0.66rem;
+    font-size: 0.62rem;
     margin-bottom: 0 !important;
-    margin-right: 0.6rem;
+    margin-right: 0.4rem;
+  }
+
+  .leobot-welcome .leobot-eyebrow .bi {
+    font-size: 0.75rem;
+    margin-right: 0 !important;
   }
 
   .leobot-welcome .leobot-eyebrow > span {
@@ -875,13 +880,16 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-welcome h1 {
-    font-size: 1rem;
-    line-height: 1.25;
+    flex: 1 1 auto;
+    font-size: clamp(0.72rem, 3.1vw, 0.82rem);
+    font-weight: 700 !important;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
     margin-bottom: 0 !important;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
+    text-align: left;
+    white-space: normal;
   }
 
   .leobot-welcome p {
