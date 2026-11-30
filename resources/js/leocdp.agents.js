@@ -4,6 +4,8 @@
   window.LEO_UI_TEXTS = {
     vi: {
       help: "Trợ giúp",
+      mobileNavigation: "LEO",
+      newChat: "Cuộc trò chuyện mới",
       exploreWithContext: "Khám phá theo ngữ cảnh",
       heroTitle: "Khám phá địa điểm cùng LEO",
       heroDescription: "Hỏi về các địa điểm gần bạn, nhận gợi ý địa phương hoặc tiếp tục trò chuyện về địa điểm bạn đã chọn.",
@@ -74,6 +76,8 @@
     },
     en: {
       help: "Help",
+      mobileNavigation: "LEO",
+      newChat: "New chat",
       exploreWithContext: "Explore with context",
       heroTitle: "Explore Places with LEO",
       heroDescription: "Ask about nearby places, get local ideas, or continue a conversation about a place you selected.",
@@ -688,6 +692,23 @@
       : window.innerWidth <= 991;
   }
 
+  function activateMobilePanel(panelName) {
+    if (!isMobileViewport()) return;
+
+    $("[data-mobile-panel]").removeClass("is-mobile-active");
+    $("[data-mobile-panel='" + panelName + "']").addClass("is-mobile-active");
+    $("#leobot_sidebar").toggleClass("is-mobile-active", panelName !== "chat");
+    $("[data-mobile-nav-target]").removeClass("is-active");
+    $("[data-mobile-nav-target='" + panelName + "']").addClass("is-active");
+
+    var target = $("[data-mobile-panel='" + panelName + "']");
+    if (target.length) {
+      window.setTimeout(function () {
+        target[0].scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    }
+  }
+
   function updateMobileChatViewport() {
     if (!isMobileViewport()) return;
     var viewport = window.visualViewport;
@@ -775,12 +796,54 @@
     $(document).on("leo:location", function (event, detail) {
       updateLocationPanel(detail || {});
     });
+    $(document).on("leo:touchpoint", function (event, detail) {
+      detail = detail || {};
+      if (detail.state === "reset") {
+        pendingQrTouchpoint = null;
+        $("#leobot_qr_result").addClass("d-none");
+        return;
+      }
+      var touchpoint = detail.touchpoint;
+      if (!touchpoint || touchpoint.type !== "web_qr") return;
+      pendingQrTouchpoint = {
+        touchpointId: touchpoint.touchpoint_id || touchpoint.touchpointId,
+        name: touchpoint.name,
+        description: touchpoint.description,
+        type: "web_qr",
+        fullUrl: touchpoint.full_url || touchpoint.url || "",
+        full_url: touchpoint.full_url || touchpoint.url || "",
+        url: touchpoint.full_url || touchpoint.url || "",
+        keywords: Array.isArray(touchpoint.keywords) ? touchpoint.keywords : [],
+        latitude: touchpoint.latitude,
+        longitude: touchpoint.longitude,
+        isLoaded: true,
+      };
+      $("#leobot_qr_result_name").text(pendingQrTouchpoint.name
+        ? pendingQrTouchpoint.name
+        : pendingQrTouchpoint.touchpointId);
+      $("#leobot_qr_result_url").text(pendingQrTouchpoint.fullUrl);
+      $("#leobot_qr_result").removeClass("d-none");
+    });
     $("#leobot_location_button").on("click", function () {
       if (
         typeof window.requestUserGeolocation === "function"
         && window.currentUserProfile
       ) {
         window.requestUserGeolocation(window.currentUserProfile.visitorId, true);
+      }
+    });
+    $("[data-mobile-nav-target]").on("click", function () {
+      var panelName = $(this).attr("data-mobile-nav-target");
+      var action = $(this).attr("data-mobile-nav-action");
+      activateMobilePanel(panelName);
+      if (action === "new-chat" &&
+          typeof window.startNewLeoChat === "function") {
+        window.startNewLeoChat();
+      }
+      var offcanvasElement = document.getElementById("mobileNavigation");
+      if (offcanvasElement && window.bootstrap &&
+          window.bootstrap.Offcanvas) {
+        window.bootstrap.Offcanvas.getOrCreateInstance(offcanvasElement).hide();
       }
     });
     $(document).on("click", "#leobot_google_signout_button", function (event) {
@@ -825,6 +888,7 @@
         if (typeof window.reloadLeoChatBotSession === "function") {
           window.reloadLeoChatBotSession(touchpoint);
         }
+        activateMobilePanel("chat");
         scrollToChatOnMobile();
         if (!isMobileViewport()) {
           window.setTimeout(function () {
@@ -846,6 +910,7 @@
       applyLanguage($(this).val());
     });
     $("#leobot_quick_actions").on("click", ".leobot-quick-action", function () {
+      activateMobilePanel("chat");
       scrollToChatOnMobile();
       var question = $(this).attr("data-question");
       if (question && typeof window.sendQuestionToLeoAI === "function") {

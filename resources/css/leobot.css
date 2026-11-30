@@ -53,7 +53,14 @@ body {
 }
 
 .leobot-topbar {
-  min-height: 42px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(31, 49, 89, 0.06);
+  border-radius: 1rem;
+  min-height: 58px;
+  padding: 0.5rem;
+  backdrop-filter: blur(18px);
+  position: relative;
+  z-index: 1040;
 }
 
 .leobot-topbar-actions {
@@ -69,6 +76,11 @@ body {
 
 .leobot-google-account {
   min-width: 0;
+}
+
+.leobot-google-account .dropdown-menu {
+  min-width: 12rem;
+  z-index: 1080;
 }
 
 .leobot-google-account-toggle {
@@ -125,6 +137,91 @@ body {
 
 .leobot-help-button .bi {
   font-size: 1rem;
+}
+
+.leobot-mobile-brand-toggle {
+  border-radius: 14px;
+  color: var(--leobot-primary);
+  flex: 0 0 auto;
+}
+
+.leobot-mobile-brand-toggle .leobot-brand-mark .bi {
+  font-size: 1.55rem;
+}
+
+.leobot-mobile-brand-toggle:focus-visible {
+  outline: 3px solid rgba(49, 94, 251, 0.3);
+  outline-offset: 2px;
+}
+
+.leobot-mobile-wordmark {
+  color: var(--leobot-ink);
+  line-height: 1;
+  min-width: 0;
+}
+
+.leobot-mobile-wordmark-name {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 850;
+  letter-spacing: 0.14em;
+}
+
+.leobot-mobile-wordmark-caption {
+  align-items: center;
+  color: #13865d;
+  display: flex;
+  font-size: 0.63rem;
+  font-weight: 600;
+  gap: 0.3rem;
+  margin-top: 0.28rem;
+}
+
+.leobot-mobile-wordmark-caption::before {
+  background: #1eb980;
+  border-radius: 50%;
+  content: "";
+  height: 5px;
+  width: 5px;
+}
+
+.leobot-mobile-navigation {
+  --bs-offcanvas-width: min(84vw, 340px);
+  background:
+    radial-gradient(circle at top left, rgba(49, 94, 251, 0.1), transparent 16rem),
+    #fff;
+}
+
+.leobot-mobile-nav-item {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 0.85rem;
+  color: var(--leobot-ink);
+  display: flex;
+  font-weight: 600;
+  min-height: 3.5rem;
+  padding: 0.85rem 1rem;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.leobot-mobile-nav-item:hover,
+.leobot-mobile-nav-item:focus-visible {
+  background: rgba(49, 94, 251, 0.07);
+  border-color: rgba(49, 94, 251, 0.16);
+  color: var(--leobot-primary);
+}
+
+.leobot-mobile-nav-item.is-active {
+  background: var(--bs-primary-bg-subtle);
+  border-color: rgba(49, 94, 251, 0.18);
+  color: var(--leobot-primary-dark);
+}
+
+.leobot-mobile-nav-item .bi {
+  font-size: 1.15rem;
 }
 
 .leobot-google-auth-icon {
@@ -268,6 +365,7 @@ body {
 }
 
 .leobot-chat-card {
+  border: 1px solid rgba(31, 49, 89, 0.06) !important;
   min-height: 680px;
 }
 
@@ -621,8 +719,36 @@ div.leobot-question .botui-message-content,
 }
 
 @media (max-width: 991.98px) {
+  .leobot-topbar {
+    display: grid !important;
+    grid-template-columns: auto minmax(4rem, 1fr) auto;
+    min-height: 56px;
+  }
+
+  .leobot-topbar-actions {
+    grid-column: 3;
+  }
+
   .leobot-chat-card {
     min-height: 0;
+  }
+
+  #leobot_chat_container.leobot-mobile-panel,
+  #leobot_sidebar .leobot-mobile-panel {
+    display: none;
+  }
+
+  #leobot_chat_container.leobot-mobile-panel.is-mobile-active,
+  #leobot_sidebar .leobot-mobile-panel.is-mobile-active {
+    display: block;
+  }
+
+  #leobot_sidebar {
+    display: none;
+  }
+
+  #leobot_sidebar.is-mobile-active {
+    display: block;
   }
 
   #leobot_chat_container {
@@ -632,22 +758,26 @@ div.leobot-question .botui-message-content,
 
 @media (max-width: 575.98px) {
   .leobot-shell {
-    padding: 0.5rem 0.65rem max(0.75rem, env(safe-area-inset-bottom)) !important;
+    padding: 0.55rem 0.65rem max(0.75rem, env(safe-area-inset-bottom)) !important;
   }
 
   .leobot-topbar {
-    gap: 0.5rem !important;
-    flex-wrap: nowrap;
+    box-shadow: 0 8px 24px rgba(29, 48, 92, 0.06);
+    gap: 0.45rem !important;
+    margin-bottom: 0.75rem !important;
+    padding: 0.45rem;
   }
 
   .leobot-topbar-actions {
     flex: 1 1 auto;
-    gap: 0.35rem !important;
+    gap: 0.3rem !important;
   }
 
   .leobot-welcome {
-    min-height: 88px;
-    padding: 0.65rem 0.85rem !important;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    box-shadow: 0 12px 28px rgba(29, 48, 92, 0.12);
+    min-height: 102px;
+    padding: 0.8rem 0.95rem !important;
   }
 
   .leobot-brand-mark {
@@ -665,40 +795,61 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-language-select {
-    min-height: 40px;
-    width: 5.2rem;
-    font-size: 0.8rem;
+    background-position: right 0.5rem center;
+    min-height: 36px;
+    padding-left: 0.65rem;
+    padding-right: 1.65rem;
+    width: 4.4rem;
+    font-size: 0.75rem;
   }
 
   .leobot-google-signin-button {
-    min-height: 40px;
-    padding-left: 0.65rem;
-    padding-right: 0.65rem;
+    min-height: 36px;
+    min-width: 36px;
+    padding: 0;
+    width: 36px;
+  }
+
+  .leobot-google-signin-button > span {
+    display: none;
   }
 
   .leobot-google-account-toggle {
-    flex-basis: 168px;
-    max-width: 168px;
-    min-height: 40px;
+    flex-basis: 92px;
+    gap: 0.35rem !important;
+    max-width: 92px;
+    min-height: 36px;
+    min-width: 92px;
     padding-left: 0.35rem;
-    padding-right: 0.4rem;
+    padding-right: 0.45rem;
+    width: 92px;
+  }
+
+  .leobot-google-account-toggle::after {
+    display: none;
   }
 
   .leobot-google-account-name {
-    max-width: 7.5rem;
-    font-size: 0.78rem !important;
+    display: inline-block;
+    max-width: 3.5rem;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .leobot-google-account .dropdown-menu {
+    inset: auto 0 auto auto !important;
+    min-width: 11rem;
   }
 
   .leobot-help-button {
-    height: 40px;
-    min-width: 40px !important;
-    width: 40px;
+    height: 36px;
+    min-width: 36px !important;
+    width: 36px;
   }
 
   .leobot-welcome {
     background-size: 9rem;
-    margin-bottom: 0.65rem !important;
-    padding: 0.75rem 0.9rem !important;
+    margin-bottom: 0.75rem !important;
   }
 
   .leobot-welcome .row {
@@ -711,9 +862,14 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-welcome h1 {
-    font-size: 1.5rem;
-    line-height: 1.12;
+    font-size: 1.4rem;
+    line-height: 1.14;
     margin-bottom: 0.4rem !important;
+  }
+
+  .leobot-welcome p {
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 0.76rem;
   }
 
   .leobot-welcome .lead {
@@ -722,11 +878,13 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-chat-card {
+    box-shadow: 0 12px 32px rgba(29, 48, 92, 0.09);
     border-radius: 1rem !important;
   }
 
   .leobot-chat-card > .card-header {
-    padding: 0.85rem 0.9rem 0.6rem !important;
+    border-bottom: 1px solid rgba(31, 49, 89, 0.06) !important;
+    padding: 0.9rem 1rem 0.75rem !important;
   }
 
   .leobot-chat-card > .card-header h2 {
@@ -739,7 +897,7 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-chat-card > .card-body {
-    padding: 0.6rem 0.55rem 0.25rem !important;
+    padding: 0.65rem 0.65rem 0.25rem !important;
   }
 
   .leobot-trust-card {
@@ -866,7 +1024,23 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-language-select {
-    width: 5.8rem;
+    padding-left: 0.45rem;
+    width: 3.8rem;
+  }
+
+  .leobot-mobile-wordmark-caption {
+    display: none;
+  }
+
+  .leobot-google-account-toggle {
+    flex-basis: 84px;
+    max-width: 84px;
+    min-width: 84px;
+    width: 84px;
+  }
+
+  .leobot-google-account-name {
+    max-width: 3rem;
   }
 }
 

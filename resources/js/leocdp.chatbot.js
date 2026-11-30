@@ -612,6 +612,9 @@ function applyTouchpointProfile(touchpoint) {
       currentUserProfile.longitude = touchpointLongitude;
     }
   }
+  $(document).trigger("leo:touchpoint", [
+    { state: "ready", touchpoint: touchpoint },
+  ]);
 }
 
 function initLeoChatBot(context, visitorId, okCallback) {
@@ -727,6 +730,19 @@ var showLeoChatBot = function (displayName, touchpoint) {
   getBotUI().message.bot(msgObj).then(leoBotPromptQuestion);
 };
 
+var startNewLeoChat = function () {
+  var touchpoint = currentUserProfile.touchpointLocked
+    ? {
+        name: currentUserProfile.touchpointName,
+        description: currentUserProfile.touchpointDescription,
+        type: currentUserProfile.touchpointType,
+        full_url: currentUserProfile.touchpointFullUrl,
+      }
+    : null;
+  showLeoChatBot(currentUserProfile.displayName, touchpoint);
+};
+window.startNewLeoChat = startNewLeoChat;
+
 // Reset the visible conversation around a newly selected QR touchpoint.
 var reloadLeoChatBotSession = function (touchpoint) {
   if (!touchpoint || !touchpoint.touchpointId) return;
@@ -768,6 +784,9 @@ var resetLeoChatBotTouchpoint = function (visitorId) {
   currentUserProfile.longitude = null;
 
   showLeoChatBot(currentUserProfile.displayName);
+  $(document).trigger("leo:touchpoint", [
+    { state: "reset", touchpoint: null },
+  ]);
 
   var resetRequest = Promise.resolve({ error_code: 0 });
   if (typeof BASE_URL_RESET_TOUCHPOINT !== "undefined") {
