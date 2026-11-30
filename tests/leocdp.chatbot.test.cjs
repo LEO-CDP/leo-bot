@@ -200,17 +200,87 @@ test("restores a persisted QR touchpoint and skips geolocation refresh", async (
   assert.equal(geolocationRequests, 0);
 });
 
+test("signs out the verified Google profile and reloads", async () => {
+  const chat = setupChat();
+  let reloadCount = 0;
+  let disableAutoSelectCount = 0;
+  let reloadDelay;
+  chat.context.BASE_URL_GOOGLE_SIGNOUT =
+    "https://leobot.test/auth/google/signout";
+  chat.context.lscache.get = () => "visitor";
+  chat.context.window.location = {
+    reload() {
+      reloadCount += 1;
+    },
+  };
+  chat.context.window.setTimeout = (callback, delay) => {
+    reloadDelay = delay;
+    callback();
+    return 1;
+  };
+  chat.context.window.google = {
+    accounts: {
+      id: {
+        disableAutoSelect() {
+          disableAutoSelectCount += 1;
+        },
+      },
+    },
+  };
+  chat.context.document = {
+    getElementById() {
+      return null;
+    },
+  };
+
+  chat.context.signOutGoogle();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.equal(chat.requests.length, 1);
+  assert.equal(
+    chat.requests[0].options.url,
+    "https://leobot.test/auth/google/signout"
+  );
+  assert.deepEqual(JSON.parse(chat.requests[0].options.data), {
+    visitor_id: "visitor",
+  });
+
+  chat.requests[0].success({
+    ok: true,
+    provider: "google",
+    signed_out: true,
+  });
+  assert.equal(disableAutoSelectCount, 1);
+  assert.equal(chat.context.currentUserProfile.profileId, "");
+  assert.equal(reloadDelay, 5000);
+  assert.equal(reloadCount, 1);
+});
+
 test("sends a verified Google One Tap credential for the current visitor", async () => {
   const chat = setupChat();
   let initializeOptions;
+  let popupUrl;
   let loginEvent;
+  let reloadCount = 0;
+  let reloadDelay;
   chat.context.CDP_TRACKING = true;
   chat.context.window.trackEventLogin = eventData => {
     loginEvent = eventData;
   };
   chat.context.GOOGLE_ONE_TAP_CLIENT_ID = "web-client-id";
-  chat.context.BASE_URL_GOOGLE_ONE_TAP = "https://leobot.test/auth/google/one-tap";
+  chat.context.BASE_URL_GOOGLE_ONE_TAP = "https://leobot.test/auth/google";
   chat.context.lscache.get = () => "visitor";
+  chat.context.window.location = {
+    reload() {
+      reloadCount += 1;
+    },
+  };
+  chat.context.window.setTimeout = (callback, delay) => {
+    reloadDelay = delay;
+    callback();
+    return 1;
+  };
   chat.context.window.google = {
     accounts: {
       id: {
@@ -225,6 +295,25 @@ test("sends a verified Google One Tap credential for the current visitor", async
   chat.context.startGoogleOneTapPrompt();
   assert.equal(initializeOptions.client_id, "web-client-id");
   assert.equal(initializeOptions.auto_select, false);
+  chat.context.BASE_URL_GOOGLE_POPUP =
+    "https://leobot.test/auth/google/popup";
+  chat.context.window.open = () => ({
+    location: {
+      replace(url) {
+        popupUrl = url;
+      },
+    },
+    close() {},
+  });
+  chat.context.signInGoogle();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(
+    popupUrl.startsWith(
+      "https://leobot.test/auth/google/popup?visitor_id=visitor&_auth="
+    ),
+    true
+  );
 
   chat.context.handleGoogleOneTapCredential({ credential: "signed-token" });
   await Promise.resolve();
@@ -233,7 +322,7 @@ test("sends a verified Google One Tap credential for the current visitor", async
   assert.equal(chat.requests.length, 1);
   assert.equal(
     chat.requests[0].options.url,
-    "https://leobot.test/auth/google/one-tap"
+    "https://leobot.test/auth/google"
   );
   assert.deepEqual(JSON.parse(chat.requests[0].options.data), {
     credential: "signed-token",
@@ -250,6 +339,8 @@ test("sends a verified Google One Tap credential for the current visitor", async
   assert.equal(chat.context.currentUserProfile.profileId, "google:subject");
   assert.equal(loginEvent.name, "Ada Lovelace");
   assert.equal(loginEvent.email, "ada@example.com");
+  assert.equal(reloadDelay, 3000);
+  assert.equal(reloadCount, 1);
 });
 
 for (const choice of ["1", "2", "3", "4", "5", " 4 "]) {

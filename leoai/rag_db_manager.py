@@ -91,10 +91,35 @@ class ChatDBManager:
         keywords: Sequence[str] = (),
     ) -> dict:
         """Persist a visitor location and return nearby PostGIS places."""
-        if not user_id.strip():
+        if not isinstance(user_id, str):
+            raise ValueError("user_id must be a string")
+        user_id = user_id.strip()
+        if not user_id:
             raise ValueError("user_id must be non-empty")
-        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        if len(user_id) > 255:
+            raise ValueError("user_id must be 255 characters or fewer")
+        if (
+            isinstance(latitude, bool)
+            or not isinstance(latitude, (int, float))
+            or not math.isfinite(latitude)
+            or not -90 <= latitude <= 90
+        ):
             raise ValueError("latitude or longitude is out of range")
+        if (
+            isinstance(longitude, bool)
+            or not isinstance(longitude, (int, float))
+            or not math.isfinite(longitude)
+            or not -180 <= longitude <= 180
+        ):
+            raise ValueError("latitude or longitude is out of range")
+        if touchpoint_id is not None:
+            if not isinstance(touchpoint_id, str):
+                raise ValueError("touchpoint_id must be a string")
+            touchpoint_id = touchpoint_id.strip()
+            if not touchpoint_id:
+                raise ValueError("touchpoint_id must be non-empty")
+            if len(touchpoint_id) > 64:
+                raise ValueError("touchpoint_id must be 64 characters or fewer")
         if len(touchpoint_type) > 50:
             raise ValueError("touchpoint type must be 50 characters or fewer")
         if any(not isinstance(keyword, str) or not keyword.strip() for keyword in keywords):
@@ -417,6 +442,21 @@ class ChatDBManager:
         tenant_id: str = "default",
     ) -> tuple[float, float]:
         """Resolve validated coordinates directly or from a visitor-owned touchpoint."""
+        if not isinstance(user_id, str):
+            raise ValueError("user_id must be a string")
+        user_id = user_id.strip()
+        if not user_id:
+            raise ValueError("user_id must be non-empty")
+        if len(user_id) > 255:
+            raise ValueError("user_id must be 255 characters or fewer")
+        if touchpoint_id is not None:
+            if not isinstance(touchpoint_id, str):
+                raise ValueError("touchpoint_id must be a string")
+            touchpoint_id = touchpoint_id.strip()
+            if not touchpoint_id:
+                touchpoint_id = None
+            elif len(touchpoint_id) > 64:
+                raise ValueError("touchpoint_id must be 64 characters or fewer")
         if (latitude is None) != (longitude is None):
             raise ValueError("latitude and longitude must be provided together")
         if latitude is None or longitude is None:
@@ -438,7 +478,19 @@ class ChatDBManager:
                 raise NearbyLocationUnavailable("A visitor location is required.")
             latitude = float(location["latitude"])
             longitude = float(location["longitude"])
-        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        if (
+            isinstance(latitude, bool)
+            or not isinstance(latitude, (int, float))
+            or not math.isfinite(latitude)
+            or not -90 <= latitude <= 90
+        ):
+            raise ValueError("latitude or longitude is out of range")
+        if (
+            isinstance(longitude, bool)
+            or not isinstance(longitude, (int, float))
+            or not math.isfinite(longitude)
+            or not -180 <= longitude <= 180
+        ):
             raise ValueError("latitude or longitude is out of range")
         return latitude, longitude
 
@@ -458,7 +510,12 @@ class ChatDBManager:
         """Return name matches; optionally collect vector recommendations separately."""
         if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
             raise ValueError("limit must be positive")
-        if not 0 < radius_meters < float("inf"):
+        if (
+            isinstance(radius_meters, bool)
+            or not isinstance(radius_meters, (int, float))
+            or not math.isfinite(radius_meters)
+            or radius_meters <= 0
+        ):
             raise ValueError("radius_meters must be positive and finite")
         latitude, longitude = await self.resolve_nearby_location(
             touchpoint_id,
@@ -467,6 +524,10 @@ class ChatDBManager:
             longitude=longitude,
             tenant_id=tenant_id,
         )
+        if isinstance(search_terms, (str, bytes)):
+            raise ValueError("search_terms must be a sequence of strings")
+        if any(not isinstance(term, str) for term in search_terms):
+            raise ValueError("search_terms must contain only strings")
         terms = [term.strip().lower() for term in search_terms if term.strip()]
         semantic_rows = []
         async with get_async_pg_conn() as conn:
@@ -646,6 +707,9 @@ class ChatDBManager:
             msg_vector_str = to_pgvector(msg_vector)
 
         async with get_async_pg_conn() as conn:
+            cdp_profile_id = await self._existing_cdp_profile_id(
+                conn, tenant_id, cdp_profile_id
+            )
             inserted = await conn.fetchrow("""
                 INSERT INTO chat_messages
                 (message_hash, user_id, cdp_profile_id, tenant_id, persona_id, touchpoint_id, role, message, keywords, created_at)
@@ -665,8 +729,8 @@ class ChatDBManager:
         logger.info(f"💾 Stored {role} message for user={user_id}")
 
     async def save_context_summary(self, user_id: str,
-                                   touchpoint_id: str,
-                                   cdp_profile_id: str,
+                                   touchpoint_id: str | None,
+                                   cdp_profile_id: str | None,
                                    summary: dict,
                                    tenant_id: str = "default") -> bool:
         """Save or update a conversational context summary (with pgvector embedding)."""
@@ -675,7 +739,7 @@ class ChatDBManager:
             touchpoint_id = "_"
 
         try:
-            context_json = json.dumps(summary, ensure_ascii=False)
+            context_json = json.dumps(summary, ensure_ascii=False, default=str)
             loop = asyncio.get_event_loop()
 
             # Create embedding in background thread
@@ -685,9 +749,26 @@ class ChatDBManager:
                     context_json, normalize_embeddings=True
                 ).tolist()
             )
+            if len(embedding_vector) != 768:
+                raise RuntimeError(
+                    f"Context embedding must have 768 dimensions, got {len(embedding_vector)}"
+                )
             embedding_str = to_pgvector(embedding_vector)
 
             async with get_async_pg_conn() as conn:
+                cdp_profile_id = await self._existing_cdp_profile_id(
+                    conn, tenant_id, cdp_profile_id
+                )
+
+                intent_confidence = summary.get("intent_confidence", 0.0)
+                try:
+                    intent_confidence = float(intent_confidence)
+                except (TypeError, ValueError):
+                    intent_confidence = 0.0
+                if not math.isfinite(intent_confidence):
+                    intent_confidence = 0.0
+                intent_confidence = min(1.0, max(0.0, intent_confidence))
+
                 await conn.execute("""
                     INSERT INTO conversational_context (
                         user_id, touchpoint_id, cdp_profile_id, tenant_id,
@@ -711,12 +792,35 @@ class ChatDBManager:
                 context_json,
                 embedding_str,
                 summary.get("intent_label"),
-                summary.get("intent_confidence", 0.0)
+                intent_confidence
                 )
 
             logger.info(f"💾 Context summary saved for user={user_id}, touchpoint={touchpoint_id}")
             return True
 
-        except Exception as e:
-            logger.error(f"❌ Failed to save context summary: {e}")
+        except Exception:
+            logger.exception(
+                "Failed to save context summary for user=%s, touchpoint=%s, tenant=%s",
+                user_id,
+                touchpoint_id,
+                tenant_id,
+            )
             return False
+
+    @staticmethod
+    async def _existing_cdp_profile_id(
+        conn, tenant_id: str, cdp_profile_id: str | None
+    ) -> str | None:
+        if not cdp_profile_id:
+            return None
+        profile_exists = await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM customer_profile
+                WHERE tenant_id = $1 AND cdp_profile_id = $2
+            );
+            """,
+            tenant_id,
+            cdp_profile_id,
+        )
+        return cdp_profile_id if profile_exists else None

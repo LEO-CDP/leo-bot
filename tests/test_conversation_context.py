@@ -33,6 +33,56 @@ PLACES = [
 ]
 
 
+def test_save_context_drops_orphan_profile_and_normalizes_confidence(monkeypatch):
+    async def scenario():
+        class EmbeddingModel:
+            def encode(self, *args, **kwargs):
+                return SimpleNamespace(tolist=lambda: [0.0] * 768)
+
+        class FakeConnection:
+            def __init__(self):
+                self.execute_args = None
+
+            async def fetchval(self, *args):
+                return False
+
+            async def execute(self, *args):
+                self.execute_args = args
+
+        connection = FakeConnection()
+
+        @asynccontextmanager
+        async def fake_connection():
+            yield connection
+
+        monkeypatch.setattr(
+            "leoai.rag_db_manager.get_async_pg_conn",
+            fake_connection,
+        )
+
+        db = ChatDBManager(EmbeddingModel())
+        saved = await db.save_context_summary(
+            "visitor",
+            "tp",
+            "missing-profile",
+            {
+                "user_profile": {},
+                "user_context": {},
+                "intent_confidence": 1.25,
+                "intent_label": "history",
+                "invalid_datetime": datetime.now(timezone.utc),
+            },
+            tenant_id="default",
+        )
+
+        assert saved
+        assert connection.execute_args[3] is None
+        assert connection.execute_args[-1] == 1.0
+
+    from contextlib import asynccontextmanager
+    asyncio.run(scenario())
+
+
 def test_summary_refresh_preserves_explicit_place_selection():
     async def scenario():
         stored = {

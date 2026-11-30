@@ -70,6 +70,9 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 # --- Google Identity Services ---
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip() or (
+    f"https://{HOSTNAME}/_leoai/auth/google/callback"
+)
 
 # --- Zalo OA Token ---
 ZALO_OA_ACCESS_TOKEN = os.getenv("ZALO_OA_ACCESS_TOKEN")

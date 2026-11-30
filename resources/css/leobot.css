@@ -56,6 +56,63 @@ body {
   min-height: 42px;
 }
 
+.leobot-topbar-actions {
+  min-width: 0;
+}
+
+.leobot-google-signin-button {
+  flex: 0 0 auto;
+  justify-content: center;
+  min-width: 168px;
+  white-space: nowrap;
+}
+
+.leobot-google-account {
+  min-width: 0;
+}
+
+.leobot-google-account-toggle {
+  align-items: center;
+  background-color: #fff;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 0.125rem 0.375rem rgba(15, 23, 42, 0.06);
+  min-height: 2.25rem;
+  flex: 0 0 168px;
+  max-width: 168px;
+  min-width: 168px;
+  padding-left: 0.4rem;
+  padding-right: 0.55rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.leobot-google-account-toggle:hover,
+.leobot-google-account-toggle:focus-visible {
+  border-color: rgba(49, 94, 251, 0.45);
+  box-shadow: 0 0.2rem 0.6rem rgba(49, 94, 251, 0.14);
+}
+
+.leobot-google-account-avatar {
+  align-items: center;
+  background: var(--bs-primary-bg-subtle);
+  border-radius: 50%;
+  color: var(--bs-primary);
+  display: inline-flex;
+  flex: 0 0 1.5rem;
+  height: 1.5rem;
+  justify-content: center;
+  width: 1.5rem;
+}
+
+.leobot-google-account-name {
+  display: inline-block;
+  max-width: 7.5rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
 .leobot-help-button {
   align-items: center;
   display: inline-flex;
@@ -68,6 +125,31 @@ body {
 
 .leobot-help-button .bi {
   font-size: 1rem;
+}
+
+.leobot-google-auth-icon {
+  align-items: center;
+  background: var(--bs-primary-bg-subtle);
+  border-radius: 50%;
+  display: flex;
+  height: 4.5rem;
+  justify-content: center;
+  width: 4.5rem;
+}
+
+.leobot-google-auth-icon.is-success {
+  background: var(--bs-success-bg-subtle);
+  color: var(--bs-success);
+}
+
+.leobot-google-auth-icon.is-error {
+  background: var(--bs-danger-bg-subtle);
+  color: var(--bs-danger);
+}
+
+.leobot-google-auth-icon > i {
+  font-size: 2.25rem;
+  line-height: 1;
 }
 
 .leobot-brand {
@@ -109,14 +191,34 @@ body {
     url("/resources/icons/android-chrome-512x512.png") right center / 18rem no-repeat;
   box-shadow: var(--leobot-shadow);
   overflow: hidden;
-  padding: 1.25rem 1.5rem !important;
+  min-height: 96px;
+  padding: 0.75rem 1.25rem !important;
   position: relative;
 }
 
+.leobot-welcome .row {
+  min-height: 62px;
+}
+
 .leobot-welcome h1 {
-  font-size: clamp(1.65rem, 3vw, 2.35rem);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
   letter-spacing: -0.03em;
-  line-height: 1.12;
+  line-height: 1.15;
+}
+
+.leobot-welcome .leobot-eyebrow {
+  font-size: 0.72rem;
+  padding: 0.35rem 0.55rem;
+}
+
+.leobot-trust-card {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.leobot-trust-card .small {
+  line-height: 1.35;
 }
 
 .leobot-welcome .lead {
@@ -535,6 +637,17 @@ div.leobot-question .botui-message-content,
 
   .leobot-topbar {
     gap: 0.5rem !important;
+    flex-wrap: nowrap;
+  }
+
+  .leobot-topbar-actions {
+    flex: 1 1 auto;
+    gap: 0.35rem !important;
+  }
+
+  .leobot-welcome {
+    min-height: 88px;
+    padding: 0.65rem 0.85rem !important;
   }
 
   .leobot-brand-mark {
@@ -544,18 +657,42 @@ div.leobot-question .botui-message-content,
   }
 
   .leobot-brand-caption {
-    font-size: 0.65rem;
+    display: none;
+  }
+
+  .leobot-brand > span:last-child {
+    display: none;
   }
 
   .leobot-language-select {
-    min-height: 44px;
-    width: 6.2rem;
+    min-height: 40px;
+    width: 5.2rem;
+    font-size: 0.8rem;
+  }
+
+  .leobot-google-signin-button {
+    min-height: 40px;
+    padding-left: 0.65rem;
+    padding-right: 0.65rem;
+  }
+
+  .leobot-google-account-toggle {
+    flex-basis: 168px;
+    max-width: 168px;
+    min-height: 40px;
+    padding-left: 0.35rem;
+    padding-right: 0.4rem;
+  }
+
+  .leobot-google-account-name {
+    max-width: 7.5rem;
+    font-size: 0.78rem !important;
   }
 
   .leobot-help-button {
-    height: 44px;
-    min-width: 44px !important;
-    width: 44px;
+    height: 40px;
+    min-width: 40px !important;
+    width: 40px;
   }
 
   .leobot-welcome {

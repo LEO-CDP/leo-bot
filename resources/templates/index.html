@@ -41,10 +41,10 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
      <!-- LEO CHATBOT CSS -->
-    <link href="https://{{ HOSTNAME }}/resources/css/botui.css?_={{ timestamp }}" rel="stylesheet" media="all" >
-    <link href="https://{{ HOSTNAME }}/resources/css/botui-theme-default.css?_={{ timestamp }}" rel="stylesheet" media="all" >
-    <link href="https://{{ HOSTNAME }}/resources/css/leobot.css?_={{ timestamp }}" rel="stylesheet" media="all" >
-    <script src="https://{{ HOSTNAME }}/resources/js/botui.js?_={{ timestamp }}" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <link href="/resources/css/botui.css?_={{ timestamp }}" rel="stylesheet" media="all" >
+    <link href="/resources/css/botui-theme-default.css?_={{ timestamp }}" rel="stylesheet" media="all" >
+    <link href="/resources/css/leobot.css?_={{ timestamp }}" rel="stylesheet" media="all" >
+    <script src="/resources/js/botui.js?_={{ timestamp }}" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 
     <!-- HTML5 QR Code JS -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" integrity="sha512-r6rDA7W6ZeQhvl8S7yRVQUKVHdexq+GAlNkNNqVC7YyIV+NwqCTJe2hDWCiffTyRNOeGEzRRJ9ifvRm/HCzGYg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -70,14 +70,45 @@
                     <span class="d-block leobot-brand-caption">Your location-aware assistant</span>
                 </span>
             </a>
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center justify-content-end gap-2 leobot-topbar-actions">
                 <label class="visually-hidden" for="leobot_language">Ngôn ngữ</label>
                 <select id="leobot_language" class="form-select form-select-sm leobot-language-select rounded-pill" aria-label="Ngôn ngữ">
                     <option value="vi">Tiếng Việt</option>
                     <option value="en">English</option>
                 </select>
-                <span id="leobot_google_signin_status" class="small text-secondary d-none d-md-inline-flex"
-                    role="status" aria-live="polite"></span>
+                {% if GOOGLE_CLIENT_ID %}
+                <button type="button"
+                    class="btn btn-sm btn-light border rounded-pill leobot-google-signin-button d-inline-flex align-items-center gap-2"
+                    aria-label="Sign in with Google" title="Sign in with Google">
+                    <i class="bi bi-google text-primary" aria-hidden="true"></i>
+                    <span data-i18n="googleSignIn">Sign in with Google</span>
+                </button>
+                {% endif %}
+                {% if GOOGLE_CLIENT_ID %}
+                <div id="leobot_google_account"
+                    class="dropdown leobot-google-account d-none">
+                    <button type="button"
+                        class="btn btn-sm btn-light border rounded-pill dropdown-toggle d-inline-flex align-items-center gap-2 leobot-google-account-toggle"
+                        data-bs-toggle="dropdown" aria-expanded="false"
+                        aria-label="Google account" title="Google account">
+                        <span class="leobot-google-account-avatar" aria-hidden="true">
+                            <i class="bi bi-person-fill"></i>
+                        </span>
+                        <span id="leobot_google_signin_status"
+                            class="leobot-google-account-name small fw-semibold"></span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm rounded-3 mt-2">
+                        <li>
+                            <button id="leobot_google_signout_button" type="button"
+                                class="dropdown-item d-flex align-items-center gap-2 text-danger"
+                                aria-label="Sign out" title="Sign out">
+                                <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                                <span data-i18n="googleSignOut">Sign out</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+                {% endif %}
                 <button id="leobot_help_button" class="btn btn-sm btn-outline-secondary rounded-circle leobot-help-button"
                     type="button" data-bs-toggle="modal" data-bs-target="#leobot_help_modal"
                     aria-label="Trợ giúp" title="Trợ giúp">
@@ -87,37 +118,21 @@
             </div>
         </header>
 
-        <section id="leobot_welcome" class="leobot-welcome rounded-4 p-4 p-lg-5 mb-3 mb-lg-4">
-            <div class="row align-items-center g-4">
-                <div class="col-lg-8">
-                    <span class="badge leobot-eyebrow rounded-pill mb-3">
+        <section id="leobot_welcome" class="leobot-welcome rounded-4 px-3 py-3 px-lg-4 py-lg-3 mb-3">
+            <div class="row align-items-center g-2 g-lg-3">
+                <div class="col-12">
+                    <span class="badge leobot-eyebrow rounded-pill mb-1">
                         <i class="bi bi-compass me-1" aria-hidden="true"></i>
                         <span data-i18n="exploreWithContext">Khám phá theo ngữ cảnh</span>
                     </span>
-                    <h1 class="display-3 fw-bold mb-2" data-i18n="heroTitle">Tìm địa điểm tiếp theo cùng LEO.</h1>
-                    <p class="lead mb-0">
+                    <h1 class="fw-bold mb-1" data-i18n="heroTitle">Tìm địa điểm tiếp theo cùng LEO.</h1>
+                    <p class="small mb-0">
                         <span class="d-none d-sm-inline" data-i18n="heroDescription">
                             Hỏi về các địa điểm gần bạn, nhận gợi ý địa phương hoặc tiếp tục
                             trò chuyện về địa điểm bạn đã chọn.
                         </span>
                         <span class="d-sm-none" data-i18n="heroDescriptionMobile">Khám phá địa điểm gần bạn cùng LEO.</span>
                     </p>
-                </div>
-                <div class="col-lg-4">
-                    <div class="leobot-trust-card rounded-3 p-3">
-                        <div class="d-flex gap-3 align-items-start">
-                            <span class="leobot-trust-icon" aria-hidden="true">
-                                <i class="bi bi-geo-alt-fill"></i>
-                            </span>
-                            <div>
-                                <div class="fw-semibold" data-i18n="locationHelps">Vị trí giúp LEO hữu ích hơn</div>
-                                <p class="small mb-0" data-i18n="locationPrivacy">
-                                    Trình duyệt sẽ hỏi quyền truy cập. Chúng tôi chỉ dùng vị trí
-                                    để tìm địa điểm gần bạn, không dùng để theo dõi.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </section>
@@ -310,22 +325,62 @@
         </div>
     </div>
 
+    <div class="modal fade" id="leobot_google_auth_modal" tabindex="-1"
+        aria-labelledby="leobot_google_auth_title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 rounded-4 shadow">
+                <div class="modal-body text-center p-4 p-sm-5">
+                    <div id="leobot_google_auth_icon"
+                        class="leobot-google-auth-icon mx-auto mb-3"
+                        aria-hidden="true">
+                        <span id="leobot_google_auth_spinner"
+                            class="spinner-border text-primary"
+                            role="status" aria-label="Processing sign out">
+                            <span class="visually-hidden">Processing sign out...</span>
+                        </span>
+                        <i id="leobot_google_auth_success"
+                            class="bi bi-check-lg d-none" aria-hidden="true"></i>
+                        <i id="leobot_google_auth_error"
+                            class="bi bi-exclamation-lg d-none" aria-hidden="true"></i>
+                    </div>
+                    <h2 id="leobot_google_auth_title" class="h6 mb-2">
+                        Google account
+                    </h2>
+                    <p id="leobot_google_auth_message" class="small text-secondary mb-2"
+                        role="status" aria-live="polite">
+                        Signing out...
+                    </p>
+                    <div id="leobot_google_auth_countdown"
+                        class="small text-secondary d-none"
+                        aria-live="polite"></div>
+                    <button id="leobot_google_auth_close"
+                        type="button" class="btn btn-sm btn-outline-secondary mt-3 d-none"
+                        data-bs-dismiss="modal">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- load all JS files  -->
     <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous" referrerpolicy="no-referrer" ></script>
     
     <!-- LEO CHATBOT CONFIGS -->
     <script>
-        const HOSTNAME = '{{ HOSTNAME }}';
-        const LEOBOT_DEV_MODE = '{{ LEOBOT_DEV_MODE }}' === "True";
+        const HOSTNAME = {{ HOSTNAME|tojson }};
+        const LEOBOT_DEV_MODE = {{ LEOBOT_DEV_MODE|tojson }};
         const ORIGIN = window.location.origin;
         const BASE_URL_LEOBOT = ORIGIN + '/_leoai/ask';
         const BASE_URL_GET_VISITOR_INFO = ORIGIN + '/_leoai/visitor-info';
         const BASE_URL_TOUCHPOINT = ORIGIN + '/_leoai/touchpoint/geolocation';
-        const BASE_URL_GOOGLE_ONE_TAP = ORIGIN + '/_leoai/auth/google/one-tap';
+        const BASE_URL_GOOGLE_ONE_TAP = ORIGIN + '/_leoai/auth/google';
+        const BASE_URL_GOOGLE_POPUP = ORIGIN + '/_leoai/auth/google/popup';
+        const BASE_URL_GOOGLE_SIGNOUT = ORIGIN + '/_leoai/auth/google/signout';
         const GOOGLE_ONE_TAP_CLIENT_ID = {{ GOOGLE_CLIENT_ID|tojson }};
         const BASE_URL_QR_TOUCHPOINT = ORIGIN + '/_leoai/touchpoint/web-qr';
-        const CDP_TRACKING = "{{ CDP_TRACKING }}" === 'True' ;
+        const CDP_TRACKING = {{ CDP_TRACKING|tojson }};
         var savedLeoLanguage = "";
         try {
             savedLeoLanguage = window.localStorage.getItem("leobot_ui_language") || "";
@@ -336,7 +391,7 @@
     </script>
 
      <!-- LEO CHATBOT CODE -->
-    <script src="https://{{ HOSTNAME }}/resources/js/leocdp.chatbot.js?_={{ timestamp }}" ></script>
-    <script src="https://{{ HOSTNAME }}/resources/js/leocdp.agents.js?_={{ timestamp }}" defer></script>
+    <script src="/resources/js/leocdp.chatbot.js?_={{ timestamp }}" ></script>
+    <script src="/resources/js/leocdp.agents.js?_={{ timestamp }}" defer></script>
 </body>
 </html>

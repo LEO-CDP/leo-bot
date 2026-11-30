@@ -1,10 +1,8 @@
 
-from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from datetime import datetime
 from typing import List, Optional
-from pydantic import AliasChoices, BaseModel, HttpUrl
-from datetime import datetime, timezone
-from enum import Enum
+
+from pydantic import AliasChoices, BaseModel, Field, HttpUrl
 
 
 DEFAULT_TEMPERATURE_SCORE = 0.68
@@ -32,10 +30,23 @@ class Message(BaseModel):
 
 
 class GoogleOneTapRequest(BaseModel):
-    """Credential returned by the Google Identity Services One Tap prompt."""
+    """Credential returned by a Google Identity Services sign-in button or One Tap prompt."""
 
     credential: str = Field(..., min_length=1, max_length=8192)
     visitor_id: str = Field(..., min_length=1, max_length=255)
+
+
+class GoogleSignOutRequest(BaseModel):
+    """Visitor identity whose local Google profile should be cleared."""
+
+    visitor_id: str = Field(..., min_length=1, max_length=255)
+
+
+class GooglePopupCallbackRequest(BaseModel):
+    """Google OIDC popup response returned by the callback page."""
+
+    credential: str = Field(..., min_length=1, max_length=8192)
+    state: str = Field(..., min_length=16, max_length=255)
 
 
 class GeolocationTouchpointRequest(BaseModel):

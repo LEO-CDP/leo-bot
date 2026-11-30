@@ -43,6 +43,10 @@ openlocationcode
 requests
 beautifulsoup4
 
+# YouTube transcript extraction
+youtube-transcript-api
+extract-youtube
+
 # Reporting, resilience
 plotly
 tenacity

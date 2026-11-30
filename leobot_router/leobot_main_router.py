@@ -1,14 +1,18 @@
 import asyncio
 import json
 import logging
+import secrets
 import time
 from collections.abc import Mapping
+from html import escape
 from typing import Any
 import unicodedata
-from html import escape
-from fastapi import APIRouter, HTTPException, Request, Query
+from urllib.parse import urlencode, urlsplit, urlunsplit
+
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import (
-    HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse,
+    HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+    StreamingResponse,
 )
 from dagster_graphql import DagsterGraphQLClientError
 from google.auth.exceptions import GoogleAuthError, TransportError
@@ -20,6 +24,8 @@ from leoai.chat_response_cache import ChatResponseCache
 from leoai.ai_intent_detection import IntentDetector, IntentType, RequestContext
 from leoai.leo_datamodel import (
     GeolocationTouchpointRequest,
+    GooglePopupCallbackRequest,
+    GoogleSignOutRequest,
     GoogleOneTapRequest,
     Message,
     WebQrTouchpointRequest,
@@ -40,6 +46,7 @@ from leoai.ai_core import is_ai_model_ready
 from main_config import (
     CDP_TRACKING,
     GOOGLE_CLIENT_ID,
+    GOOGLE_REDIRECT_URI,
     HOSTNAME,
     LEOBOT_DEV_MODE,
     REDIS_CLIENT,
@@ -58,12 +65,52 @@ intent_detector = IntentDetector()
 chat_response_cache = ChatResponseCache()
 ENRICHMENT_STATUS_POLL_SECONDS = 2
 TERMINAL_DAGSTER_STATUSES = {"SUCCESS", "FAILURE", "CANCELED"}
+GOOGLE_CALLBACK_PATH = "/_leoai/auth/google/callback"
+GOOGLE_AUTH_STATE_TTL_SECONDS = 600
 
 
 def _redis_text(value: Any) -> str:
     if isinstance(value, bytes):
         return value.decode("utf-8")
     return value if isinstance(value, str) else ""
+
+
+def _validate_visitor_id(visitor_id: str) -> str:
+    if not isinstance(visitor_id, str):
+        raise ValueError("Invalid visitor_id.")
+    visitor_id = visitor_id.strip()
+    if (
+        not visitor_id
+        or len(visitor_id) > 255
+        or any(
+            character in "\x00\r\n" or unicodedata.category(character) == "Cf"
+            for character in visitor_id
+        )
+    ):
+        raise ValueError("Invalid visitor_id.")
+    return visitor_id
+
+
+def _google_redirect_details() -> tuple[str, str]:
+    """Return the configured callback and its same-origin home URL."""
+    parsed = urlsplit(GOOGLE_REDIRECT_URI)
+    if (
+        parsed.scheme not in {"https", "http"}
+        or not parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or parsed.path != GOOGLE_CALLBACK_PATH
+        or (
+            parsed.scheme != "https"
+            and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+        )
+    ):
+        raise ValueError(
+            "GOOGLE_REDIRECT_URI must be an HTTPS callback ending in "
+            f"{GOOGLE_CALLBACK_PATH}; HTTP is allowed only for localhost."
+        )
+    home_url = urlunsplit((parsed.scheme, parsed.netloc, "/", "", ""))
+    return GOOGLE_REDIRECT_URI, home_url
 
 
 # === Core UI Routes ===
@@ -96,26 +143,63 @@ def _verify_google_one_tap_credential(credential: str) -> Mapping[str, Any]:
     return claims
 
 
+async def _persist_google_profile(
+    visitor_id: str, claims: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Persist a verified Google profile and return its public response."""
+    subject = claims.get("sub")
+    if not isinstance(subject, str) or not subject:
+        raise ValueError("Google credential did not contain a subject.")
+    display_name = claims.get("name")
+    if not isinstance(display_name, str) or not display_name.strip():
+        display_name = "friend"
+    else:
+        display_name = display_name.strip()
+    email = claims.get("email")
+    if not isinstance(email, str) or claims.get("email_verified") is not True:
+        email = ""
+
+    profile_id = f"google:{subject}"
+    await asyncio.to_thread(
+        REDIS_CLIENT.hset,
+        visitor_id,
+        mapping={
+            "profile_id": profile_id,
+            "google_sub": subject,
+            "auth_provider": "google",
+            "name": display_name,
+            "email": email,
+        },
+    )
+    try:
+        await chat_response_cache.invalidate_visitor(visitor_id)
+    except RedisError:
+        logger.exception("Chat cache invalidation failed after Google sign-in.")
+
+    return {
+        "ok": True,
+        "name": display_name,
+        "email": email,
+        "profile_id": profile_id,
+        "provider": "google",
+    }
+
+
 @router.post("/_leoai/auth/google/one-tap", response_class=JSONResponse)
 @router.post("/auth/google/one-tap", response_class=JSONResponse)
+@router.post("/_leoai/auth/google", response_class=JSONResponse)
+@router.post("/auth/google", response_class=JSONResponse)
 async def authenticate_google_one_tap(payload: GoogleOneTapRequest):
-    """Verify a Google One Tap credential and attach its profile to the visitor."""
+    """Verify a Google Identity Services credential and attach its profile to the visitor."""
     if not GOOGLE_CLIENT_ID:
         return JSONResponse(
             status_code=503,
             content={"error": True, "detail": "Google One Tap is not configured."},
         )
 
-    visitor_id = payload.visitor_id.strip()
-    if not visitor_id:
-        return JSONResponse(
-            status_code=400,
-            content={"error": True, "detail": "visitor_id is empty."},
-        )
-    if any(
-        character in "\x00\r\n" or unicodedata.category(character) == "Cf"
-        for character in visitor_id
-    ):
+    try:
+        visitor_id = _validate_visitor_id(payload.visitor_id)
+    except ValueError:
         return JSONResponse(
             status_code=400,
             content={"error": True, "detail": "visitor_id contains invalid characters."},
@@ -138,44 +222,183 @@ async def authenticate_google_one_tap(payload: GoogleOneTapRequest):
             content={"error": True, "detail": "Invalid Google sign-in credential."},
         )
 
-    subject = claims["sub"]
-    display_name = claims.get("name")
-    if not isinstance(display_name, str) or not display_name.strip():
-        display_name = "friend"
-    else:
-        display_name = display_name.strip()
-    email = claims.get("email")
-    if not isinstance(email, str) or claims.get("email_verified") is not True:
-        email = ""
-
-    profile_id = f"google:{subject}"
     try:
-        await asyncio.to_thread(
-            REDIS_CLIENT.hset,
-            visitor_id,
-            mapping={
-                "profile_id": profile_id,
-                "google_sub": subject,
-                "auth_provider": "google",
-                "name": display_name,
-                "email": email,
-            },
+        response = await _persist_google_profile(visitor_id, claims)
+    except ValueError:
+        logger.info("Rejected Google credential without a valid subject.")
+        return JSONResponse(
+            status_code=401,
+            content={"error": True, "detail": "Invalid Google sign-in credential."},
         )
-        await chat_response_cache.invalidate_visitor(visitor_id)
     except RedisError:
         logger.exception("Unable to persist Google One Tap profile for visitor %s", visitor_id)
         return JSONResponse(
             status_code=503,
             content={"error": True, "detail": "Unable to save Google sign-in."},
         )
+    return response
 
-    return {
-        "ok": True,
-        "name": display_name,
-        "email": email,
-        "profile_id": profile_id,
-        "provider": "google",
-    }
+
+@router.post("/_leoai/auth/google/signout", response_class=JSONResponse)
+@router.post("/auth/google/signout", response_class=JSONResponse)
+async def sign_out_google(payload: GoogleSignOutRequest):
+    """Clear the verified Google profile associated with a LeoBot visitor."""
+    try:
+        visitor_id = _validate_visitor_id(payload.visitor_id)
+    except ValueError:
+        return JSONResponse(
+            status_code=400,
+            content={"error": True, "detail": "visitor_id contains invalid characters."},
+        )
+
+    try:
+        await asyncio.to_thread(
+            REDIS_CLIENT.hdel,
+            visitor_id,
+            "profile_id",
+            "google_sub",
+            "auth_provider",
+            "name",
+            "email",
+        )
+        await chat_response_cache.invalidate_visitor(visitor_id)
+    except RedisError:
+        logger.exception("Unable to clear Google profile for visitor %s", visitor_id)
+        return JSONResponse(
+            status_code=503,
+            content={"error": True, "detail": "Unable to sign out."},
+        )
+
+    return {"ok": True, "provider": "google", "signed_out": True}
+
+
+@router.get("/_leoai/auth/google/popup")
+async def start_google_popup(visitor_id: str = Query(...)):
+    """Open Google's hosted account chooser and bind it to this visitor."""
+    if not GOOGLE_CLIENT_ID:
+        return JSONResponse(
+            status_code=503,
+            content={"error": True, "detail": "Google sign-in is not configured."},
+        )
+
+    try:
+        visitor_id = _validate_visitor_id(visitor_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid visitor_id.")
+    try:
+        callback_url, _ = _google_redirect_details()
+    except ValueError as exc:
+        logger.error("Google popup configuration is invalid: %s", exc)
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
+
+    state = secrets.token_urlsafe(24)
+    nonce = secrets.token_urlsafe(24)
+    state_key = f"google-auth-state:{state}"
+    try:
+        await asyncio.to_thread(
+            REDIS_CLIENT.setex,
+            state_key,
+            GOOGLE_AUTH_STATE_TTL_SECONDS,
+            json.dumps({"visitor_id": visitor_id, "nonce": nonce}),
+        )
+    except RedisError:
+        logger.exception("Unable to store Google popup state.")
+        return JSONResponse(
+            status_code=503,
+            content={"error": True, "detail": "Google sign-in is temporarily unavailable."},
+        )
+
+    parameters = urlencode(
+        {
+            "client_id": GOOGLE_CLIENT_ID,
+            "redirect_uri": callback_url,
+            "response_type": "id_token",
+            "response_mode": "fragment",
+            "scope": "openid email profile",
+            "state": state,
+            "nonce": nonce,
+            "prompt": "select_account",
+        }
+    )
+    response = RedirectResponse(
+        f"https://accounts.google.com/o/oauth2/v2/auth?{parameters}"
+    )
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Vary"] = "*"
+    return response
+
+
+@router.get(
+    "/_leoai/auth/google/callback",
+    response_class=HTMLResponse,
+    name="google_popup_callback",
+)
+async def google_popup_callback(request: Request):
+    """Bridge Google's fragment response back to the same-origin API."""
+    try:
+        callback_api, home_url = _google_redirect_details()
+    except ValueError as exc:
+        logger.error("Google callback configuration is invalid: %s", exc)
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
+    templates = request.app.state.templates
+    response = templates.TemplateResponse(
+        request,
+        "auth/google-auth-callback.html",
+        {"callback_api": callback_api, "home_url": home_url},
+    )
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
+@router.post(
+    "/_leoai/auth/google/callback",
+    response_class=JSONResponse,
+    name="complete_google_popup",
+)
+async def complete_google_popup(payload: GooglePopupCallbackRequest):
+    """Verify a popup credential and consume its short-lived login state."""
+    state_key = f"google-auth-state:{payload.state}"
+    try:
+        raw_state = await asyncio.to_thread(REDIS_CLIENT.get, state_key)
+    except RedisError:
+        logger.exception("Unable to read Google popup state.")
+        raise HTTPException(
+            status_code=503, detail="Google sign-in is temporarily unavailable."
+        )
+    if raw_state is None:
+        raise HTTPException(status_code=401, detail="Google sign-in expired.")
+    try:
+        stored = json.loads(raw_state)
+        visitor_id = _validate_visitor_id(stored["visitor_id"])
+        nonce = stored["nonce"]
+        if not isinstance(nonce, str) or not nonce:
+            raise ValueError("Invalid Google sign-in nonce.")
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid Google sign-in state.")
+
+    try:
+        claims = await asyncio.to_thread(
+            _verify_google_one_tap_credential, payload.credential
+        )
+    except (GoogleAuthError, TransportError, ValueError):
+        logger.warning("Rejected invalid Google popup credential.")
+        raise HTTPException(status_code=401, detail="Invalid Google sign-in credential.")
+    if claims.get("nonce") != nonce:
+        raise HTTPException(status_code=401, detail="Invalid Google sign-in nonce.")
+
+    try:
+        consumed_state = await asyncio.to_thread(REDIS_CLIENT.getdel, state_key)
+        if consumed_state != raw_state:
+            raise HTTPException(status_code=401, detail="Google sign-in expired.")
+        return await _persist_google_profile(visitor_id, claims)
+    except ValueError:
+        logger.info("Rejected Google popup credential without a valid subject.")
+        raise HTTPException(status_code=401, detail="Invalid Google sign-in credential.")
+    except RedisError:
+        logger.exception("Unable to persist Google popup profile for visitor %s", visitor_id)
+        raise HTTPException(status_code=503, detail="Unable to save Google sign-in.")
 
 
 # === Main Chat API ===
@@ -548,11 +771,31 @@ async def get_visitor_info(
     Fetch or update visitor info stored in Redis.
     Used to persist visitor names and touchpoints across sessions.
     """
-    visitor_id = visitor_id.strip()
-    if not visitor_id:
-        return JSONResponse(status_code=400, content={"error": "visitor_id is empty"})
+    try:
+        visitor_id = _validate_visitor_id(visitor_id)
+    except ValueError:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "visitor_id contains invalid characters"},
+        )
+    if touchpoint_id is not None:
+        touchpoint_id = touchpoint_id.strip()
+        if not touchpoint_id:
+            touchpoint_id = None
+        elif len(touchpoint_id) > 64:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "touchpoint_id is too long"},
+            )
 
-    redis_data = REDIS_CLIENT.hgetall(visitor_id)
+    try:
+        redis_data = await asyncio.to_thread(REDIS_CLIENT.hgetall, visitor_id)
+    except RedisError:
+        logger.exception("Unable to read visitor info for visitor %s", visitor_id)
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Visitor service temporarily unavailable"},
+        )
     cached_name = _redis_text(redis_data.get("name", ""))
     cached_touchpoint = _redis_text(redis_data.get("touchpoint_id", ""))
     cached_touchpoint_name = _redis_text(
@@ -631,8 +874,12 @@ async def get_visitor_info(
         updates["touchpoint_type"] = active_touchpoint_type or "web"
         updates["touchpoint_full_url"] = active_touchpoint_full_url
     if updates:
-        REDIS_CLIENT.hset(visitor_id, mapping=updates)
         try:
+            await asyncio.to_thread(
+                REDIS_CLIENT.hset,
+                visitor_id,
+                mapping=updates,
+            )
             await chat_response_cache.invalidate_visitor(visitor_id)
         except RedisError:
             logger.exception("Chat cache invalidation failed for updated visitor context.")
@@ -640,6 +887,10 @@ async def get_visitor_info(
     response = {
         "visitor_id": visitor_id,
         "name": name or cached_name or "",
+        "email": _redis_text(redis_data.get("email", "")),
+        "profile_id": _redis_text(redis_data.get("profile_id", "")),
+        "auth_provider": _redis_text(redis_data.get("auth_provider", "")),
+        "google_sub": _redis_text(redis_data.get("google_sub", "")),
         "init_touchpoint_id": active_touchpoint_id or "",
         "cached": bool(redis_data),
         "error_code": 0
@@ -661,31 +912,45 @@ async def create_geolocation_touchpoint(
     payload: GeolocationTouchpointRequest,
 ):
     """Create/update a geolocation touchpoint and return nearby places."""
-    result = await rag_agent.create_geolocation_touchpoint(
-        payload.visitor_id.strip(),
-        payload.latitude,
-        payload.longitude,
-        payload.touchpoint_id,
-        payload.name,
-        payload.description,
-        payload.type,
-        payload.keywords,
-    )
-    await asyncio.to_thread(
-        REDIS_CLIENT.hset,
-        payload.visitor_id.strip(),
-        mapping={
-            "touchpoint_id": result["touchpoint_id"],
-            "touchpoint_name": result.get("name") or payload.name,
-            "touchpoint_description": (
-                result.get("description") or payload.description
-            ),
-            "touchpoint_type": result.get("type") or payload.type,
-            "touchpoint_full_url": "",
-        },
-    )
     try:
-        await chat_response_cache.invalidate_visitor(payload.visitor_id.strip())
+        visitor_id = _validate_visitor_id(payload.visitor_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid visitor_id.")
+    try:
+        result = await rag_agent.create_geolocation_touchpoint(
+            visitor_id,
+            payload.latitude,
+            payload.longitude,
+            payload.touchpoint_id,
+            payload.name,
+            payload.description,
+            payload.type,
+            payload.keywords,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    try:
+        await asyncio.to_thread(
+            REDIS_CLIENT.hset,
+            visitor_id,
+            mapping={
+                "touchpoint_id": result["touchpoint_id"],
+                "touchpoint_name": result.get("name") or payload.name,
+                "touchpoint_description": (
+                    result.get("description") or payload.description
+                ),
+                "touchpoint_type": result.get("type") or payload.type,
+                "touchpoint_full_url": "",
+            },
+        )
+    except RedisError:
+        logger.exception("Unable to persist geolocation touchpoint for visitor %s", visitor_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to save touchpoint.",
+        )
+    try:
+        await chat_response_cache.invalidate_visitor(visitor_id)
     except RedisError:
         logger.exception("Chat cache invalidation failed after geolocation update.")
     result["recommended_actions"] = _build_recommended_actions(
@@ -701,8 +966,12 @@ async def create_web_qr_touchpoint(
 ):
     """Fetch a QR URL and persist its page context as a web QR touchpoint."""
     try:
+        visitor_id = _validate_visitor_id(payload.visitor_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid visitor_id.")
+    try:
         result = await rag_agent.create_web_qr_touchpoint(
-            payload.visitor_id.strip(),
+            visitor_id,
             str(payload.full_url),
             payload.touchpoint_id,
         )
@@ -716,21 +985,28 @@ async def create_web_qr_touchpoint(
         logger.warning("QR touchpoint could not be saved: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    await asyncio.to_thread(
-        REDIS_CLIENT.hset,
-        payload.visitor_id.strip(),
-        mapping={
-            "touchpoint_id": result["touchpoint_id"],
-            "touchpoint_name": result.get("name") or "QR touchpoint",
-            "touchpoint_description": result.get("description") or "",
-            "touchpoint_type": result.get("type") or "web_qr",
-            "touchpoint_full_url": (
-                result.get("full_url") or result.get("url") or str(payload.full_url)
-            ),
-        },
-    )
     try:
-        await chat_response_cache.invalidate_visitor(payload.visitor_id.strip())
+        await asyncio.to_thread(
+            REDIS_CLIENT.hset,
+            visitor_id,
+            mapping={
+                "touchpoint_id": result["touchpoint_id"],
+                "touchpoint_name": result.get("name") or "QR touchpoint",
+                "touchpoint_description": result.get("description") or "",
+                "touchpoint_type": result.get("type") or "web_qr",
+                "touchpoint_full_url": (
+                    result.get("full_url") or result.get("url") or str(payload.full_url)
+                ),
+            },
+        )
+    except RedisError:
+        logger.exception("Unable to persist QR touchpoint for visitor %s", visitor_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to save touchpoint.",
+        )
+    try:
+        await chat_response_cache.invalidate_visitor(visitor_id)
     except RedisError:
         logger.exception("Chat cache invalidation failed after QR touchpoint update.")
     return result

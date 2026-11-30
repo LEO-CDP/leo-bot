@@ -186,13 +186,23 @@ endpoint. Generate a long random value and keep it out of source control.
 
 ```bash
 GOOGLE_CLIENT_ID=
+GOOGLE_REDIRECT_URI=https://leobot.example.com/_leoai/auth/google/callback
 ```
 
 Google Login is optional. To enable the Google Identity Services One Tap
 prompt, create an OAuth 2.0 **Web application** client ID in the
 [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
 add every served hostname to **Authorized JavaScript origins**, and set
-`GOOGLE_CLIENT_ID` in `.env`.
+`GOOGLE_CLIENT_ID` in `.env`. Add
+the exact `GOOGLE_REDIRECT_URI` value to **Authorized redirect URIs** for the
+popup flow. The value must use the public HTTPS origin and match exactly,
+including path and trailing slash behavior. LeoBot uses this value verbatim
+instead of inferring the callback from the incoming request.
+
+The Bootstrap-styled button opens Google's hosted account chooser in a popup.
+After Google redirects back, LeoBot verifies the ID token and nonce, stores the
+profile, redirects the parent page to `/`, and closes the popup. FedCM-capable
+Chrome also remains enabled for the non-blocking One Tap flow.
 
 The prompt is disabled when `GOOGLE_CLIENT_ID` is empty. The browser sends the
 Google credential to the backend, which verifies it against this client ID
@@ -475,27 +485,238 @@ Open your browser and visit your configured `HOSTNAME` to test.
 
 ## 🌐 API Endpoints
 
-| Endpoint | Method | Description |
-| --- | --- | --- |
-| `/_leoai/ask`, `/ask` | POST | Main chatbot endpoint |
-| `/_leoai/is-ready` | GET/POST | Check whether hosted AI credentials are configured |
-| `/_leoai/ping`, `/ping` | GET | Basic health check |
-| `/_leoai/visitor-info`, `/visitor-info` | GET | Read or update Redis visitor/profile/touchpoint state |
-| `/_leoai/touchpoint/geolocation` | POST | Create/update a geolocation touchpoint and return nearby places |
-| `/_leoai/touchpoint/web-qr` | POST | Crawl a URL and save it as a visitor-owned web QR touchpoint |
-| `/_leoai/update-knowledge` | POST | Bearer-protected visitor knowledge ingestion from a public URL |
-| `/_leoai/geo-places/enrichment/{run_id}/events` | GET | SSE discovery readiness and Dagster run-status stream |
-| `/_leoai/auth/google/one-tap` | POST | Verify Google One Tap credentials and save the visitor profile |
-| `/_leoai/fb-webhook` | GET/POST | Facebook Messenger webhook verification and messages |
-| `/_leoai/zalo-webhook` | POST | Zalo OA webhook |
-| `/_leoai/email-agent` | POST | Email-agent API |
-| `/_leoai/is-admin-ready` | GET | Keycloak configuration and readiness check |
-| `/admin`, `/_leoai/sso/*` | GET | Keycloak-protected admin and SSO routes when enabled |
+The application also exposes FastAPI's generated `/docs`, `/redoc`, and
+`/openapi.json` documentation.
+
+| Endpoint | Method | Description | Authentication |
+| --- | --- | --- | --- |
+| `/_leoai/ask`, `/ask` | POST | Generate a chat response, run intent handling, and optionally perform nearby-place search | Visitor state/rate limit; optional Google profile |
+| `/_leoai/ping`, `/ping` | GET | Basic health check; returns `PONG` | None |
+| `/_leoai/is-ready` | GET/POST | Report whether hosted AI credentials are ready | None |
+| `/_leoai/visitor-info`, `/visitor-info` | GET | Read or update Redis visitor, profile, and touchpoint state | None |
+| `/_leoai/touchpoint/geolocation`, `/touchpoint/geolocation` | POST | Create/update a geolocation touchpoint and return nearby places | None |
+| `/_leoai/touchpoint/web-qr`, `/touchpoint/web-qr` | POST | Fetch a URL and save visitor-owned web QR context | None |
+| `/_leoai/update-knowledge`, `/update-knowledge` | POST | Atomically replace visitor knowledge from a public web page | `Authorization: Bearer <LEO_DATA_ENRICHMENT_KEY>` |
+| `/_leoai/geo-places/enrichment/{run_id}/events` | GET | SSE discovery-ready and Dagster status stream | None |
+| `/_leoai/auth/google`, `/auth/google`, `/_leoai/auth/google/one-tap`, `/auth/google/one-tap` | POST | Verify Google credentials and save the visitor profile | Google ID token |
+| `/_leoai/auth/google/signout`, `/auth/google/signout` | POST | Remove the visitor's local Google profile | None |
+| `/_leoai/auth/google/popup` | GET | Store short-lived Redis state and redirect to Google | Google OAuth configuration |
+| `/_leoai/auth/google/callback` | GET/POST | Render the popup bridge or consume/verify sign-in state | Redis state and Google nonce |
+| `/_leoai/fb-webhook` | GET | Verify a Facebook Messenger webhook subscription | `hub.verify_token` |
+| `/_leoai/fb-webhook` | POST | Receive Messenger events and send RAG replies | Facebook event payload |
+| `/_leoai/zalo-webhook` | POST | Receive Zalo OA events and send RAG replies | Zalo OA event payload |
+| `/_leoai/email-agent` | POST | Render and send an email through SMTP | HTTP Basic user |
+| `/_leoai/is-admin-ready` | GET | Report Keycloak initialization readiness | None |
+| `/_leoai/sso/error` | GET | Return or render a structured SSO error | None |
+| `/_leoai/sso/login` | GET | Start Keycloak login | None |
+| `/_leoai/sso/callback` | GET | Exchange the Keycloak code and create a Redis session | Keycloak callback parameters |
+| `/_leoai/sso/me` | GET | Return the Keycloak-backed session | `sid` or bearer session |
+| `/_leoai/sso/logout` | GET | Clear the local session and redirect to Keycloak logout | Optional session |
+| `/admin` | GET | Render the admin dashboard or configuration error | Keycloak session when enabled |
+| `/`, `/_leoai` | GET | Render the main chatbot demo | None |
+| `/chat-with-docs`, `/_leoai/chat-with-docs` | GET | Render the document-chat demo | None |
+| `/_leoai/demo-chatbot-ishop` | GET | Render the iShop chatbot demo | None |
+| `/resources/*` | GET | Serve mounted frontend resources | None |
+| `/favicon.ico`, `/apple-touch-icon.png`, `/favicon-32x32.png`, `/favicon-16x16.png`, `/site.webmanifest` | GET | Serve PWA and browser assets | None |
+
+Keycloak routes are registered only when `KEYCLOAK_ENABLED=true`. With
+Keycloak disabled, `/admin` and `/_leoai/sso/login` return configuration errors.
+
+### Chat request and response
+
+Send `POST /ask` or `POST /_leoai/ask` with a JSON body. `visitor_id` is used
+for rate limiting and Redis state and must contain 1 to 255 characters.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `visitor_id` | string | `""` | Visitor/session identifier |
+| `question` | string | `""` | User message |
+| `answer_in_language` | string or null | `"en"` | Target language, such as `en` or `vi` |
+| `answer_in_format` | string | `"html"` | Answer format: `html` or `text` |
+| `context` | string | `"chatbot"` | Conversation context |
+| `persona_id` | string | `"web_user"` | Persona/channel behavior selector |
+| `touchpoint_id` | string or null | `null` | Existing visitor touchpoint; normally resolved from Redis |
+| `latitude` | number or null | `null` | -90 through 90; must accompany `longitude` |
+| `longitude` | number or null | `null` | -180 through 180; must accompany `latitude` |
+| `touchpoint_name` | string | `"Web visitor"` | Name for a newly created geolocation touchpoint |
+| `touchpoint_description` | string | `""` | Optional touchpoint description |
+| `touchpoint_type` | string | `"web"` | Touchpoint type, maximum 50 characters |
+| `touchpoint_full_url` | string | `""` | Optional touchpoint URL metadata |
+| `touchpoint_keywords` | string array | `[]` | Optional touchpoint keywords |
+| `temperature_score` | number | `0.68` | Generation temperature |
+| `result_limit` | positive integer or null | `null` | Strict nearby-place count override |
+
+```json
+{
+  "visitor_id": "visitor-123",
+  "question": "Find 3 coffee shops near me within 1 km",
+  "answer_in_language": "en",
+  "answer_in_format": "html",
+  "context": "chatbot",
+  "persona_id": "web_user",
+  "latitude": 10.775,
+  "longitude": 106.705,
+  "result_limit": 3
+}
+```
+
+A successful response includes `question`, `answer`, `visitor_id`,
+`touchpoint_id`, and `error_code`. Nearby and enrichment requests can additionally
+include `places`, `similar_places`, `similar_places_notice`,
+`similar_places_answer`, `enrichment_run_id`, and `enrichment_status_url`.
+
+```json
+{
+  "question": "Find 3 coffee shops near me",
+  "answer": "<p>Nearby places:</p>",
+  "visitor_id": "visitor-123",
+  "touchpoint_id": "touchpoint-id",
+  "error_code": 0,
+  "places": [],
+  "similar_places": [],
+  "enrichment_run_id": "dagster-run-id",
+  "enrichment_status_url": "/_leoai/geo-places/enrichment/dagster-run-id/events"
+}
+```
+
+Invalid location parameters, malformed coordinates, or invalid `result_limit`
+values produce HTTP 400 or 422 validation responses. Filter/rate-limit
+rejections and AI/pipeline failures return structured JSON under the existing
+chat response contract.
+
+### Visitor, geolocation, and QR touchpoints
+
+`GET /visitor-info` or `GET /_leoai/visitor-info` requires `visitor_id` and
+optionally accepts `name`, `touchpoint_id`, `touchpoint_name`,
+`touchpoint_description`, `touchpoint_type`, and `touchpoint_full_url`.
+The response contains Redis-backed profile fields plus an optional `touchpoint`
+object.
+
+Create or update a geolocation touchpoint:
+
+```bash
+curl -X POST http://localhost:8888/touchpoint/geolocation \
+  -H "Content-Type: application/json" \
+  -d '{
+    "visitor_id": "visitor-123",
+    "touchpoint_id": "optional-touchpoint-id",
+    "latitude": 10.775,
+    "longitude": 106.705,
+    "name": "Web visitor",
+    "description": "",
+    "type": "web",
+    "keywords": ["coffee", "central"]
+  }'
+```
+
+Create a web QR touchpoint:
+
+```bash
+curl -X POST http://localhost:8888/touchpoint/web-qr \
+  -H "Content-Type: application/json" \
+  -d '{
+    "visitor_id": "visitor-123",
+    "touchpoint_id": "optional-touchpoint-id",
+    "full_url": "https://example.com/visitor-guide"
+  }'
+```
+
+The QR request accepts `full_url` or its `url` alias. The response contains
+the saved touchpoint metadata, type `web_qr`, and no nearby places.
+
+### Google sign-in API
+
+Post a Google ID token and visitor ID to `/_leoai/auth/google` or
+`/_leoai/auth/google/one-tap`:
+
+```json
+{
+  "credential": "Google-ID-token",
+  "visitor_id": "visitor-123"
+}
+```
+
+The popup flow uses `GET /_leoai/auth/google/popup?visitor_id=visitor-123`,
+`GET /_leoai/auth/google/callback`, and
+`POST /_leoai/auth/google/callback` with:
+
+```json
+{
+  "credential": "Google-ID-token",
+  "state": "a-long-persistent-state-value"
+}
+```
+
+The POST verifies the token, nonce, and short-lived Redis state before
+persisting the profile. To clear the profile, POST the visitor ID to
+`/_leoai/auth/google/signout` or `/auth/google/signout`.
 
 The geolocation response includes `recommended_actions`, a JSON array of
 bilingual quick actions based on nearby place categories. The browser renders
 these actions from the API response; when nearby category data is unavailable,
 the API provides general discovery suggestions.
+
+### Health and enrichment events
+
+`GET /ping` and `GET /_leoai/ping` return plain text `PONG`. `GET` or `POST`
+`/_leoai/is-ready` returns:
+
+```json
+{
+  "ok": true
+}
+```
+
+`/_leoai/geo-places/enrichment/{run_id}/events` is an SSE stream. It begins with
+a retry hint and emits JSON `data` events for Dagster status changes or
+discovery readiness:
+
+```text
+retry: 5000
+
+data: {"run_id":"dagster-run-id","status":"STARTED"}
+
+data: {"run_id":"dagster-run-id","status":"PLACES_READY","saved_places":4}
+```
+
+The stream emits `event: status_error` and closes if the Dagster status API
+fails. It closes after a discovery-ready event or a terminal Dagster status
+and invalidates the place cache after terminal statuses.
+
+### Webhooks, email, and admin APIs
+
+The Facebook webhook uses `GET /_leoai/fb-webhook` for Meta verification with
+`hub.mode=subscribe`, `hub.verify_token`, and `hub.challenge`. `POST` expects
+the standard Messenger `entry[].messaging[].message.text` event shape and
+returns `{"ok": true}` after accepted or ignored events.
+
+The Zalo webhook accepts `POST /_leoai/zalo-webhook` events with
+`event_name: "user_send_text"`, `sender.id`, and `message.text`. Unrecognized
+events and messages without text are acknowledged with `{"ok": true}`.
+
+The email agent requires HTTP Basic authentication from `get_current_user`.
+The default development credentials are `admin` / `password`; replace them for
+deployment. `POST /_leoai/email-agent` expects:
+
+```json
+{
+  "to_email": "recipient@example.com",
+  "subject": "Custom Subject",
+  "template_name": "template.html",
+  "context": {}
+}
+```
+
+The response is `{"ok": true, "message": "Email sent successfully"}` on success.
+Missing recipients, SMTP failures, and unexpected processing errors are
+returned as JSON HTTP errors.
+
+Keycloak readiness is available at `GET /_leoai/is-admin-ready`.
+When Keycloak is enabled, `/_leoai/sso/me` accepts `sid` or a bearer session,
+`/_leoai/sso/logout` clears that Redis session, and `/admin` renders the
+dashboard for a valid session. Callback, login, and logout routes use redirects
+for browser navigation. With Keycloak disabled, `/admin` and SSO login/logout
+endpoints return explicit configuration responses.
 
 ### Nearby search response contract
 
@@ -560,8 +781,22 @@ curl \
 
 Required: `url` and `visitor_id`. `source_type` defaults to `web_page` (the only
 URL ingestion type currently supported); `name` optionally overrides the page
-title. The response contains `source_id`, visitor/tenant identifiers, URL/title,
-`status: "active"`, `chunk_count`, and `embedding_dimensions: 768`.
+title. Both `/_leoai/update-knowledge` and `/update-knowledge` use this query
+parameter contract. A successful response contains:
+
+```json
+{
+  "source_id": "source-uuid",
+  "visitor_id": "visitor-123",
+  "tenant_id": "default",
+  "source_type": "web_page",
+  "url": "https://example.com/guide",
+  "name": "Visitor Guide",
+  "status": "active",
+  "chunk_count": 12,
+  "embedding_dimensions": 768
+}
+```
 
 `KnowledgeCreator` extracts readable HTML/plain text, splits it with the existing
 chunker, and generates embeddings using `EMBEDDING_*`. The same URL, source type,

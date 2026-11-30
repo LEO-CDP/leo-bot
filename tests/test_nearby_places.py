@@ -420,6 +420,7 @@ def mock_connection(monkeypatch):
     conn = SimpleNamespace(
         fetch=AsyncMock(return_value=[]),
         fetchrow=AsyncMock(),
+        fetchval=AsyncMock(),
         execute=AsyncMock(),
     )
 
@@ -581,6 +582,26 @@ def test_direct_history_saving_does_not_call_embedding_provider(monkeypatch):
         model.encode.assert_not_called()
         conn.execute.assert_not_awaited()
         assert "INSERT INTO chat_messages" in conn.fetchrow.call_args.args[0]
+
+    asyncio.run(scenario())
+
+
+def test_chat_message_drops_orphan_google_profile(monkeypatch):
+    async def scenario():
+        conn = mock_connection(monkeypatch)
+        conn.fetchval.return_value = False
+        conn.fetchrow.return_value = {"message_hash": "hash"}
+
+        await ChatDBManager(None).save_chat_message(
+            "visitor",
+            "user",
+            "hello",
+            cdp_profile_id="google:104837433147810208490",
+            embed=False,
+        )
+
+        conn.fetchval.assert_awaited_once()
+        assert conn.fetchrow.call_args.args[3] is None
 
     asyncio.run(scenario())
 
@@ -1276,3 +1297,32 @@ def test_count_and_radius_come_from_request_text_not_ai_defaults(
 
     assert nearby_result_limit(question, intent_limit=3) == expected_count
     assert nearby_radius_meters(question, 1_000) == expected_meters
+
+
+@pytest.mark.parametrize(
+    "radius_meters",
+    [True, 0, -1, float("inf"), float("nan")],
+)
+def test_find_nearby_places_rejects_invalid_direct_radius(radius_meters):
+    with pytest.raises(ValueError, match="radius_meters"):
+        asyncio.run(ChatDBManager(None).find_nearby_places(
+            None,
+            ["coffee"],
+            3,
+            user_id="visitor",
+            latitude=10.75,
+            longitude=106.62,
+            radius_meters=radius_meters,
+        ))
+
+
+def test_find_nearby_places_rejects_non_string_search_terms():
+    with pytest.raises(ValueError, match="search_terms"):
+        asyncio.run(ChatDBManager(None).find_nearby_places(
+            None,
+            ["coffee", 123],
+            3,
+            user_id="visitor",
+            latitude=10.75,
+            longitude=106.62,
+        ))

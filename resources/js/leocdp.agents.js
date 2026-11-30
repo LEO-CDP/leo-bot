@@ -50,7 +50,8 @@
       emptyQuestion: "Vui lòng nhập câu hỏi hoặc số của địa điểm.",
       networkError: "Không thể gửi tin nhắn. Vui lòng thử lại.",
       assistantLoadError: "Không thể tải LEO. Vui lòng tải lại trang và thử lại.",
-      googleSignedInAs: "Đã đăng nhập: ",
+      googleSignIn: "Đăng nhập với Google",
+      googleSignOut: "Đăng xuất",
       scanTouchpoint: "Quét điểm chạm",
       scanTouchpointTitle: "Bắt đầu từ mã QR",
       scanTouchpointDescription: "Quét mã QR của điểm chạm để LEO dùng đúng ngữ cảnh và nội dung liên quan khi trò chuyện.",
@@ -117,7 +118,8 @@
       emptyQuestion: "Please enter a question or a place number.",
       networkError: "Unable to send your message. Please try again.",
       assistantLoadError: "LEO could not load. Please refresh the page and try again.",
-      googleSignedInAs: "Signed in as ",
+      googleSignIn: "Sign in with Google",
+      googleSignOut: "Sign out",
       scanTouchpoint: "Scan a touchpoint",
       scanTouchpointTitle: "Start from a QR code",
       scanTouchpointDescription: "Scan a touchpoint QR code so LEO can use the right context and related knowledge while chatting.",
@@ -531,6 +533,12 @@
     $("#leobot_help_button")
       .attr("aria-label", window.leoUiText("help"))
       .attr("title", window.leoUiText("help"));
+    $(".leobot-google-signin-button")
+      .attr("aria-label", window.leoUiText("googleSignIn"))
+      .attr("title", window.leoUiText("googleSignIn"));
+    $("#leobot_google_signout_button")
+      .attr("aria-label", window.leoUiText("googleSignOut"))
+      .attr("title", window.leoUiText("googleSignOut"));
     $("[data-i18n]").each(function () {
       $(this).text(window.leoUiText($(this).data("i18n")));
     });
@@ -758,6 +766,19 @@
         && window.currentUserProfile
       ) {
         window.requestUserGeolocation(window.currentUserProfile.visitorId, true);
+      }
+    });
+    $(document).on("click", "#leobot_google_signout_button", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof window.signOutGoogle === "function") {
+        window.signOutGoogle();
+      }
+    });
+    $(document).on("click", ".leobot-google-signin-button", function (event) {
+      event.preventDefault();
+      if (typeof window.signInGoogle === "function") {
+        window.signInGoogle();
       }
     });
     $("#leobot_qr_start_button").on("click", startQrScanner);

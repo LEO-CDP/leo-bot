@@ -472,12 +472,7 @@ def test_trigger_submits_bounded_job_without_polling(monkeypatch):
     assert config["ops"]["process_brave_search"]["config"]["search_name"] == "coffee"
     assert config["ops"]["process_mass_schedule"]["config"]["search_name"] == "coffee"
     assert config["ops"]["process_knowledge"]["config"]["search_name"] == "coffee"
-    assert submitted.kwargs["asset_selection"] == [
-        "process_places",
-        "process_brave_search",
-        "process_mass_schedule",
-        "process_knowledge",
-    ]
+    assert "asset_selection" not in submitted.kwargs
     validate_run_config(defs.resolve_job_def("geo_places_pipeline"), config)
     client.get_run_status.assert_not_called()
 
