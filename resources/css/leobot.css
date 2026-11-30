@@ -910,24 +910,23 @@ div.leobot-question .botui-message-content,
 
   #leobot_quick_actions {
     display: flex !important;
-    flex-direction: row;
-    -webkit-overflow-scrolling: touch;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scrollbar-color: #cbd5ef transparent;
-    scrollbar-width: thin;
-    padding-bottom: 0.25rem;
+    flex-direction: column;
+    gap: 0.65rem !important;
+    overflow: visible;
+    padding-bottom: 0;
   }
 
   #leobot_quick_actions > p {
-    flex: 0 0 100%;
+    flex: none;
   }
 
   #leobot_quick_actions > .leobot-quick-action {
-    flex: 0 0 min(82%, 18rem);
+    flex: none;
     justify-content: flex-start;
-    scroll-snap-align: start;
+    min-height: 48px;
+    padding-left: 0.9rem;
+    text-align: left;
+    width: 100%;
   }
 
   #LEO_ChatBot_Container {
