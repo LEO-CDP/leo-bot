@@ -509,7 +509,18 @@ function requestUserGeolocation(visitorId, forceRefresh) {
     navigator.geolocation.getCurrentPosition(
       function (position) {
         if (currentUserProfile.touchpointLocked) {
-          resolve(null);
+          currentUserProfile.latitude = position.coords.latitude;
+          currentUserProfile.longitude = position.coords.longitude;
+          var locationOnlyData = {
+            touchpoint_id: currentUserProfile.touchpointId || "",
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: position.coords.accuracy,
+            recommended_actions: [],
+          };
+          console.info("Browser location ready for QR touchpoint.");
+          emitLocationState("ready", locationOnlyData);
+          resolve(locationOnlyData);
           return;
         }
         var payload = {
@@ -588,8 +599,18 @@ function applyTouchpointProfile(touchpoint) {
     ? touchpoint.keywords
     : [];
   if (currentUserProfile.touchpointLocked) {
-    currentUserProfile.latitude = null;
-    currentUserProfile.longitude = null;
+    var touchpointLatitude = touchpoint.latitude !== null &&
+      typeof touchpoint.latitude !== "undefined"
+      ? Number(touchpoint.latitude)
+      : NaN;
+    var touchpointLongitude = touchpoint.longitude !== null &&
+      typeof touchpoint.longitude !== "undefined"
+      ? Number(touchpoint.longitude)
+      : NaN;
+    if (Number.isFinite(touchpointLatitude) && Number.isFinite(touchpointLongitude)) {
+      currentUserProfile.latitude = touchpointLatitude;
+      currentUserProfile.longitude = touchpointLongitude;
+    }
   }
 }
 
@@ -638,14 +659,10 @@ function initLeoChatBot(context, visitorId, okCallback) {
     } else {
       leoBotShowError(data, leoBotPromptQuestion);
     }
-    if (!currentUserProfile.touchpointLocked) {
-      requestUserGeolocation(visitorId).catch(function (error) {
-        console.warn("Unable to resolve visitor geolocation:", error);
-        emitLocationState("error");
-      });
-    } else {
-      emitLocationState("unavailable");
-    }
+    requestUserGeolocation(visitorId).catch(function (error) {
+      console.warn("Unable to resolve visitor geolocation:", error);
+      emitLocationState("error");
+    });
   });
 
   if (typeof okCallback === "function") {
@@ -719,12 +736,62 @@ var reloadLeoChatBotSession = function (touchpoint) {
     description: touchpoint.description,
     type: touchpoint.type || "web_qr",
     full_url: touchpoint.fullUrl || touchpoint.full_url || touchpoint.url || "",
-    keywords: touchpoint.keywords
+    keywords: touchpoint.keywords,
+    latitude: touchpoint.latitude,
+    longitude: touchpoint.longitude,
   };
   applyTouchpointProfile(storedTouchpoint);
   showLeoChatBot(currentUserProfile.displayName, storedTouchpoint);
+  requestUserGeolocation(currentUserProfile.visitorId, true).catch(function (error) {
+    console.warn("Unable to resolve visitor geolocation:", error);
+    emitLocationState("error");
+  });
 };
 window.reloadLeoChatBotSession = reloadLeoChatBotSession;
+
+// Clear QR touchpoint context locally and on the server.
+var resetLeoChatBotTouchpoint = function (visitorId) {
+  if (!visitorId) return Promise.resolve(null);
+
+  if (typeof lscache !== "undefined") {
+    lscache.remove(touchpointCacheKey(visitorId));
+  }
+
+  currentUserProfile.touchpointId = "";
+  currentUserProfile.touchpointLocked = false;
+  currentUserProfile.touchpointName = "Web visitor";
+  currentUserProfile.touchpointDescription = "";
+  currentUserProfile.touchpointType = "web";
+  currentUserProfile.touchpointFullUrl = "";
+  currentUserProfile.touchpointKeywords = [];
+  currentUserProfile.latitude = null;
+  currentUserProfile.longitude = null;
+
+  showLeoChatBot(currentUserProfile.displayName);
+
+  var resetRequest = Promise.resolve({ error_code: 0 });
+  if (typeof BASE_URL_RESET_TOUCHPOINT !== "undefined") {
+    resetRequest = $.ajax({
+      url: BASE_URL_RESET_TOUCHPOINT,
+      type: "POST",
+      contentType: "application/json",
+      data: JSON.stringify({ visitor_id: visitorId }),
+    }).fail(function (jqXHR) {
+      console.warn(
+        "Unable to reset touchpoint on the server.",
+        jqXHR.status,
+        jqXHR.responseText
+      );
+    });
+  }
+
+  requestUserGeolocation(visitorId, true).catch(function (error) {
+    console.warn("Unable to resolve visitor geolocation after touchpoint reset:", error);
+    emitLocationState("error");
+  });
+  return resetRequest;
+};
+window.resetLeoChatBotTouchpoint = resetLeoChatBotTouchpoint;
 
 // --- Message rendering ---
 // Add the next text prompt and route its answer to the chat API.

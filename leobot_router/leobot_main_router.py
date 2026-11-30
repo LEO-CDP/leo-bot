@@ -28,6 +28,7 @@ from leoai.leo_datamodel import (
     GoogleSignOutRequest,
     GoogleOneTapRequest,
     Message,
+    ResetTouchpointRequest,
     WebQrTouchpointRequest,
 )
 from leoai.rag_knowledge_manager import KnowledgeFetchError, KnowledgeInputError
@@ -1010,3 +1011,32 @@ async def create_web_qr_touchpoint(
     except RedisError:
         logger.exception("Chat cache invalidation failed after QR touchpoint update.")
     return result
+
+
+@router.post("/_leoai/touchpoint/reset", response_class=JSONResponse)
+@router.post("/touchpoint/reset", response_class=JSONResponse)
+async def reset_touchpoint(payload: ResetTouchpointRequest):
+    """Clear the active touchpoint context for a visitor."""
+    try:
+        visitor_id = _validate_visitor_id(payload.visitor_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid visitor_id.")
+
+    try:
+        await asyncio.to_thread(
+            REDIS_CLIENT.hdel,
+            visitor_id,
+            "touchpoint_id",
+            "touchpoint_name",
+            "touchpoint_description",
+            "touchpoint_type",
+            "touchpoint_full_url",
+        )
+        await chat_response_cache.invalidate_visitor(visitor_id)
+    except RedisError:
+        logger.exception("Unable to reset touchpoint for visitor %s", visitor_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to reset touchpoint.",
+        )
+    return {"error_code": 0, "visitor_id": visitor_id}

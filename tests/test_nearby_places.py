@@ -200,6 +200,22 @@ def make_agent():
     return agent
 
 
+def test_prepare_touchpoint_preserves_qr_identity_with_browser_location():
+    async def scenario():
+        agent = make_agent()
+        result = await agent._prepare_touchpoint_node({
+            "touchpoint_id": "qr-touchpoint",
+            "touchpoint_type": "web_qr",
+            "latitude": 10.747904,
+            "longitude": 106.6467328,
+        })
+
+        assert result == {"touchpoint_id": "qr-touchpoint"}
+        agent.create_geolocation_touchpoint.assert_not_awaited()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("count", [3, 10, 20])
 def test_agent_queries_database_before_any_ai_work(count):
     async def scenario():
@@ -625,6 +641,34 @@ def route_client(monkeypatch):
     app = FastAPI()
     app.include_router(routes.router)
     return TestClient(app), agent
+
+
+def test_reset_touchpoint_clears_visitor_context(route_client, monkeypatch):
+    from leobot_router import leobot_main_router as routes
+
+    client, _ = route_client
+    redis_hdel = Mock()
+    monkeypatch.setattr(
+        routes,
+        "REDIS_CLIENT",
+        SimpleNamespace(hdel=redis_hdel),
+    )
+
+    response = client.post("/_leoai/touchpoint/reset", json={
+        "visitor_id": "visitor",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["error_code"] == 0
+    redis_hdel.assert_called_once_with(
+        "visitor",
+        "touchpoint_id",
+        "touchpoint_name",
+        "touchpoint_description",
+        "touchpoint_type",
+        "touchpoint_full_url",
+    )
+    routes.chat_response_cache.invalidate_visitor.assert_awaited_once_with("visitor")
 
 
 def test_geolocation_endpoint_returns_recommended_action_array(route_client):

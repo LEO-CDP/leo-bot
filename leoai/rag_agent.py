@@ -610,6 +610,11 @@ class RAGAgent:
     async def _prepare_touchpoint_node(self, state: ChatMessageState) -> dict:
         """Create a coordinate-backed touchpoint or select the web fallback."""
         touchpoint_id = state.get("touchpoint_id")
+        is_web_qr_touchpoint = (
+            state.get("touchpoint_type") or ""
+        ).strip().casefold() == "web_qr"
+        if is_web_qr_touchpoint:
+            return {"touchpoint_id": touchpoint_id or "web_leobot"}
         if state.get("latitude") is not None and state.get("longitude") is not None:
             touchpoint = await self.create_geolocation_touchpoint(
                 state["user_id"],

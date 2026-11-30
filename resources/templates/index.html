@@ -244,10 +244,16 @@
                                         </div>
                                     </div>
                                 </div>
-                                <button id="leobot_qr_chat_button" type="button" class="btn btn-sm btn-success mt-2">
-                                    <i class="bi bi-chat-dots me-1" aria-hidden="true"></i>
-                                    <span data-i18n="startTouchpointChat">Bắt đầu trò chuyện</span>
-                                </button>
+                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                    <button id="leobot_qr_chat_button" type="button" class="btn btn-sm btn-success">
+                                        <i class="bi bi-chat-dots me-1" aria-hidden="true"></i>
+                                        <span data-i18n="startTouchpointChat">Bắt đầu trò chuyện</span>
+                                    </button>
+                                    <button id="leobot_qr_reset_button" type="button" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>
+                                        <span data-i18n="resetTouchpoint">Đặt lại điểm chạm</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </section>
@@ -380,6 +386,7 @@
         const BASE_URL_GOOGLE_SIGNOUT = ORIGIN + '/_leoai/auth/google/signout';
         const GOOGLE_ONE_TAP_CLIENT_ID = {{ GOOGLE_CLIENT_ID|tojson }};
         const BASE_URL_QR_TOUCHPOINT = ORIGIN + '/_leoai/touchpoint/web-qr';
+        const BASE_URL_RESET_TOUCHPOINT = ORIGIN + '/_leoai/touchpoint/reset';
         const CDP_TRACKING = {{ CDP_TRACKING|tojson }};
         var savedLeoLanguage = "";
         try {

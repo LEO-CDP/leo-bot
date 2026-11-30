@@ -68,7 +68,9 @@
       qrScannerFetching: "Đang tải nội dung từ liên kết QR…",
       qrScannerFetchError: "Không thể tải nội dung liên kết QR. Vui lòng thử lại.",
       qrScannerSelected: "Đã chọn điểm chạm. Bạn có thể bắt đầu trò chuyện.",
-      qrScannerNoVisitor: "Chưa tạo được phiên khách truy cập. Vui lòng thử lại."
+      qrScannerNoVisitor: "Chưa tạo được phiên khách truy cập. Vui lòng thử lại.",
+      resetTouchpoint: "Đặt lại điểm chạm",
+      touchpointReset: "Đã đặt lại điểm chạm."
     },
     en: {
       help: "Help",
@@ -136,7 +138,9 @@
       qrScannerFetching: "Loading content from the QR link…",
       qrScannerFetchError: "Unable to load the QR link content. Please try again.",
       qrScannerSelected: "Touchpoint selected. You can start chatting.",
-      qrScannerNoVisitor: "A visitor session is not ready yet. Please try again."
+      qrScannerNoVisitor: "A visitor session is not ready yet. Please try again.",
+      resetTouchpoint: "Reset touchpoint",
+      touchpointReset: "Touchpoint has been reset."
     }
   };
 
@@ -345,8 +349,19 @@
     currentUserProfile.touchpointFullUrl =
       touchpoint.fullUrl || touchpoint.full_url || touchpoint.url || "";
     currentUserProfile.touchpointKeywords = touchpoint.keywords;
-    currentUserProfile.latitude = touchpoint.latitude;
-    currentUserProfile.longitude = touchpoint.longitude;
+    var touchpointLatitude = touchpoint.latitude !== null &&
+      typeof touchpoint.latitude !== "undefined"
+      ? Number(touchpoint.latitude)
+      : NaN;
+    var touchpointLongitude = touchpoint.longitude !== null &&
+      typeof touchpoint.longitude !== "undefined"
+      ? Number(touchpoint.longitude)
+      : NaN;
+    if (Number.isFinite(touchpointLatitude) &&
+        Number.isFinite(touchpointLongitude)) {
+      currentUserProfile.latitude = touchpointLatitude;
+      currentUserProfile.longitude = touchpointLongitude;
+    }
     if (touchpoint.fullUrl || touchpoint.full_url || touchpoint.url) {
       lscache.set(touchpointCacheKey(currentUserProfile.visitorId), touchpoint.touchpointId);
     } else {
@@ -354,7 +369,7 @@
     }
 
     var label = touchpoint.name
-      ? touchpoint.name + " (" + touchpoint.touchpointId + ")"
+      ? touchpoint.name
       : touchpoint.touchpointId;
     $("#leobot_qr_result_name").text(label);
     $("#leobot_qr_result_url").text(
@@ -784,6 +799,19 @@
     $("#leobot_qr_start_button").on("click", startQrScanner);
     $("#leobot_qr_stop_button").on("click", function () {
       stopQrScanner();
+    });
+    $("#leobot_qr_reset_button").on("click", function () {
+      var visitorId = window.currentUserProfile &&
+        window.currentUserProfile.visitorId;
+      stopQrScanner();
+      pendingQrTouchpoint = null;
+      $("#leobot_qr_result").addClass("d-none");
+      if (typeof window.resetLeoChatBotTouchpoint === "function") {
+        window.resetLeoChatBotTouchpoint(visitorId);
+      } else if (visitorId && typeof lscache !== "undefined") {
+        lscache.remove(touchpointCacheKey(visitorId));
+      }
+      setQrStatus("touchpointReset", "text-success");
     });
     $("#leobot_qr_chat_button").on("click", function () {
       if (!pendingQrTouchpoint || qrTouchpointLoading) return;

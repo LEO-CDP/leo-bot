@@ -65,6 +65,10 @@ class WebQrTouchpointRequest(BaseModel):
     full_url: HttpUrl = Field(validation_alias=AliasChoices("full_url", "url"))
     touchpoint_id: Optional[str] = Field(None, max_length=64)
 
+
+class ResetTouchpointRequest(BaseModel):
+    visitor_id: str = Field(..., min_length=1, max_length=255)
+
     
     
 # Data models
