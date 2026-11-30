@@ -39,6 +39,12 @@ LeoBot uses the configured AI provider for natural, context-aware responses.
   profiles, roles, and channels.
 * **Prebuilt frontend demos:** Localized Jinja2 interfaces and embeddable chat
   examples.
+* **Visitor identity and context:** Redis-backed visitor profiles, touchpoints,
+  selected places, duplicate-request caching, and rolling-window rate limits.
+* **Web and page chat:** Authenticated URL ingestion, source replacement,
+  visitor-scoped knowledge retrieval, and a dedicated document-chat mode.
+* **Optional Google sign-in and Keycloak:** Google Identity Services One Tap
+  profile login and Keycloak-protected admin pages.
 
 ---
 
@@ -338,6 +344,21 @@ After installation, refresh your shell.
 
 ---
 
+### Redis prerequisite
+
+Redis is required for visitor state, rate limits, response caching, and
+geo-place readiness events. Start a local Redis server or provide a reachable
+Redis instance:
+
+```bash
+redis-server
+```
+
+Configure the host, port, and database with `REDIS_USER_SESSION_HOST`,
+`REDIS_USER_SESSION_PORT`, and `REDIS_USER_SESSION_DB`. Redis is not started
+automatically by the PostgreSQL or application startup scripts.
+
+---
 
 ### 5. Run LeoBot
 
@@ -352,7 +373,7 @@ FastAPI chatbot. It waits for Dagster and the chatbot health endpoint before
 reporting success. Dagster webserver and daemon logs are written under `logs/`;
 managed service PID files are kept in the ignored `.dagster-pids/` directory.
 
-Both `start_app.sh` and `start_dev.sh` call the shared PostgreSQL initializer.
+Both `start_app.sh` and `dev_start.sh` call the shared PostgreSQL initializer.
 On every startup it applies [`leo360_schema.sql`](sql_scripts/leo360_schema.sql)
 first, then [`geo_places_search_indexes.sql`](sql_scripts/geo_places_search_indexes.sql),
 before launching the application. Each file runs in a separate `psql` session
@@ -374,7 +395,7 @@ lifecycle commands as the `leocdp` service account; set
 `LEOBOT_SERVICE_USER` to override it when needed. The scripts use the repository
 directory they are installed in and can be invoked from any working directory.
 
-To initialize or refresh the 50 Ho Chi Minh City sample places:
+To initialize or refresh the Ho Chi Minh City sample-place catalog:
 
 ```bash
 ./start_app.sh --seed-data
@@ -404,17 +425,18 @@ The reset option is destructive and must be passed explicitly.
 Development mode:
 
 ```bash
-./start_dev.sh
+./dev_start.sh
 ```
 
-`start_dev.sh` starts the chatbot only; to enable background nearby-place
+`dev_start.sh` starts PostgreSQL and the chatbot and also supports optional
+Keycloak and seed-data flags. To enable background nearby-place
 enrichment in development, start the Dagster cluster separately with
 `./start_dagster.sh --cluster`.
 
 Development mode with sample place data:
 
 ```bash
-./start_dev.sh --seed-data
+./dev_start.sh --seed-data
 ```
 
 ### Export and import geo-place data
@@ -453,17 +475,22 @@ Open your browser and visit your configured `HOSTNAME` to test.
 
 ## 🌐 API Endpoints
 
-| Endpoint            | Method   | Description                      |
-| ------------------- | -------- | -------------------------------- |
-| `/_leoai/ask`              | POST     | Main chatbot endpoint            |
-| `/_leoai/is-ready`         | GET/POST | Configured AI provider readiness check |
-| `/_leoai/touchpoint/geolocation` | POST | Create/update a geolocation touchpoint, return nearby places and localized recommendations |
-| `/_leoai/touchpoint/web-qr` | POST | Crawl `full_url` and save it with the title, metadata, keywords, and text as a visitor-owned web QR touchpoint |
-| `/_leoai/fb-webhook`       | GET/POST | Facebook Messenger webhook       |
-| `/_leoai/zalo-webhook`     | POST     | Zalo OA webhook                  |
-| `/_leoai/ping`             | GET      | Basic health check               |
-| `/_leoai/visitor-info` | GET      | Retrieve visitor info from Redis |
-| `/_leoai/update-knowledge` | POST | Bearer-token-protected URL ingestion into visitor-owned knowledge sources/chunks |
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/_leoai/ask`, `/ask` | POST | Main chatbot endpoint |
+| `/_leoai/is-ready` | GET/POST | Check whether hosted AI credentials are configured |
+| `/_leoai/ping`, `/ping` | GET | Basic health check |
+| `/_leoai/visitor-info`, `/visitor-info` | GET | Read or update Redis visitor/profile/touchpoint state |
+| `/_leoai/touchpoint/geolocation` | POST | Create/update a geolocation touchpoint and return nearby places |
+| `/_leoai/touchpoint/web-qr` | POST | Crawl a URL and save it as a visitor-owned web QR touchpoint |
+| `/_leoai/update-knowledge` | POST | Bearer-protected visitor knowledge ingestion from a public URL |
+| `/_leoai/geo-places/enrichment/{run_id}/events` | GET | SSE discovery readiness and Dagster run-status stream |
+| `/_leoai/auth/google/one-tap` | POST | Verify Google One Tap credentials and save the visitor profile |
+| `/_leoai/fb-webhook` | GET/POST | Facebook Messenger webhook verification and messages |
+| `/_leoai/zalo-webhook` | POST | Zalo OA webhook |
+| `/_leoai/email-agent` | POST | Email-agent API |
+| `/_leoai/is-admin-ready` | GET | Keycloak configuration and readiness check |
+| `/admin`, `/_leoai/sso/*` | GET | Keycloak-protected admin and SSO routes when enabled |
 
 The geolocation response includes `recommended_actions`, a JSON array of
 bilingual quick actions based on nearby place categories. The browser renders
@@ -675,7 +702,8 @@ RUN_DOCUMENT_DB_TESTS=1 env/bin/python -m pytest -q tests/test_document_chat.py
 * Hosted embeddings via Google GenAI, OpenAI, or OpenRouter.
 * Touchpoint metadata embeddings use a separate 768-dimensional configuration;
   existing chat/context embeddings remain 768-dimensional.
-* Compatible with **pgvector** and other vector databases.
+* Vector retrieval is implemented for PostgreSQL with **pgvector**; the current
+  SQL and migrations are PostgreSQL/PostGIS-specific.
 * Geo-place embeddings are generated in the background after fast place data
   commits; pending knowledge chunks are not used for vector retrieval.
 * The browser chatbot can request HTML5 geolocation permission. Coordinates are
@@ -693,16 +721,20 @@ To extend LeoBot:
 
 ## 🧪 Testing
 
-Run automated tests:
+Run the Python and JavaScript suites with the project script:
 
 ```bash
-pytest
+./run_unit_tests.sh
 ```
 
-Or test manually:
+The script runs pytest under `env/bin/python` when available, otherwise the
+system `python3`, and runs discovered Node `*.test.cjs`, `*.test.js`, and
+`*.test.mjs` files. Extra arguments are forwarded to pytest.
+
+For a focused manual request, use the default application port:
 
 ```bash
-curl -X POST http://localhost:8000/ask \
+curl -X POST http://localhost:8888/ask \
   -H "Content-Type: application/json" \
   -d '{"visitor_id": "demo", "question": "Hello!", "persona_id": "test"}'
 ```
@@ -727,13 +759,6 @@ curl -X POST http://localhost:8000/ask \
 
 ---
 
-## 📜 License
-
-MIT License — free to use, modify, and share.
-Attribution is appreciated but not required..
-
----
-
 ## Shell scripts
 
 | Script | Purpose |
@@ -751,6 +776,13 @@ Attribution is appreciated but not required..
 | [`dockers/pgsql/start_pgsql_pgvector.sh`](dockers/pgsql/start_pgsql_pgvector.sh) | Starts PostgreSQL/PostGIS/pgvector and initializes LeoBot databases and schemas. |
 | [`dockers/keycloak/start_keycloak.sh`](dockers/keycloak/start_keycloak.sh) | Starts or restarts the Keycloak Docker container. |
 | [`dockers/keycloak/stop_keycloak.sh`](dockers/keycloak/stop_keycloak.sh) | Stops the Keycloak Docker container. |
+
+---
+
+## 📜 License
+
+MIT License — free to use, modify, and share.
+Attribution is appreciated but not required.
 
 ---
 
