@@ -36,7 +36,9 @@ visitor ─has─► touchpoint
 touchpoint ─near─► geo_place
 geo_place ─has─► knowledge_source
 knowledge_source ─contains─► knowledge_chunk
-chat_message ─belongs_to─► touchpoint
+visitor ─owns─► chat_session
+chat_session ─contains─► chat_message
+chat_session ─uses─► touchpoint
 ```
 
 Mỗi cạnh cần provenance: tenant, user, source URI, timestamp hoặc query scope.

@@ -172,7 +172,7 @@ def make_memory_conversation():
         state[(user, touchpoint)]["updated_at"] = datetime.now(timezone.utc)
         return True
 
-    def load_context(user, touchpoint, tenant_id="default"):
+    def load_context(user, touchpoint, tenant_id="default", chat_session_id=None):
         return deepcopy(state.get((user, touchpoint)))
 
     async def save_message(user_id, role, message, *args, **kwargs):

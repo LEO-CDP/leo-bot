@@ -37,6 +37,10 @@ LeoBot uses the configured AI provider for natural, context-aware responses.
   invalidation when places or visitor knowledge change.
 * **Custom personas and touchpoints:** Context-aware conversations across
   profiles, roles, and channels.
+* **Durable chat sessions:** Each web chat has a unique `chat_session_id` that
+  isolates history and conversational context across simultaneous users and
+  simultaneous chats for the same visitor. The UI keeps 20 recent sessions and
+  the server exposes them through `/_leoai/chat-sessions`.
 * **Prebuilt frontend demos:** Localized Jinja2 interfaces and embeddable chat
   examples.
 * **Visitor identity and context:** Redis-backed visitor profiles, touchpoints,
@@ -56,6 +60,13 @@ nearby-place search, place selection, and standard conversation workflows;
 [`leoai/ai_core.py`](leoai/ai_core.py) selects the configured AI and embedding
 providers. PostgreSQL/PostGIS stores touchpoints, places, and visitor knowledge,
 while Redis stores visitor state and enforces message rate limits.
+
+Each chat exchange is keyed by tenant, visitor, and `chat_session_id`.
+PostgreSQL stores chat-session metadata in `chat_sessions`, messages in
+`chat_messages`, and rolling context in `conversational_context`. This prevents
+two browser chats, or two users, from sharing selected-place or conversation
+history state. A cache fingerprint also includes `chat_session_id`, so identical
+messages in different chats do not reuse one another's cached responses.
 
 Nearby searches first query local place data. When the requested list is
 incomplete, the agent can submit the existing Dagster geo-places pipeline to
@@ -95,10 +106,11 @@ request returns the complete JSON response without repeating intent detection,
 database search, AI generation, history writes, or Dagster submission.
 
 The cache fingerprint includes the request payload, normalized visitor,
-profile, and active touchpoint. A changed question, location, context, count,
-language, format, profile, or touchpoint misses the cache. Only successful
-responses are cached. Place discovery, knowledge ingestion, geolocation
-updates, and visitor-context changes invalidate affected cached responses.
+`chat_session_id`, profile, and active touchpoint. A changed question, location,
+context, session, count, language, format, profile, or touchpoint misses the
+cache. Only successful responses are cached. Place discovery, knowledge
+ingestion, geolocation updates, and visitor-context changes invalidate affected
+cached responses.
 
 ---
 
@@ -137,8 +149,9 @@ The schema uses PostgreSQL 18's native `uuidv7()` default for generated
 knowledge source, chunk, `geo_places`, and `weather_data` IDs. `geo_places.id`
 and `weather_data.id` are UUIDs in a fresh database (not the previous
 `BIGSERIAL` type), so the development database must be recreated to use the
-new definitions. Python-generated model, touchpoint, and session IDs are also
-UUIDv7.
+new definitions. Python-generated model, touchpoint, and chat-session IDs are also UUIDv7.
+Fresh database installs use a dedicated `chat_sessions` table with composite
+tenant/visitor/session keys. Messages and context cannot cross session boundaries.
 
 To **reset the database**, run:
 

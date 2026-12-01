@@ -106,10 +106,16 @@ def test_exact_document_agent_payload_never_uses_cached_geolocation(api_client):
     prompt = agent._safe_generate.call_args.args[0]
     assert prompt.system_instruction == DOCUMENT_CHAT_INSTRUCTIONS
     assert "### Selected Place" not in prompt.prompt_text
-    agent.context.build_context_summary.assert_awaited_once_with(
-        "7e7c56b6b2a74869a1b79659711f44d5", DOCUMENT_CHAT_TOUCHPOINT_ID, None, "hi ",
-        include_location=False, tenant_id="default",
+    context_call = agent.context.build_context_summary.await_args
+    assert context_call.args[:4] == (
+        "7e7c56b6b2a74869a1b79659711f44d5",
+        DOCUMENT_CHAT_TOUCHPOINT_ID,
+        None,
+        "hi ",
     )
+    assert context_call.kwargs["include_location"] is False
+    assert context_call.kwargs["tenant_id"] == "default"
+    assert len(context_call.kwargs["chat_session_id"]) == 64
 
 
 @pytest.mark.parametrize("question", ["4", "history", "top 0 churches near me"])

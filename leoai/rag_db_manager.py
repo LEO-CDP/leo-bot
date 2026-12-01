@@ -4,6 +4,7 @@ import logging
 import math
 import os
 from collections.abc import Mapping
+from time import time_ns
 from typing import Sequence
 from uuid import NAMESPACE_URL, uuid5
 from uuid6 import uuid7
@@ -77,6 +78,68 @@ def get_touchpoint_full_url(
 class ChatDBManager:
     def __init__(self, embedding_model):
         self.embedding_model = embedding_model
+
+    @staticmethod
+    def normalize_chat_session_id(chat_session_id: str | None) -> str:
+        if not isinstance(chat_session_id, str):
+            raise ValueError("chat_session_id must be text")
+        chat_session_id = chat_session_id.strip()
+        if not chat_session_id:
+            raise ValueError("chat_session_id must not be empty")
+        if len(chat_session_id) > 64:
+            raise ValueError("chat_session_id must be 64 characters or fewer")
+        return chat_session_id
+
+    @staticmethod
+    def derive_chat_session_id(
+        tenant_id: str,
+        user_id: str,
+        channel: str = "webchat",
+        touchpoint_id: str | None = None,
+    ) -> str:
+        scope = f"{tenant_id}:{user_id}:{channel}:{touchpoint_id or 'no-touchpoint'}"
+        return sha256_hash(scope)[:64]
+
+    async def _ensure_chat_session(
+        self,
+        conn,
+        *,
+        tenant_id: str,
+        user_id: str,
+        chat_session_id: str,
+        cdp_profile_id: str | None,
+        touchpoint_id: str | None,
+        persona_id: str | None,
+        channel: str,
+        title: str | None = None,
+    ) -> None:
+        await conn.execute(
+            """
+            INSERT INTO chat_sessions (
+                tenant_id, user_id, chat_session_id, cdp_profile_id,
+                touchpoint_id, persona_id, channel, title
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (tenant_id, user_id, chat_session_id) DO UPDATE
+            SET cdp_profile_id = COALESCE(EXCLUDED.cdp_profile_id, chat_sessions.cdp_profile_id),
+                touchpoint_id = COALESCE(EXCLUDED.touchpoint_id, chat_sessions.touchpoint_id),
+                persona_id = COALESCE(EXCLUDED.persona_id, chat_sessions.persona_id),
+                title = COALESCE(chat_sessions.title, EXCLUDED.title),
+                channel = CASE
+                    WHEN chat_sessions.channel = 'webchat' THEN EXCLUDED.channel
+                    ELSE chat_sessions.channel
+                END,
+                updated_at = NOW()
+            """,
+            tenant_id,
+            user_id,
+            chat_session_id,
+            cdp_profile_id,
+            touchpoint_id,
+            persona_id,
+            channel,
+            title,
+        )
 
     async def upsert_geolocation_touchpoint(
         self,
@@ -687,14 +750,24 @@ class ChatDBManager:
     async def save_chat_message(self, user_id, role, message,
                                 cdp_profile_id=None, persona_id=None,
                                 touchpoint_id=None, keywords=None,
-                                tenant_id="default", *, embed: bool = True):
+                                tenant_id="default", chat_session_id=None,
+                                channel="webchat",
+                                *, embed: bool = True):
         if not user_id or not message:
             return
 
         if keywords is None:
             keywords = []
+        if chat_session_id is None:
+            chat_session_id = self.derive_chat_session_id(
+                tenant_id, user_id, touchpoint_id=touchpoint_id
+            )
+        else:
+            chat_session_id = self.normalize_chat_session_id(chat_session_id)
 
-        msg_hash = sha256_hash(f"{user_id}:{message}")
+        msg_hash = sha256_hash(
+            f"{user_id}:{chat_session_id}:{role}:{message}:{time_ns()}"
+        )
         msg_vector_str = None
         if embed:
             loop = asyncio.get_event_loop()
@@ -710,13 +783,26 @@ class ChatDBManager:
             cdp_profile_id = await self._existing_cdp_profile_id(
                 conn, tenant_id, cdp_profile_id
             )
+            await self._ensure_chat_session(
+                conn,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                chat_session_id=chat_session_id,
+                cdp_profile_id=cdp_profile_id,
+                touchpoint_id=touchpoint_id,
+                persona_id=persona_id,
+                channel=channel,
+                title=message[:128] if role == "user" else None,
+            )
             inserted = await conn.fetchrow("""
                 INSERT INTO chat_messages
-                (message_hash, user_id, cdp_profile_id, tenant_id, persona_id, touchpoint_id, role, message, keywords, created_at)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+                (message_hash, user_id, cdp_profile_id, tenant_id, persona_id,
+                 touchpoint_id, chat_session_id, role, message, keywords, created_at)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
                 ON CONFLICT (tenant_id, message_hash) DO NOTHING
                 RETURNING message_hash;
-            """, msg_hash, user_id, cdp_profile_id, tenant_id, persona_id, touchpoint_id, role, message, keywords)
+            """, msg_hash, user_id, cdp_profile_id, tenant_id, persona_id,
+                touchpoint_id, chat_session_id, role, message, keywords)
 
             if inserted and msg_vector_str is not None:
                 await conn.execute("""
@@ -728,15 +814,86 @@ class ChatDBManager:
 
         logger.info(f"💾 Stored {role} message for user={user_id}")
 
+    async def get_recent_chat_sessions(
+        self, user_id: str, tenant_id: str = "default", limit: int = 20
+    ) -> list[dict]:
+        """Return recent per-session summaries without mixing visitor histories."""
+        limit = max(1, min(20, int(limit)))
+        async with get_async_pg_conn() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT chat_session_id, touchpoint_id, title,
+                       created_at, updated_at
+                FROM chat_sessions
+                WHERE tenant_id = $1 AND user_id = $2
+                  AND status = 'active'
+                ORDER BY updated_at DESC
+                LIMIT $3
+                """,
+                tenant_id,
+                user_id,
+                limit,
+            )
+        return [
+            {
+                "id": row["chat_session_id"],
+                "title": (row["title"] or "New chat")[:128],
+                "touchpoint_id": row["touchpoint_id"],
+                "created_at": row["created_at"].isoformat(),
+                "updated_at": row["updated_at"].isoformat(),
+            }
+            for row in rows
+        ]
+
+    async def get_chat_session_messages(
+        self,
+        user_id: str,
+        chat_session_id: str,
+        tenant_id: str = "default",
+        limit: int = 200,
+    ) -> list[dict]:
+        """Return one visitor's session transcript in chronological order."""
+        limit = max(1, min(500, int(limit)))
+        async with get_async_pg_conn() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT role, message, touchpoint_id, created_at
+                FROM chat_messages
+                WHERE tenant_id = $1 AND user_id = $2 AND chat_session_id = $3
+                ORDER BY created_at DESC
+                LIMIT $4
+                """,
+                tenant_id,
+                user_id,
+                chat_session_id,
+                limit,
+            )
+        return [
+            {
+                "role": row["role"],
+                "message": row["message"],
+                "touchpoint_id": row["touchpoint_id"],
+                "created_at": row["created_at"].isoformat(),
+            }
+            for row in reversed(rows)
+        ]
+
     async def save_context_summary(self, user_id: str,
                                    touchpoint_id: str | None,
                                    cdp_profile_id: str | None,
                                    summary: dict,
-                                   tenant_id: str = "default") -> bool:
+                                   tenant_id: str = "default",
+                                   chat_session_id: str | None = None) -> bool:
         """Save or update a conversational context summary (with pgvector embedding)."""
         
         if touchpoint_id is None:
             touchpoint_id = "_"
+        if chat_session_id is None:
+            chat_session_id = self.derive_chat_session_id(
+                tenant_id, user_id, touchpoint_id=touchpoint_id
+            )
+        else:
+            chat_session_id = self.normalize_chat_session_id(chat_session_id)
 
         try:
             context_json = json.dumps(summary, ensure_ascii=False, default=str)
@@ -772,11 +929,12 @@ class ChatDBManager:
                 await conn.execute("""
                     INSERT INTO conversational_context (
                         user_id, touchpoint_id, cdp_profile_id, tenant_id,
-                        context_data, embedding, intent_label, intent_confidence, updated_at
+                        context_data, embedding, intent_label, chat_session_id,
+                        intent_confidence, updated_at
                     )
                     VALUES ($1, $2, $3, $4, $5, $6::vector,
-                            COALESCE($7, ''), COALESCE($8, 0.0), NOW())
-                    ON CONFLICT (tenant_id, user_id, touchpoint_id)
+                            COALESCE($7, ''), $8, COALESCE($9, 0.0), NOW())
+                    ON CONFLICT (tenant_id, user_id, touchpoint_id, chat_session_id)
                     DO UPDATE SET
                         cdp_profile_id = EXCLUDED.cdp_profile_id,
                         context_data = EXCLUDED.context_data,
@@ -792,7 +950,8 @@ class ChatDBManager:
                 context_json,
                 embedding_str,
                 summary.get("intent_label"),
-                intent_confidence
+                chat_session_id,
+                intent_confidence,
                 )
 
             logger.info(f"💾 Context summary saved for user={user_id}, touchpoint={touchpoint_id}")

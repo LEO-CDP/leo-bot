@@ -19,12 +19,14 @@ footer: "LEO Bot • Buổi 4"
 
 | Nguồn | Ví dụ trong LEO Bot | Vai trò |
 |---|---|---|
-| Conversation history | `chat_messages` | continuity |
+| Conversation history | `chat_sessions` + `chat_messages` | session continuity |
 | Retrieved evidence | semantic matches | hỗ trợ claim |
 | Tool/data result | nearby places | state tạm thời |
 | Persistent memory | `conversational_context` | summary/profile |
 
-`touchpoint_id` và `tenant_id` là boundary, không phải metadata trang trí.
+`tenant_id`, `user_id`, `chat_session_id`, và `touchpoint_id` là boundaries,
+không phải metadata trang trí. Mỗi chat mới có session ID riêng; hai chat
+cùng visitor không đọc hoặc ghi context lẫn nhau.
 
 ---
 

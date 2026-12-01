@@ -37,6 +37,7 @@ from leoai.rag_agent import (
     DOCUMENT_CHAT_TOUCHPOINT_ID, RAGAgent,
     nearby_result_limit,
 )
+from leoai.rag_db_manager import ChatDBManager
 from leoai.rag_agent_utils import (
     get_geo_places_enrichment_status,
     nearby_radius_meters,
@@ -330,6 +331,53 @@ async def start_google_popup(visitor_id: str = Query(...)):
     return response
 
 
+@router.get("/_leoai/chat-sessions")
+async def list_chat_sessions(
+    visitor_id: str = Query(..., min_length=1, max_length=255),
+    limit: int = Query(20, ge=1, le=20),
+):
+    """List at most 20 recent server-persisted chats for one visitor."""
+    try:
+        visitor_id = _validate_visitor_id(visitor_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid visitor_id.")
+    return {
+        "visitor_id": visitor_id,
+        "sessions": await rag_agent.db.get_recent_chat_sessions(
+            visitor_id, limit=limit
+        ),
+    }
+
+
+@router.get("/_leoai/chat-sessions/{chat_session_id}")
+async def get_chat_session(
+    chat_session_id: str,
+    visitor_id: str = Query(..., min_length=1, max_length=255),
+):
+    """Return one transcript after constraining it to the requested visitor."""
+    try:
+        visitor_id = _validate_visitor_id(visitor_id)
+        if (
+            not chat_session_id
+            or len(chat_session_id) > 64
+            or not all(character.isalnum() or character in "-_"
+                       for character in chat_session_id)
+        ):
+            raise ValueError("Invalid chat_session_id.")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid chat session.")
+    messages = await rag_agent.db.get_chat_session_messages(
+        visitor_id, chat_session_id
+    )
+    if not messages:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return {
+        "visitor_id": visitor_id,
+        "id": chat_session_id,
+        "messages": messages,
+    }
+
+
 @router.get(
     "/_leoai/auth/google/callback",
     response_class=HTMLResponse,
@@ -423,6 +471,19 @@ async def handle_chat(msg: Message):
 
     # Keep using the normalized visitor ID for state and rate limiting.
     visitor_id = filtered_request.visitor_id
+    chat_session_id = (
+        ChatDBManager.normalize_chat_session_id(msg.chat_session_id)
+        if msg.chat_session_id
+        else ChatDBManager.derive_chat_session_id(
+            "default",
+            visitor_id,
+            channel="web_widget",
+            touchpoint_id=(
+                msg.touchpoint_id
+                or None
+            ),
+        )
+    )
     try:
         if not await asyncio.to_thread(is_safe_to_answer, visitor_id):
             return {"error": True, "error_code": 429, "answer": "Too many messages"}
@@ -464,6 +525,7 @@ async def handle_chat(msg: Message):
             {
                 **msg.model_dump(mode="json"),
                 "visitor_id": visitor_id,
+                "chat_session_id": chat_session_id,
                 "active_touchpoint_id": active_touchpoint_id,
                 "profile_id": profile_id,
             },
@@ -581,11 +643,13 @@ async def handle_chat(msg: Message):
         temperature_score=msg.temperature_score,
         channel="web_widget",
         intent_result=intent_result,
+        chat_session_id=chat_session_id,
     )
     response = {
         "question": msg.question,
         "answer": chat_result["response"],
         "visitor_id": visitor_id,
+        "chat_session_id": chat_session_id,
         "touchpoint_id": touchpoint_id,
         "error_code": 500 if chat_result.get("error") else 0,
     }

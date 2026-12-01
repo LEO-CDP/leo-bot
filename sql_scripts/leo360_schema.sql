@@ -327,18 +327,85 @@ CREATE INDEX IF NOT EXISTS idx_page_index_embedding
     ON page_index USING ivfflat (embedding vector_l2_ops) WITH (lists = 100);
 
 -- ---------------------------------------------------------------------------
+-- chat_sessions
+-- [NEW] A visitor-visible chat has one durable identity. Messages, contexts,
+--       and history APIs all use this composite session key.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    tenant_id       VARCHAR(50) NOT NULL,
+    user_id         VARCHAR(50) NOT NULL,
+    chat_session_id VARCHAR(64) NOT NULL,
+    cdp_profile_id  VARCHAR(50),
+    touchpoint_id   VARCHAR(64),
+    persona_id      VARCHAR(50),
+    channel         VARCHAR(50) NOT NULL DEFAULT 'webchat',
+    title           VARCHAR(128),
+    status          chat_status NOT NULL DEFAULT 'active',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, user_id, chat_session_id),
+    FOREIGN KEY (tenant_id, cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id)
+        ON DELETE SET NULL (cdp_profile_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_recent
+    ON chat_sessions (tenant_id, user_id, updated_at DESC);
+
+CREATE OR REPLACE FUNCTION ensure_chat_session_before_message()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    resolved_session_id VARCHAR(64);
+BEGIN
+    resolved_session_id := NULLIF(BTRIM(NEW.chat_session_id), '');
+    IF resolved_session_id IS NULL THEN
+        resolved_session_id := LEFT(
+            MD5(
+                NEW.tenant_id || ':' || NEW.user_id || ':' || NEW.channel || ':' ||
+                COALESCE(NEW.touchpoint_id, 'no-touchpoint')
+            ) ||
+            MD5(
+                NEW.tenant_id || ':' || NEW.user_id || ':' || NEW.channel || ':' ||
+                COALESCE(NEW.touchpoint_id, 'no-touchpoint') || ':chat'
+            ),
+            64
+        );
+        NEW.chat_session_id := resolved_session_id;
+    END IF;
+
+    INSERT INTO chat_sessions (
+        tenant_id, user_id, chat_session_id, cdp_profile_id,
+        touchpoint_id, persona_id, channel, title
+    )
+    VALUES (
+        NEW.tenant_id, NEW.user_id, resolved_session_id, NEW.cdp_profile_id,
+        NEW.touchpoint_id, NEW.persona_id, NEW.channel,
+        CASE WHEN NEW.role = 'user' THEN LEFT(NEW.message, 128) ELSE NULL END
+    )
+    ON CONFLICT (tenant_id, user_id, chat_session_id) DO UPDATE
+    SET cdp_profile_id = COALESCE(EXCLUDED.cdp_profile_id, chat_sessions.cdp_profile_id),
+        touchpoint_id = COALESCE(EXCLUDED.touchpoint_id, chat_sessions.touchpoint_id),
+        persona_id = COALESCE(EXCLUDED.persona_id, chat_sessions.persona_id),
+        channel = CASE
+            WHEN chat_sessions.channel = 'webchat' THEN EXCLUDED.channel
+            ELSE chat_sessions.channel
+        END,
+        title = COALESCE(chat_sessions.title, EXCLUDED.title),
+        updated_at = NOW();
+    RETURN NEW;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- chat_messages
--- [TENANT FIX] PK was message_hash alone (global). Now (tenant_id, message_hash).
---   CAVEAT: if message_hash is computed from message text only, two users in
---   the same tenant sending "hi" will collide. Include user_id + timestamp in
---   the hash input (or change the PK to (tenant_id, user_id, message_hash)).
--- [TENANT FIX] Removed UNIQUE (user_id, message_hash): redundant and not tenant-scoped.
--- [TENANT FIX] composite FK to customer_profile.
+-- [TENANT FIX] PK is (tenant_id, message_hash); hash input includes visitor,
+--              session, role, message, and a timestamp for concurrent writes.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS chat_messages (
     tenant_id              VARCHAR(50) NOT NULL,
     message_hash           TEXT NOT NULL,
     user_id                VARCHAR(50) NOT NULL,
+    chat_session_id        VARCHAR(64) NOT NULL,
     cdp_profile_id         VARCHAR(50),
     persona_id             VARCHAR(50),
     touchpoint_id          VARCHAR(50),
@@ -353,12 +420,23 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     last_updated           TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (tenant_id, message_hash),
     FOREIGN KEY (tenant_id, cdp_profile_id)
-        REFERENCES customer_profile (tenant_id, cdp_profile_id) ON DELETE SET NULL (cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id)
+        ON DELETE SET NULL (cdp_profile_id),
+    FOREIGN KEY (tenant_id, user_id, chat_session_id)
+        REFERENCES chat_sessions (tenant_id, user_id, chat_session_id)
+        ON DELETE CASCADE
 );
+
+DROP TRIGGER IF EXISTS trg_chat_messages_session ON chat_messages;
+CREATE TRIGGER trg_chat_messages_session
+    BEFORE INSERT ON chat_messages
+    FOR EACH ROW EXECUTE FUNCTION ensure_chat_session_before_message();
 
 -- [TENANT FIX] tenant_id leads every index so tenant filters use the index
 CREATE INDEX IF NOT EXISTS idx_chat_messages_user_created_at
-    ON chat_messages (tenant_id, user_id, created_at DESC);
+    ON chat_messages (tenant_id, user_id, chat_session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session
+    ON chat_messages (tenant_id, user_id, chat_session_id, touchpoint_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_cdp_profile
     ON chat_messages (tenant_id, cdp_profile_id);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_tenant_role
@@ -398,6 +476,7 @@ CREATE TABLE IF NOT EXISTS conversational_context (
     tenant_id         VARCHAR(50) NOT NULL,
     user_id           VARCHAR(50) NOT NULL,
     touchpoint_id     VARCHAR(50) NOT NULL,
+    chat_session_id   VARCHAR(64) NOT NULL,
     cdp_profile_id    VARCHAR(50),
     context_data      JSONB NOT NULL,
     embedding         VECTOR(768),
@@ -406,15 +485,21 @@ CREATE TABLE IF NOT EXISTS conversational_context (
     updated_by        TEXT DEFAULT 'system',
     created_at        TIMESTAMPTZ DEFAULT NOW(),
     updated_at        TIMESTAMPTZ DEFAULT NOW(),
-    PRIMARY KEY (tenant_id, user_id, touchpoint_id),
+    PRIMARY KEY (tenant_id, user_id, touchpoint_id, chat_session_id),
     FOREIGN KEY (tenant_id, cdp_profile_id)
-        REFERENCES customer_profile (tenant_id, cdp_profile_id) ON DELETE SET NULL (cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id)
+        ON DELETE SET NULL (cdp_profile_id),
+    FOREIGN KEY (tenant_id, user_id, chat_session_id)
+        REFERENCES chat_sessions (tenant_id, user_id, chat_session_id)
+        ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_context_jsonb
     ON conversational_context USING GIN (context_data jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS idx_context_cdp_profile
     ON conversational_context (tenant_id, cdp_profile_id);
+CREATE INDEX IF NOT EXISTS idx_context_session
+    ON conversational_context (tenant_id, user_id, chat_session_id, touchpoint_id);
 -- (the old idx_context_user (user_id) is dropped: the PK now covers tenant+user lookups)
 
 -- Unchanged: vector index, filtered to rows that have an embedding.
@@ -1076,6 +1161,11 @@ CREATE TRIGGER trg_chat_messages_timestamp          -- [FIX] uses set_last_updat
     BEFORE UPDATE ON chat_messages
     FOR EACH ROW EXECUTE FUNCTION set_last_updated();
 
+DROP TRIGGER IF EXISTS trg_chat_sessions_timestamp ON chat_sessions;
+CREATE TRIGGER trg_chat_sessions_timestamp
+    BEFORE UPDATE ON chat_sessions
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+
 DROP TRIGGER IF EXISTS trg_places_timestamp ON geo_places;
 CREATE TRIGGER trg_places_timestamp
     BEFORE UPDATE ON geo_places
@@ -1132,7 +1222,7 @@ $$;
 -- Per-tenant tables:
 -- SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
 --   'customer_profile','customer_metrics','tenant_metrics_config','transactional_context',
---   'chat_messages','chat_message_embeddings','conversational_context','touchpoints',
+--   'chat_sessions','chat_messages','chat_message_embeddings','conversational_context','touchpoints',
 --   'knowledge_sources','knowledge_chunks','system_users',
 --   'persona_schemas','persona_consents','persona_goals','persona_evidence','persona_states',
 --   'persona_gap_snapshots','persona_contexts','recommendation_items',

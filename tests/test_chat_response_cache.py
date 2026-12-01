@@ -162,7 +162,11 @@ def cached_api(monkeypatch):
     store = MemoryStore()
     cache = caching.ChatResponseCache(store.client)
     monkeypatch.setattr(routes, "chat_response_cache", cache)
-    state = {"touchpoint_id": "tp", "profile_id": None}
+    state = {
+        "touchpoint_id": "tp",
+        "touchpoint_type": "web",
+        "profile_id": None,
+    }
     monkeypatch.setattr(routes, "REDIS_CLIENT", SimpleNamespace(
         hget=Mock(side_effect=lambda visitor, field: state[field]),
     ))

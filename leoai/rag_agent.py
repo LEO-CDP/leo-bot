@@ -70,8 +70,10 @@ def _build_geo_places_enrichment_notice(target_language: str, has_places: bool) 
     )
 
 
-class ChatMessageState(TypedDict, total=False):
+class ChatMessageRequiredState(TypedDict):
     user_id: str
+    chat_session_id: str
+    channel: str
     tenant_id: str
     user_message: str
     cdp_profile_id: str | None
@@ -80,6 +82,10 @@ class ChatMessageState(TypedDict, total=False):
     target_language: str
     answer_in_format: str
     temperature_score: float
+    context: str
+
+
+class ChatMessageState(ChatMessageRequiredState, total=False):
     keywords: list[str] | None
     latitude: float | None
     longitude: float | None
@@ -89,13 +95,12 @@ class ChatMessageState(TypedDict, total=False):
     touchpoint_keywords: list[str] | None
     result_limit: int | None
     is_nearby_search: bool
-    radius_meters: float
+    radius_meters: float | None
     search_name: str
     enrichment_run_id: str
     enrichment_run_id_sink: list[str]
     primary_intent: str
     intent_result: IntentDetectionResult
-    context: str
     terms: list[str]
     matching_places: list[dict]
     summarized_context: dict
@@ -186,6 +191,7 @@ class RAGAgent:
         context: str = "chatbot",
         tenant_id: str = "default",
         channel: str | None = None,
+        chat_session_id: str | None = None,
     ) -> str:
         """Process a chat message and return its response text."""
         result = await self.process_chat_message_with_metadata(
@@ -208,6 +214,7 @@ class RAGAgent:
             context=context,
             tenant_id=tenant_id,
             channel=channel,
+            chat_session_id=chat_session_id,
         )
         return result["response"]
 
@@ -234,6 +241,7 @@ class RAGAgent:
         channel: str | None = None,
         intent_result: IntentDetectionResult | None = None,
         radius_meters: float | None = None,
+        chat_session_id: str | None = None,
     ) -> dict[str, Any]:
         """Process one chat message through the compiled RAG workflow.
 
@@ -264,8 +272,19 @@ class RAGAgent:
         Returns:
             Response text and an optional Dagster enrichment run ID.
         """
+        chat_session_id = (
+            ChatDBManager.normalize_chat_session_id(chat_session_id)
+            if chat_session_id is not None
+            else ChatDBManager.derive_chat_session_id(
+                tenant_id,
+                user_id,
+                channel=channel or context,
+                touchpoint_id=touchpoint_id,
+            )
+        )
         initial_state: ChatMessageState = {
             "user_id": user_id,
+            "chat_session_id": chat_session_id,
             "tenant_id": tenant_id,
             "user_message": user_message,
             "cdp_profile_id": cdp_profile_id,
@@ -284,6 +303,7 @@ class RAGAgent:
             "result_limit": result_limit,
             "radius_meters": radius_meters,
             "context": context,
+            "channel": channel or touchpoint_type,
             "primary_intent": IntentType.GENERAL_CHAT.value,
         }
         enrichment_run_id_sink: list[str] = []
@@ -484,6 +504,8 @@ class RAGAgent:
             state["temperature_score"],
             state["tenant_id"],
             state["intent_result"],
+            state["chat_session_id"],
+            state.get("channel") or "webchat",
         )
         return {"response": response}
 
@@ -492,6 +514,9 @@ class RAGAgent:
         result_limit = state.get("result_limit")
         if result_limit is None:
             raise RuntimeError("Nearby search requires a validated result limit.")
+        radius_meters = state.get("radius_meters")
+        if radius_meters is None:
+            raise RuntimeError("Nearby search requires a validated radius.")
         try:
             similar_places: list[dict] = []
             places = await self.db.find_nearby_places(
@@ -501,7 +526,7 @@ class RAGAgent:
                 user_id=state["user_id"],
                 latitude=state.get("latitude"),
                 longitude=state.get("longitude"),
-                radius_meters=state["radius_meters"],
+                radius_meters=radius_meters,
                 tenant_id=state["tenant_id"],
                 similar_places=similar_places,
             )
@@ -554,6 +579,9 @@ class RAGAgent:
         )
         if count <= 0:
             raise RuntimeError("Nearby enrichment requires missing place results.")
+        radius_meters = state.get("radius_meters")
+        if radius_meters is None:
+            raise RuntimeError("Nearby enrichment requires a validated radius.")
 
         latitude, longitude = await self.db.resolve_nearby_location(
             state.get("touchpoint_id"),
@@ -567,7 +595,7 @@ class RAGAgent:
             name=state["search_name"],
             latitude=latitude,
             longitude=longitude,
-            radius=state["radius_meters"],
+            radius=radius_meters,
             count=count,
         )
         run_id_sink = state.get("enrichment_run_id_sink")
@@ -603,6 +631,8 @@ class RAGAgent:
                 state.get("persona_id"),
                 state.get("touchpoint_id") or "web_leobot",
                 tenant_id=state["tenant_id"],
+                chat_session_id=state["chat_session_id"],
+                channel=state.get("channel") or "webchat",
                 embed=False,
             )
         return {}
@@ -615,11 +645,13 @@ class RAGAgent:
         ).strip().casefold() == "web_qr"
         if is_web_qr_touchpoint:
             return {"touchpoint_id": touchpoint_id or "web_leobot"}
-        if state.get("latitude") is not None and state.get("longitude") is not None:
+        latitude = state.get("latitude")
+        longitude = state.get("longitude")
+        if latitude is not None and longitude is not None:
             touchpoint = await self.create_geolocation_touchpoint(
                 state["user_id"],
-                state["latitude"],
-                state["longitude"],
+                latitude,
+                longitude,
                 touchpoint_id,
                 tenant_id=state["tenant_id"],
                 name=state["touchpoint_name"],
@@ -643,6 +675,8 @@ class RAGAgent:
                 touchpoint_id=state["touchpoint_id"],
                 keywords=state.get("keywords"),
                 tenant_id=state["tenant_id"],
+                chat_session_id=state["chat_session_id"],
+                channel=state.get("channel") or "webchat",
             )
         except Exception as exc:
             logger.error("❌ Failed to save user message to DB: %s", exc)
@@ -656,6 +690,7 @@ class RAGAgent:
             state.get("cdp_profile_id"),
             state["user_message"],
             tenant_id=state["tenant_id"],
+            chat_session_id=state["chat_session_id"],
         )
         user_context = summarized_context.get("user_context", {})
         return {
@@ -695,6 +730,7 @@ class RAGAgent:
             state.get("cdp_profile_id"),
             persisted_context,
             tenant_id=state["tenant_id"],
+            chat_session_id=state["chat_session_id"],
         ):
             raise RuntimeError("Failed to save the nearby-place choices.")
         response = format_place_picker(
@@ -708,6 +744,8 @@ class RAGAgent:
             state.get("persona_id"),
             state["touchpoint_id"],
             tenant_id=state["tenant_id"],
+            chat_session_id=state["chat_session_id"],
+            channel=state.get("channel") or "webchat",
         )
         return {"response": response}
 
@@ -734,6 +772,7 @@ class RAGAgent:
             state.get("cdp_profile_id"),
             persisted_context,
             tenant_id=state["tenant_id"],
+            chat_session_id=state["chat_session_id"],
         ):
             raise RuntimeError("Failed to save the selected place.")
         response = format_place_selection_confirmation(
@@ -747,6 +786,8 @@ class RAGAgent:
             state.get("persona_id"),
             state["touchpoint_id"],
             tenant_id=state["tenant_id"],
+            chat_session_id=state["chat_session_id"],
+            channel=state.get("channel") or "webchat",
         )
         return {"response": response, "selected_place": selected_place}
 
@@ -802,6 +843,13 @@ class RAGAgent:
                 state.get("persona_id"),
                 state["touchpoint_id"],
                 tenant_id=state["tenant_id"],
+                chat_session_id=state.get("chat_session_id")
+                or ChatDBManager.derive_chat_session_id(
+                    state["tenant_id"],
+                    state["user_id"],
+                    touchpoint_id=state.get("touchpoint_id"),
+                ),
+                channel=state.get("channel") or "webchat",
             )
         return {}
 
@@ -828,15 +876,20 @@ class RAGAgent:
         temperature_score: float,
         tenant_id: str,
         intent_result: IntentDetectionResult,
+        chat_session_id: str | None = None,
+        channel: str = "webchat",
     ) -> str:
         """Answer document questions on an isolated document-chat touchpoint."""
         await self.db.save_chat_message(
             user_id, "user", user_message, cdp_profile_id, persona_id,
             DOCUMENT_CHAT_TOUCHPOINT_ID, tenant_id=tenant_id,
+            chat_session_id=chat_session_id,
+            channel=channel,
         )
         summary = await self.context.build_context_summary(
             user_id, DOCUMENT_CHAT_TOUCHPOINT_ID, cdp_profile_id, user_message,
             include_location=False, tenant_id=tenant_id,
+            chat_session_id=chat_session_id,
         )
         document_context = ""
         if not is_greeting_message(user_message):
@@ -854,6 +907,8 @@ class RAGAgent:
         await self.db.save_chat_message(
             user_id, "bot", answer, cdp_profile_id, persona_id,
             DOCUMENT_CHAT_TOUCHPOINT_ID, tenant_id=tenant_id,
+            chat_session_id=chat_session_id,
+            channel=channel,
         )
         return answer
 

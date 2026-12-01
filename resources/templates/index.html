@@ -61,23 +61,14 @@
 <body>
     <main class="leobot-shell container-xl py-3 py-lg-4">
         <header class="leobot-topbar d-flex align-items-center justify-content-between gap-3 mb-3 mb-lg-4">
-            <a class="leobot-brand d-none d-lg-flex align-items-center gap-2 text-decoration-none" href="/" aria-label="LEO home">
-                <span class="leobot-brand-mark">
-                    <img src="/resources/icons/android-chrome-192x192.png" alt="" width="34" height="34">
-                </span>
-                <span>
-                    <span class="d-block leobot-brand-name">LEO</span>
-                    <span class="d-block leobot-brand-caption">Your location-aware assistant</span>
-                </span>
-            </a>
-            <button class="btn p-0 border-0 d-inline-flex d-lg-none leobot-mobile-brand-toggle"
+            <button class="btn p-0 border-0 d-inline-flex leobot-mobile-brand-toggle"
                 type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileNavigation"
                 aria-controls="mobileNavigation" aria-label="Open navigation">
                 <span class="leobot-brand-mark">
                     <i class="bi bi-list" aria-hidden="true"></i>
                 </span>
             </button>
-            <a class="leobot-mobile-wordmark d-lg-none text-decoration-none" href="/"
+            <a class="leobot-mobile-wordmark text-decoration-none" href="/"
                 aria-label="LEO home">
                 <span class="leobot-mobile-wordmark-name">LEO</span>
                 <span class="leobot-mobile-wordmark-caption" data-i18n="online">Online</span>
@@ -149,9 +140,9 @@
             </div>
         </section>
 
-        <div class="row g-3 g-lg-4 align-items-start">
+        <div class="row leobot-workspace g-3 g-lg-4 align-items-start">
 
-            <div id="leobot_chat_container" class="col-lg-8 order-1 leobot-mobile-panel is-mobile-active" data-mobile-panel="chat">
+            <div id="leobot_chat_container" class="col-12 leobot-mobile-panel is-mobile-active" data-mobile-panel="chat">
                 <section class="card leobot-chat-card border-0 rounded-4 overflow-hidden" aria-labelledby="leobot_chat_title">
                     <div class="card-header bg-white border-0 px-3 px-md-4 pt-3 pt-md-4 pb-0">
                         <div class="d-flex align-items-center justify-content-between gap-3">
@@ -161,19 +152,32 @@
                                         <i class="bi bi-chat-dots-fill"></i>
                                     </span>
                                     <h2 id="leobot_chat_title" class="h5 mb-0" data-i18n="chatWithLeo">Trò chuyện với LEO</h2>
-                                    <span class="badge rounded-pill text-bg-success-subtle text-success-emphasis">
+                                </div>
+                                <div id="leobot_location_status"
+                                    class="leobot-chat-location-status is-pending"
+                                    data-location-status-key="locationPendingShort"
+                                    role="status" aria-live="polite">
+                                    <span class="leobot-status-online">
                                         <span class="leobot-live-dot" aria-hidden="true"></span>
                                         <span data-i18n="online">Đang trực tuyến</span>
+                                    </span>
+                                    <span class="leobot-status-divider" aria-hidden="true"></span>
+                                    <span class="leobot-status-location">
+                                        <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
+                                        <span data-i18n="checkingLocation">Đang kiểm tra vị trí</span>
                                     </span>
                                 </div>
                                 <p class="text-secondary small mb-0 mt-1" data-i18n="chatHint">
                                     Thử “quán cà phê gần tôi” hoặc chọn một gợi ý.
                                 </p>
                             </div>
-                            <span id="leobot_chat_location_badge" class="badge rounded-pill text-bg-light text-secondary d-none d-sm-inline-flex align-items-center gap-1">
-                                <i class="bi bi-geo-alt" aria-hidden="true"></i>
-                                <span data-i18n="locationOff">Đã tắt vị trí</span>
-                            </span>
+                            <button id="leobot_chat_location_button"
+                                type="button"
+                                class="leobot-chat-location-button flex-shrink-0"
+                                aria-label="Use my location"
+                                title="Use my location">
+                                <i class="bi bi-crosshair" aria-hidden="true"></i>
+                            </button>
                         </div>
                     </div>
 
@@ -196,7 +200,7 @@
                 </section>
             </div>
 
-            <div id="leobot_sidebar" class="col-lg-4 order-2">
+            <div id="leobot_sidebar" class="col-12">
                 <aside class="d-flex flex-column gap-3" aria-label="Location and discovery tools">
                     
                     <section id="leobot_discover_section" class="card border-0 rounded-4 leobot-discover-card leobot-mobile-panel" data-mobile-panel="explore" aria-labelledby="leobot_discover_title">
@@ -270,44 +274,6 @@
                         </div>
                     </section>
 
-                    <section id="leobot_location_section" class="card leobot-location-card border-0 rounded-4 leobot-mobile-panel" data-mobile-panel="context" aria-labelledby="leobot_location_title">
-                        <div class="card-body p-3">
-                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                                <div>
-                                    <div class="text-uppercase leobot-card-kicker" data-i18n="yourContext">Ngữ cảnh của bạn</div>
-                                    <h2 id="leobot_location_title" class="h6 mb-0 mt-1" data-i18n="currentLocation">Vị trí hiện tại</h2>
-                                </div>
-                                <span id="leobot_location_icon" class="leobot-location-icon is-pending" aria-hidden="true">
-                                    <i class="bi bi-geo-alt"></i>
-                                </span>
-                            </div>
-
-                            <div id="leobot_location_status" class="alert alert-secondary small mb-2" role="status" aria-live="polite">
-                                <i class="bi bi-arrow-repeat me-2 leobot-spin" aria-hidden="true"></i>
-                                <span data-i18n="checkingLocation">Đang kiểm tra khả năng truy cập vị trí…</span>
-                            </div>
-                            <div class="leobot-location-data rounded-3 p-2 mb-2">
-                                <div>
-                                    <i class="bi bi-crosshair text-primary me-1" aria-hidden="true"></i>
-                                    <span class="text-secondary small" data-i18n="coordinates">Tọa độ</span>
-                                    <strong id="leobot_location_coordinates" class="small" data-i18n="notAvailable">Chưa có dữ liệu</strong>
-                                </div>
-                                <div>
-                                    <i class="bi bi-bullseye text-primary me-1" aria-hidden="true"></i>
-                                    <span class="text-secondary small" data-i18n="accuracy">Độ chính xác</span>
-                                    <strong id="leobot_location_accuracy" class="small">—</strong>
-                                </div>
-                            </div>
-                            <button id="leobot_location_button" type="button" class="btn btn-sm btn-primary w-100 rounded-3">
-                                <i class="bi bi-crosshair me-2" aria-hidden="true"></i>
-                                <span data-i18n="useMyLocation">Dùng vị trí của tôi</span>
-                            </button>
-                            <p class="leobot-location-hint text-secondary text-center small mb-0 mt-2">
-                                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
-                                <span data-i18n="permissionHint">Bạn có thể thay đổi quyền này trong cài đặt trình duyệt.</span>
-                            </p>
-                        </div>
-                    </section>
                 </aside>
             </div>
         </div>
@@ -321,38 +287,89 @@
         </footer>
     </main>
 
-    <div class="offcanvas offcanvas-start d-lg-none leobot-mobile-navigation"
+    <div class="offcanvas offcanvas-start leobot-mobile-navigation"
         tabindex="-1" id="mobileNavigation" aria-labelledby="mobileNavigationTitle">
-        <div class="offcanvas-header border-bottom">
-            <div>
-                <div class="small text-primary fw-semibold" data-i18n="yourContext">Your context</div>
-                <h2 id="mobileNavigationTitle" class="offcanvas-title h5 mb-0" data-i18n="mobileNavigation">LEO</h2>
+        <div class="offcanvas-header d-block">
+            <div class="d-flex align-items-center gap-3">
+                <span class="leobot-navigation-logo" aria-hidden="true">
+                    <img src="/resources/icons/android-chrome-192x192.png" alt="" width="42" height="42">
+                </span>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="small text-primary fw-semibold" data-i18n="yourContext">Your context</div>
+                    <h2 id="mobileNavigationTitle" class="offcanvas-title h5 mb-0" data-i18n="mobileNavigation">LEO</h2>
+                </div>
+                <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button>
             </div>
-            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+            <div class="leobot-header-location mt-3" aria-label="Current location">
+                <span id="leobot_location_icon" class="leobot-location-icon is-pending" aria-hidden="true">
+                    <i class="bi bi-geo-alt"></i>
+                </span>
+                <div class="leobot-header-location-main min-w-0">
+                    <div class="leobot-header-location-title">
+                        <span data-i18n="currentLocation">Vị trí hiện tại</span>
+                        <span id="leobot_header_location_state"
+                            class="leobot-header-location-state is-pending"
+                            role="status" aria-live="polite">Đang kiểm tra vị trí</span>
+                    </div>
+                    <div class="leobot-location-data">
+                        <div>
+                            <span data-i18n="coordinates">Tọa độ</span>
+                            <strong id="leobot_location_coordinates" data-i18n="notAvailable">Chưa có dữ liệu</strong>
+                        </div>
+                        <div>
+                            <span data-i18n="accuracy">Độ chính xác</span>
+                            <strong id="leobot_location_accuracy">—</strong>
+                        </div>
+                    </div>
+                </div>
+                <button id="leobot_location_button" type="button" class="leobot-location-button"
+                    aria-label="Use my location" title="Use my location">
+                    <i class="bi bi-crosshair" aria-hidden="true"></i>
+                </button>
+            </div>
         </div>
-        <div class="offcanvas-body">
-            <nav class="nav nav-pills flex-column gap-2" aria-label="Mobile navigation">
-                <button class="btn text-start leobot-mobile-nav-item is-active" type="button"
+        <div class="offcanvas-body d-flex flex-column">
+            <nav class="nav nav-pills flex-column gap-2" aria-label="Main navigation">
+                <button class="btn text-start leobot-mobile-nav-item is-active" type="button" aria-current="page"
                     data-mobile-nav-target="chat" data-mobile-nav-action="new-chat">
-                    <i class="bi bi-chat-square-text me-3" aria-hidden="true"></i>
+                    <span class="leobot-navigation-icon" aria-hidden="true">
+                        <i class="bi bi-chat-square-text"></i>
+                    </span>
                     <span data-i18n="newChat">New chat</span>
+                    <i class="bi bi-chevron-right ms-auto leobot-navigation-arrow" aria-hidden="true"></i>
                 </button>
                 <button class="btn text-start leobot-mobile-nav-item" type="button"
                     data-mobile-nav-target="explore">
-                    <i class="bi bi-compass me-3" aria-hidden="true"></i>
+                    <span class="leobot-navigation-icon" aria-hidden="true">
+                        <i class="bi bi-compass"></i>
+                    </span>
                     <span data-i18n="startExploring">Start exploring</span>
+                    <i class="bi bi-chevron-right ms-auto leobot-navigation-arrow" aria-hidden="true"></i>
                 </button>
                 <button class="btn text-start leobot-mobile-nav-item" type="button"
                     data-mobile-nav-target="touchpoint">
-                    <i class="bi bi-qr-code-scan me-3" aria-hidden="true"></i>
+                    <span class="leobot-navigation-icon" aria-hidden="true">
+                        <i class="bi bi-qr-code-scan"></i>
+                    </span>
                     <span data-i18n="scanTouchpoint">Scan a touchpoint</span>
-                </button>
-                <button class="btn text-start leobot-mobile-nav-item" type="button"
-                    data-mobile-nav-target="context">
-                    <i class="bi bi-geo-alt me-3" aria-hidden="true"></i>
-                    <span data-i18n="yourContext">Your context</span>
+                    <i class="bi bi-chevron-right ms-auto leobot-navigation-arrow" aria-hidden="true"></i>
                 </button>
             </nav>
+            <section class="leobot-recent-chats mt-4" aria-labelledby="leobotRecentChatsTitle">
+                <div class="d-flex align-items-center justify-content-between gap-2 px-2 mb-2">
+                    <h3 id="leobotRecentChatsTitle" class="leobot-recent-chats-title mb-0"
+                        data-i18n="recentChats">Recent chats</h3>
+                    <span class="leobot-recent-chats-count badge rounded-pill text-bg-light">0/20</span>
+                </div>
+                <div id="leobot_recent_chats" class="d-flex flex-column gap-1"
+                    aria-live="polite"></div>
+            </section>
+            <div class="leobot-navigation-footer mt-auto pt-4">
+                <div class="d-flex align-items-start gap-2 small text-secondary">
+                    <i class="bi bi-shield-check text-primary mt-1" aria-hidden="true"></i>
+                    <span data-i18n="locationOptional">Location services are optional.</span>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -427,6 +444,7 @@
         const ORIGIN = window.location.origin;
         const BASE_URL_LEOBOT = ORIGIN + '/_leoai/ask';
         const BASE_URL_GET_VISITOR_INFO = ORIGIN + '/_leoai/visitor-info';
+        const BASE_URL_CHAT_SESSIONS = ORIGIN + '/_leoai/chat-sessions';
         const BASE_URL_TOUCHPOINT = ORIGIN + '/_leoai/touchpoint/geolocation';
         const BASE_URL_GOOGLE_ONE_TAP = ORIGIN + '/_leoai/auth/google';
         const BASE_URL_GOOGLE_POPUP = ORIGIN + '/_leoai/auth/google/popup';

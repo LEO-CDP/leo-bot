@@ -19,8 +19,15 @@ footer: "LEO Bot • Buổi 8"
 
 ```text
 POST /ask
-  └─ JSON: question, visitor_id, context, location...
-  └─ JSON: answer, touchpoint_id, optional enrichment_run_id
+  └─ JSON: question, visitor_id, chat_session_id, context, location...
+  └─ JSON: answer, visitor_id, chat_session_id, touchpoint_id,
+            optional enrichment_run_id
+
+GET /_leoai/chat-sessions?visitor_id=...&limit=20
+  └─ at most 20 recent chat-session summaries
+
+GET /_leoai/chat-sessions/{chat_session_id}?visitor_id=...
+  └─ session transcript constrained by visitor_id
 
 GET /_leoai/geo-places/enrichment/{run_id}/events
   └─ text/event-stream

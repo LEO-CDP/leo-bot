@@ -62,6 +62,260 @@ class ChatbotUI {
 
 var chatbotUI = new ChatbotUI();
 
+class RecentChatSessionStore {
+  constructor(limit) {
+    this.limit = limit || 20;
+    this.visitorId = "";
+    this.activeSessionId = "";
+  }
+
+  setVisitor(visitorId) {
+    this.visitorId = typeof visitorId === "string" ? visitorId : "";
+    this.activeSessionId = "";
+    $(document).trigger("leo:recent-chats");
+    this.syncFromServer();
+  }
+
+  storageKey() {
+    return "leobot_recent_chats_" + (this.visitorId || "anonymous");
+  }
+
+  ensureActiveSession() {
+    if (!this.activeSessionId) {
+      this.activeSessionId = "chat_" + getRandomStrWithTime();
+    }
+    return this.activeSessionId;
+  }
+
+  read() {
+    try {
+      var raw = window.localStorage.getItem(this.storageKey());
+      var sessions = raw ? JSON.parse(raw) : [];
+      return Array.isArray(sessions) ? sessions.slice(0, this.limit) : [];
+    } catch (error) {
+      console.warn("Unable to read recent LEO chats.", error);
+      return [];
+    }
+  }
+
+  write(sessions) {
+    try {
+      window.localStorage.setItem(
+        this.storageKey(),
+        JSON.stringify(sessions.slice(0, this.limit))
+      );
+    } catch (error) {
+      console.warn("Unable to save recent LEO chats.", error);
+    }
+    $(document).trigger("leo:recent-chats");
+  }
+
+  captureMessages() {
+    return $(
+      "#LEO_ChatBot_Container .botui-message"
+    ).map(function () {
+      var $message = $(this);
+      var $content = $message.find(".botui-message-content").first();
+      if (!$content.length || $content.hasClass("loading")) return null;
+
+      var text = $content.text().replace(/\s+/g, " ").trim();
+      if (!text) return null;
+      return {
+        human: $content.hasClass("human"),
+        text: text,
+        html: $content.html(),
+        cssClass: Array.from(this.classList)
+          .filter(function (className) {
+            return className !== "botui-message";
+          })
+          .join(" "),
+      };
+    }).get();
+  }
+
+  saveCurrent() {
+    var messages = this.captureMessages();
+    var titleMessage = messages.find(function (message) {
+      return message.human;
+    });
+    if (!titleMessage) return null;
+
+    var sessions = this.read();
+    var now = Date.now();
+    var session = sessions.find(function (item) {
+      return item.id === this.activeSessionId;
+    }, this);
+    if (!session) {
+      session = {
+        id: this.ensureActiveSession(),
+        createdAt: now,
+      };
+      sessions.unshift(session);
+      this.activeSessionId = session.id;
+    }
+
+    session.title = titleMessage.text.length > 64
+      ? titleMessage.text.slice(0, 61) + "…"
+      : titleMessage.text;
+    session.updatedAt = now;
+    session.messages = messages;
+    sessions.sort(function (left, right) {
+      return right.updatedAt - left.updatedAt;
+    });
+    this.write(sessions);
+    return session;
+  }
+
+  beginNewSession() {
+    this.saveCurrent();
+    this.activeSessionId = "";
+    $(document).trigger("leo:recent-chats");
+  }
+
+  find(sessionId) {
+    return this.read().find(function (session) {
+      return session.id === sessionId;
+    }) || null;
+  }
+
+  select(sessionId) {
+    this.activeSessionId = sessionId;
+    $(document).trigger("leo:recent-chats");
+  }
+
+  syncFromServer() {
+    if (!this.visitorId ||
+        typeof BASE_URL_CHAT_SESSIONS === "undefined") {
+      return Promise.resolve([]);
+    }
+    return $.getJSON(BASE_URL_CHAT_SESSIONS, {
+      visitor_id: this.visitorId,
+      limit: this.limit,
+    }).then(function (data) {
+      var local = recentChatSessionStore.read();
+      var localById = {};
+      local.forEach(function (session) {
+        localById[session.id] = session;
+      });
+      var merged = (data.sessions || []).map(function (session) {
+        var existing = localById[session.id] || {};
+        return {
+          id: session.id,
+          title: session.title,
+          createdAt: Date.parse(session.created_at),
+          updatedAt: Date.parse(session.updated_at),
+          touchpointId: session.touchpoint_id,
+          messages: existing.messages || [],
+        };
+      });
+      local.forEach(function (session) {
+        if (!merged.some(function (item) { return item.id === session.id; })) {
+          merged.push(session);
+        }
+      });
+      merged.sort(function (left, right) {
+        return right.updatedAt - left.updatedAt;
+      });
+      recentChatSessionStore.write(merged);
+      return merged.slice(0, recentChatSessionStore.limit);
+    }).catch(function (error) {
+      console.warn("Unable to load recent LEO chats from the server.", error);
+      return [];
+    });
+  }
+
+  loadFromServer(sessionId) {
+    return $.getJSON(
+      BASE_URL_CHAT_SESSIONS + "/" + encodeURIComponent(sessionId),
+      { visitor_id: this.visitorId }
+    ).then(function (data) {
+      var sessions = recentChatSessionStore.read();
+      var existing = sessions.find(function (session) {
+        return session.id === sessionId;
+      });
+      var session = existing || {
+        id: sessionId,
+        createdAt: Date.now(),
+      };
+      session.messages = (data.messages || []).map(function (message) {
+        return {
+          human: message.role === "user",
+          text: message.message,
+          html: message.role === "user"
+            ? $("<div>").text(message.message).html()
+            : processMessageNode(message.message).html,
+          cssClass: message.role === "user"
+            ? "leobot-question"
+            : "leobot-answer",
+        };
+      });
+      session.updatedAt = Date.now();
+      var titleMessage = session.messages.find(function (message) {
+        return message.human;
+      });
+      session.title = titleMessage
+        ? titleMessage.text.slice(0, 128)
+        : "New chat";
+      sessions = sessions.filter(function (item) {
+        return item.id !== sessionId;
+      });
+      sessions.unshift(session);
+      recentChatSessionStore.write(sessions);
+      return session;
+    });
+  }
+}
+
+var recentChatSessionStore = new RecentChatSessionStore(20);
+
+function restoreRecentChatMessages(session) {
+  if (!session || !Array.isArray(session.messages)) return Promise.resolve(false);
+  getBotUI().message.removeAll();
+  var chain = Promise.resolve();
+  session.messages.forEach(function (message) {
+    chain = chain.then(function () {
+      return getBotUI().message.add({
+        human: message.human === true,
+        cssClass: message.cssClass || (
+          message.human ? "leobot-question" : "leobot-answer"
+        ),
+        content: message.html || message.text || "",
+        type: "html",
+        delay: 0,
+      });
+    });
+  });
+  return chain.then(function () {
+    leoBotPromptQuestion(0);
+    return true;
+  });
+}
+
+window.getLeoRecentChats = function () {
+  return recentChatSessionStore.read();
+};
+window.getActiveLeoChatSessionId = function () {
+  return recentChatSessionStore.activeSessionId;
+};
+window.loadLeoChatSession = function (sessionId) {
+  recentChatSessionStore.saveCurrent();
+  var session = recentChatSessionStore.find(sessionId);
+  var loadSession = session && session.messages && session.messages.length
+    ? Promise.resolve(session)
+    : recentChatSessionStore.loadFromServer(sessionId);
+  return loadSession.then(function (loadedSession) {
+    if (!loadedSession) {
+      console.warn("Requested LEO chat session was not found.", sessionId);
+      return false;
+    }
+    recentChatSessionStore.select(loadedSession.id);
+    return restoreRecentChatMessages(loadedSession);
+  }).catch(function (error) {
+    console.error("Unable to restore LEO chat session.", error);
+    return false;
+  });
+};
+
 // Track a successful Google sign-in only after the server verifies its token.
 function trackGoogleLogin(profile) {
   if (typeof CDP_TRACKING === "undefined" || CDP_TRACKING !== true) return;
@@ -620,6 +874,7 @@ function applyTouchpointProfile(touchpoint) {
 function initLeoChatBot(context, visitorId, okCallback) {
   window.leoBotContext = context;
   window.currentUserProfile.visitorId = visitorId;
+  recentChatSessionStore.setVisitor(visitorId);
   currentUserProfile.touchpointId =
     lscache.get(touchpointCacheKey(visitorId)) || "";
   chatbotUI.initialize();
@@ -731,6 +986,7 @@ var showLeoChatBot = function (displayName, touchpoint) {
 };
 
 var startNewLeoChat = function () {
+  recentChatSessionStore.beginNewSession();
   var touchpoint = currentUserProfile.touchpointLocked
     ? {
         name: currentUserProfile.touchpointName,
@@ -965,6 +1221,7 @@ var leoBotShowAnswer = function (rawAnswer, providedDelay) {
         delay = 1500;
       }
       leoBotPromptQuestion(delay);
+      recentChatSessionStore.saveCurrent();
     });
 };
 
@@ -977,7 +1234,10 @@ var leoBotShowError = function (error, nextAction) {
       content: error,
       type: "html",
     })
-    .then(nextAction || function () {});
+    .then(function () {
+      recentChatSessionStore.saveCurrent();
+      return (nextAction || function () {})();
+    });
 };
 
 // --- Optional profile collection ---
@@ -1136,6 +1396,7 @@ class ChatbotController {
         context: conversationContext,
         question: question,
         visitor_id: currentUserProfile.visitorId,
+        chat_session_id: recentChatSessionStore.ensureActiveSession(),
         touchpoint_id: currentUserProfile.touchpointId || null,
         latitude: currentUserProfile.latitude,
         longitude: currentUserProfile.longitude,

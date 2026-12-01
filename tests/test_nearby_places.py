@@ -596,7 +596,7 @@ def test_direct_history_saving_does_not_call_embedding_provider(monkeypatch):
             "visitor", "bot", "<ol><li>Church</li></ol>", touchpoint_id="tp", embed=False
         )
         model.encode.assert_not_called()
-        conn.execute.assert_not_awaited()
+        conn.execute.assert_awaited_once()
         assert "INSERT INTO chat_messages" in conn.fetchrow.call_args.args[0]
 
     asyncio.run(scenario())

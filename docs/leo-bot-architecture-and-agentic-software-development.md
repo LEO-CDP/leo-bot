@@ -565,8 +565,9 @@ Các nguyên tắc:
 | Data | Owner | Scope/đặc điểm |
 |---|---|---|
 | Visitor name/profile/touchpoint cache | Redis | visitor key, TTL/rate limit |
-| Chat messages | `ChatDBManager` | tenant, user, touchpoint, role |
-| Context summary | `ContextManager` + DB | refreshed summary, intent, context data |
+| Chat sessions | `chat_sessions` / `ChatDBManager` | tenant, visitor, session, title/status |
+| Chat messages | `ChatDBManager` | tenant, visitor, session, touchpoint, role |
+| Context summary | `ContextManager` + DB | tenant, visitor, session, touchpoint, refreshed summary |
 | Touchpoints | `ChatDBManager` | owner, coordinates, geometry, embedding |
 | Nearby places | PostgreSQL/PostGIS | tenant/global visibility, distance |
 | Knowledge sources/chunks | `KnowledgeCreator` | visitor/tenant, source identity, vector |

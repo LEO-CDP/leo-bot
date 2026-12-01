@@ -47,6 +47,12 @@
       locationDenied: "Bạn chưa cấp quyền vị trí. Bạn vẫn có thể trò chuyện hoặc thử lại.",
       locationUnavailable: "Trình duyệt này không cung cấp được vị trí.",
       locationError: "Không thể chuẩn bị vị trí. Vui lòng thử lại.",
+      locationPendingShort: "Đang kiểm tra vị trí",
+      locationRequestingShort: "Đang chờ quyền vị trí",
+      locationReadyShort: "Đã bật vị trí",
+      locationDeniedShort: "Vị trí đã từ chối",
+      locationUnavailableShort: "Vị trí không khả dụng",
+      locationErrorShort: "Không thể lấy vị trí",
       locationReadyBadge: "Đã bật vị trí",
       chatPlaceholder: "Bạn muốn tìm gì?",
       emptyQuestion: "Vui lòng nhập câu hỏi hoặc số của địa điểm.",
@@ -72,7 +78,11 @@
       qrScannerSelected: "Đã chọn điểm chạm. Bạn có thể bắt đầu trò chuyện.",
       qrScannerNoVisitor: "Chưa tạo được phiên khách truy cập. Vui lòng thử lại.",
       resetTouchpoint: "Đặt lại điểm chạm",
-      touchpointReset: "Đã đặt lại điểm chạm."
+      touchpointReset: "Đã đặt lại điểm chạm.",
+      recentChats: "Trò chuyện gần đây",
+      noRecentChats: "Các cuộc trò chuyện gần đây sẽ xuất hiện tại đây.",
+      untitledChat: "Cuộc trò chuyện mới",
+      chatJustNow: "Vừa xong"
     },
     en: {
       help: "Help",
@@ -119,6 +129,12 @@
       locationDenied: "Location access was not granted. You can still chat, or try again.",
       locationUnavailable: "Location is unavailable in this browser.",
       locationError: "We could not prepare location. Please try again.",
+      locationPendingShort: "Checking location",
+      locationRequestingShort: "Waiting for location",
+      locationReadyShort: "Location ready",
+      locationDeniedShort: "Location denied",
+      locationUnavailableShort: "Location unavailable",
+      locationErrorShort: "Location error",
       locationReadyBadge: "Location ready",
       chatPlaceholder: "What would you like to find?",
       emptyQuestion: "Please enter a question or a place number.",
@@ -144,7 +160,11 @@
       qrScannerSelected: "Touchpoint selected. You can start chatting.",
       qrScannerNoVisitor: "A visitor session is not ready yet. Please try again.",
       resetTouchpoint: "Reset touchpoint",
-      touchpointReset: "Touchpoint has been reset."
+      touchpointReset: "Touchpoint has been reset.",
+      recentChats: "Recent chats",
+      noRecentChats: "Your recent chats will appear here.",
+      untitledChat: "New chat",
+      chatJustNow: "Just now"
     }
   };
 
@@ -559,7 +579,9 @@
       .attr("aria-label", window.leoUiText("googleSignOut"))
       .attr("title", window.leoUiText("googleSignOut"));
     $("[data-i18n]").each(function () {
-      $(this).text(window.leoUiText($(this).data("i18n")));
+      if (!$(this).closest("#leobot_location_status").length) {
+        $(this).text(window.leoUiText($(this).data("i18n")));
+      }
     });
     renderRecommendedActions(recommendedActions);
     $("#LEO_ChatBot_Container .botui-actions-text-input")
@@ -590,47 +612,105 @@
     latestLocationDetail = detail || { state: "pending" };
     var $status = $("#leobot_location_status");
     var $button = $("#leobot_location_button");
+    var $chatButton = $("#leobot_chat_location_button");
     var $icon = $("#leobot_location_icon");
-    var $badge = $("#leobot_chat_location_badge");
     var $coordinates = $("#leobot_location_coordinates");
     var $accuracy = $("#leobot_location_accuracy");
+    var $headerState = $("#leobot_header_location_state");
     if (!$status.length || !$button.length || !$icon.length) return;
 
     var state = latestLocationDetail.state || "pending";
     var messages = {
-      pending: ["secondary", "fa-circle-o-notch fa-spin", "checkingLocation"],
-      requesting: ["info", "fa-location-arrow", "locationRequesting"],
-      ready: ["success", "fa-check-circle", "locationReady"],
-      denied: ["warning", "fa-info-circle", "locationDenied"],
-      unavailable: ["warning", "fa-exclamation-triangle", "locationUnavailable"],
-      error: ["danger", "fa-exclamation-circle", "locationError"]
+      pending: ["bi-arrow-repeat leobot-spin", "locationPendingShort"],
+      requesting: ["bi-crosshair", "locationRequestingShort"],
+      ready: ["bi-check-circle", "locationReadyShort"],
+      denied: ["bi-info-circle", "locationDeniedShort"],
+      unavailable: ["bi-exclamation-triangle", "locationUnavailableShort"],
+      error: ["bi-exclamation-circle", "locationErrorShort"]
     };
-    var message = messages[state] || messages.error;
-    $status.attr("class", "alert alert-" + message[0] + " small mb-3")
-      .empty()
+    var statusState = Object.prototype.hasOwnProperty.call(messages, state)
+      ? state
+      : "error";
+    var message = messages[statusState];
+    var statusClass =
+      state === "ready"
+        ? "ready"
+        : ["denied", "unavailable", "error"].indexOf(state) !== -1
+          ? "warning"
+          : "pending";
+    var directStatusKey =
+      state === "ready"
+        ? "locationReadyShort"
+        : state === "denied"
+          ? "locationDeniedShort"
+          : state === "unavailable"
+            ? "locationUnavailableShort"
+            : state === "error"
+              ? "locationErrorShort"
+              : state === "requesting"
+                ? "locationRequestingShort"
+                : "locationPendingShort";
+    $status.attr("class", "leobot-chat-location-status is-" + statusClass)
+      .attr("data-location-status-key", directStatusKey);
+    var $online = $status.find(".leobot-status-online");
+    if (!$online.length) {
+      $online = $("<span>", { class: "leobot-status-online" })
+        .append($("<span>", {
+          class: "leobot-live-dot",
+          "aria-hidden": "true",
+        }))
+        .append($("<span>").text(window.leoUiText("online")));
+    } else {
+      $online.find("> span:last-child").text(window.leoUiText("online"));
+    }
+    var statusText = window.LEO_UI_LANGUAGE === "vi"
+      ? {
+          pending: "Đang kiểm tra vị trí",
+          requesting: "Đang chờ quyền vị trí",
+          ready: "Đã bật vị trí",
+          denied: "Vị trí đã từ chối",
+          unavailable: "Vị trí không khả dụng",
+          error: "Không thể lấy vị trí",
+        }[statusState]
+      : {
+          pending: "Checking location",
+          requesting: "Waiting for location",
+          ready: "Location ready",
+          denied: "Location denied",
+          unavailable: "Location unavailable",
+          error: "Location error",
+        }[statusState];
+    var $location = $("<span>", { class: "leobot-status-location" })
       .append($("<i>", {
-        class: "fa " + message[1] + " me-2",
-        "aria-hidden": "true"
+        class: "bi " + (
+          state === "ready"
+            ? "bi-geo-alt-fill"
+            : "bi-geo-alt"
+        ),
+        "aria-hidden": "true",
       }))
-      .append($("<span>").text(window.leoUiText(message[2])));
+      .append($("<span>").text(statusText));
+    $status.empty()
+      .append($online)
+      .append($("<span>", {
+        class: "leobot-status-divider",
+        "aria-hidden": "true",
+      }))
+      .append($location);
+
+    if ($headerState.length) {
+      $headerState
+        .attr("class", "leobot-header-location-state is-" + statusClass)
+        .text(statusText);
+    }
 
     $icon.attr("class", "leobot-location-icon is-" + state);
-    $button.prop("disabled", state === "requesting").empty();
-    if (state === "requesting") {
-      $("<span>", {
-        class: "spinner-border spinner-border-sm me-2",
-        "aria-hidden": "true"
-      }).appendTo($button);
-      $button.append(document.createTextNode(window.leoUiText("gettingLocation")));
-    } else {
-      $("<i>", {
-        class: "fa fa-crosshairs me-2",
-        "aria-hidden": "true"
-      }).appendTo($button);
-      $button.append(document.createTextNode(
-        window.leoUiText(state === "ready" ? "refreshLocation" : "useMyLocation")
-      ));
-    }
+    var locationAction = window.leoUiText(
+      state === "ready" ? "refreshLocation" : "useMyLocation"
+    );
+    $button.add($chatButton)
+      .prop("disabled", state === "requesting")
+      .attr({ "aria-label": locationAction, title: locationAction });
 
     if (state === "ready" && latestLocationDetail.data) {
       var data = latestLocationDetail.data;
@@ -645,22 +725,10 @@
       renderRecommendedActions(
         Array.isArray(data.recommended_actions) ? data.recommended_actions : []
       );
-      $badge.attr(
-        "class",
-        "badge rounded-pill text-bg-success-subtle text-success-emphasis d-none d-sm-inline-flex align-items-center gap-1"
-      ).empty()
-        .append($("<i>", { class: "fa fa-location-arrow", "aria-hidden": "true" }))
-        .append(document.createTextNode(window.leoUiText("locationReadyBadge")));
     } else if (state !== "ready") {
       if (["denied", "unavailable", "error"].indexOf(state) !== -1) {
         renderRecommendedActions([]);
       }
-      $badge.attr(
-        "class",
-        "badge rounded-pill text-bg-light text-secondary d-none d-sm-inline-flex align-items-center gap-1"
-      ).empty()
-        .append($("<i>", { class: "fa fa-location-arrow", "aria-hidden": "true" }))
-        .append(document.createTextNode(window.leoUiText("locationOff")));
     }
   }
 
@@ -692,21 +760,94 @@
       : window.innerWidth <= 991;
   }
 
-  function activateMobilePanel(panelName) {
-    if (!isMobileViewport()) return;
-
+  function activateNavigationPanel(panelName) {
     $("[data-mobile-panel]").removeClass("is-mobile-active");
     $("[data-mobile-panel='" + panelName + "']").addClass("is-mobile-active");
     $("#leobot_sidebar").toggleClass("is-mobile-active", panelName !== "chat");
-    $("[data-mobile-nav-target]").removeClass("is-active");
-    $("[data-mobile-nav-target='" + panelName + "']").addClass("is-active");
+    $("[data-mobile-nav-target]").removeClass("is-active").removeAttr("aria-current");
+    $("[data-mobile-nav-target='" + panelName + "']")
+      .addClass("is-active")
+      .attr("aria-current", "page");
 
     var target = $("[data-mobile-panel='" + panelName + "']");
     if (target.length) {
       window.setTimeout(function () {
-        target[0].scrollIntoView({ behavior: "smooth", block: "start" });
+        var reduceMotion =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        target[0].scrollIntoView({
+          behavior: reduceMotion ? "auto" : "smooth",
+          block: "start"
+        });
       }, 100);
     }
+  }
+
+  function formatRecentChatTime(timestamp) {
+    var date = new Date(timestamp);
+    if (!Number.isFinite(date.getTime())) return "";
+    var elapsed = Date.now() - date.getTime();
+    if (elapsed >= 0 && elapsed < 60000) {
+      return window.leoUiText("chatJustNow");
+    }
+    try {
+      return new Intl.DateTimeFormat(window.LEO_UI_LANGUAGE === "en" ? "en" : "vi", {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date);
+    } catch (error) {
+      return date.toLocaleString();
+    }
+  }
+
+  function renderRecentChats() {
+    var $container = $("#leobot_recent_chats");
+    if (!$container.length ||
+        typeof window.getLeoRecentChats !== "function") return;
+
+    var sessions = window.getLeoRecentChats();
+    var activeId = typeof window.getActiveLeoChatSessionId === "function"
+      ? window.getActiveLeoChatSessionId()
+      : "";
+    $container.empty();
+    $(".leobot-recent-chats-count").text(sessions.length + "/20");
+
+    if (!sessions.length) {
+      $("<p>", {
+        class: "leobot-recent-chats-empty mb-0",
+        text: window.leoUiText("noRecentChats")
+      }).appendTo($container);
+      return;
+    }
+
+    sessions.forEach(function (session) {
+      var $text = $("<span>", { class: "leobot-recent-chat-text flex-grow-1" })
+        .append($("<span>", {
+          class: "leobot-recent-chat-title",
+          text: session.title || window.leoUiText("untitledChat"),
+          title: session.title || window.leoUiText("untitledChat"),
+        }))
+        .append($("<span>", {
+          class: "leobot-recent-chat-time",
+          text: formatRecentChatTime(session.updatedAt),
+        }));
+
+      $("<button>", {
+        type: "button",
+        class: "leobot-recent-chat-item" +
+          (session.id === activeId ? " is-active" : ""),
+        "data-chat-session-id": session.id,
+        "aria-current": session.id === activeId ? "page" : null,
+      })
+        .append($("<i>", {
+          class: "bi bi-chat-left-text",
+          "aria-hidden": "true",
+        }))
+        .append($text)
+        .appendTo($container);
+    });
   }
 
   function updateMobileChatViewport() {
@@ -722,7 +863,7 @@
       visibleHeight < window.innerHeight * 0.78;
     var chatHeight = keyboardOpen
       ? Math.max(300, visibleHeight - 24)
-      : Math.min(560, visibleHeight * 0.64);
+      : Math.min(720, Math.max(360, visibleHeight - 260));
     document.documentElement.style.setProperty(
       "--leobot-chat-height",
       Math.round(chatHeight) + "px"
@@ -824,7 +965,7 @@
       $("#leobot_qr_result_url").text(pendingQrTouchpoint.fullUrl);
       $("#leobot_qr_result").removeClass("d-none");
     });
-    $("#leobot_location_button").on("click", function () {
+    $("#leobot_location_button, #leobot_chat_location_button").on("click", function () {
       if (
         typeof window.requestUserGeolocation === "function"
         && window.currentUserProfile
@@ -835,11 +976,25 @@
     $("[data-mobile-nav-target]").on("click", function () {
       var panelName = $(this).attr("data-mobile-nav-target");
       var action = $(this).attr("data-mobile-nav-action");
-      activateMobilePanel(panelName);
+      activateNavigationPanel(panelName);
       if (action === "new-chat" &&
           typeof window.startNewLeoChat === "function") {
         window.startNewLeoChat();
       }
+      var offcanvasElement = document.getElementById("mobileNavigation");
+      if (offcanvasElement && window.bootstrap &&
+          window.bootstrap.Offcanvas) {
+        window.bootstrap.Offcanvas.getOrCreateInstance(offcanvasElement).hide();
+      }
+      window.setTimeout(renderRecentChats, 100);
+    });
+    $("#leobot_recent_chats").on("click", "[data-chat-session-id]", function () {
+      var sessionId = $(this).attr("data-chat-session-id");
+      if (typeof window.loadLeoChatSession === "function") {
+        window.loadLeoChatSession(sessionId);
+      }
+      activateNavigationPanel("chat");
+      renderRecentChats();
       var offcanvasElement = document.getElementById("mobileNavigation");
       if (offcanvasElement && window.bootstrap &&
           window.bootstrap.Offcanvas) {
@@ -888,7 +1043,7 @@
         if (typeof window.reloadLeoChatBotSession === "function") {
           window.reloadLeoChatBotSession(touchpoint);
         }
-        activateMobilePanel("chat");
+        activateNavigationPanel("chat");
         scrollToChatOnMobile();
         if (!isMobileViewport()) {
           window.setTimeout(function () {
@@ -910,7 +1065,7 @@
       applyLanguage($(this).val());
     });
     $("#leobot_quick_actions").on("click", ".leobot-quick-action", function () {
-      activateMobilePanel("chat");
+      activateNavigationPanel("chat");
       scrollToChatOnMobile();
       var question = $(this).attr("data-question");
       if (question && typeof window.sendQuestionToLeoAI === "function") {
@@ -920,6 +1075,9 @@
     });
 
     applyLanguage(window.LEO_UI_LANGUAGE);
+    updateLocationPanel(latestLocationDetail);
+    renderRecentChats();
+    $(document).on("leo:recent-chats", renderRecentChats);
     updateMobileChatViewport();
     if (typeof window.addEventListener === "function") {
       window.addEventListener("resize", updateMobileChatViewport);

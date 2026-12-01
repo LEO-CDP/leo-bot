@@ -15,6 +15,9 @@ class Message(BaseModel):
     question: str = Field("", description="the question for Q&A ")
     temperature_score: float = Field(DEFAULT_TEMPERATURE_SCORE, description="the temperature score of LLM ")
     visitor_id: str = Field("", description="the visitor id ")
+    chat_session_id: Optional[str] = Field(
+        None, min_length=1, max_length=64, description="the client chat session id"
+    )
     persona_id: str = Field("web_user", description="the persona id ")
     touchpoint_id: Optional[str] = Field(None, description="the touchpoint id ")
     latitude: Optional[float] = Field(None, ge=-90, le=90)

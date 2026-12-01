@@ -206,7 +206,7 @@ for sql_file in "$SQL_FILE_PATH" "$SEARCH_INDEX_SQL_PATH"; do
 done
 
 # --- Verify all tables exist ---
-TABLES=("chat_messages" "chat_message_embeddings" "geo_places" "touchpoints" "weather_data" "system_users" "conversational_context" "knowledge_sources" "knowledge_chunks" "customer_profile" "transactional_context" "customer_metrics" "tenant_metrics_config")
+TABLES=("chat_sessions" "chat_messages" "chat_message_embeddings" "geo_places" "touchpoints" "weather_data" "system_users" "conversational_context" "knowledge_sources" "knowledge_chunks" "customer_profile" "transactional_context" "customer_metrics" "tenant_metrics_config")
 for table in "${TABLES[@]}"; do
   docker exec -u postgres $CONTAINER_NAME psql -d $TARGET_DB -tc "SELECT 1 FROM pg_tables WHERE tablename = '$table'" | grep -q 1 || { echo "❌ Table '$table' missing"; exit 1; }
 done
