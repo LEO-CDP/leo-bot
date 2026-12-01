@@ -912,6 +912,9 @@ def test_handle_chat_returns_dynamic_linked_place_lists(route_client, count):
     assert all(link["href"].startswith("https://www.google.com/search?") for link in parser.links)
     assert all(link["target"] == "_blank" for link in parser.links)
     assert data["touchpoint_id"] == "cached-tp"
+    assert "similar_places" not in data
+    assert "similar_places_notice" not in data
+    assert "similar_places_answer" not in data
     assert agent.db.find_nearby_places.call_args.args[2] == count
     agent._safe_generate.assert_not_awaited()
 
@@ -972,9 +975,9 @@ def test_mien_name_matches_and_similar_suggestions_have_independent_api_keys(
     assert response.status_code == 200
     data = response.json()
     assert data["places"] == []
-    assert data["similar_places"] == suggestions
-    assert "không phải kết quả khớp tên" in data["similar_places_notice"]
-    assert data["similar_places_answer"].count("<li>") == 5
+    assert "similar_places" not in data
+    assert "similar_places_notice" not in data
+    assert "similar_places_answer" not in data
     assert all(row["name"] not in data["answer"] for row in suggestions)
     assert data["enrichment_run_id"] == "run-id"
     assert trigger.call_args.kwargs["name"] == "miến"
@@ -1020,6 +1023,9 @@ def test_handle_chat_returns_queued_enrichment_notice_for_no_data(route_client, 
         "/_leoai/geo-places/enrichment/run-id/events"
     )
     assert data["touchpoint_id"] == "cached-tp"
+    assert "similar_places" not in data
+    assert "similar_places_notice" not in data
+    assert "similar_places_answer" not in data
     trigger.assert_called_once_with(
         name="coffee", latitude=10.75, longitude=106.62, radius=1000,
         count=3,

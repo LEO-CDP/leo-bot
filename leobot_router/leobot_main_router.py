@@ -655,10 +655,12 @@ async def handle_chat(msg: Message):
     }
     if chat_result.get("error"):
         response["error"] = True
+    run_id = chat_result["enrichment_run_id"]
     if nearby_search:
         response["places"] = chat_result.get("places", [])
-        response["similar_places"] = chat_result.get("similar_places", [])
-        if response["similar_places"]:
+        similar_places = chat_result.get("similar_places", [])
+        if similar_places and not run_id:
+            response["similar_places"] = similar_places
             response["similar_places_notice"] = (
                 "Gợi ý tương tự, không phải kết quả khớp tên bạn tìm."
                 if (msg.answer_in_language or "").lower().startswith(("vi", "vietnam"))
@@ -670,12 +672,11 @@ async def handle_chat(msg: Message):
                 if msg.answer_in_format == "html"
                 else f"{notice}\n\n"
             ) + format_nearby_places_answer(
-                response["similar_places"],
+                similar_places,
                 msg.answer_in_language or "English",
                 [],
                 msg.answer_in_format,
             )
-    run_id = chat_result["enrichment_run_id"]
     if run_id:
         response["enrichment_run_id"] = run_id
         response["enrichment_status_url"] = str(
