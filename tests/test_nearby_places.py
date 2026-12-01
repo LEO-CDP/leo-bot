@@ -190,8 +190,17 @@ def test_text_format_remains_plain_numbered_text():
 
 def make_agent():
     agent = RAGAgent.__new__(RAGAgent)
+
+    async def resolve_location(touchpoint_id, *, user_id, latitude=None,
+                               longitude=None, tenant_id="default"):
+        return (
+            latitude if latitude is not None else 10.75,
+            longitude if longitude is not None else 106.62,
+        )
+
     agent.db = SimpleNamespace(
         find_nearby_places=AsyncMock(),
+        resolve_nearby_location=AsyncMock(side_effect=resolve_location),
         save_chat_message=AsyncMock(),
     )
     agent.context = SimpleNamespace(build_context_summary=AsyncMock())
@@ -1202,8 +1211,8 @@ def test_unaccented_noodle_question_queues_dagster_enrichment(route_client, monk
         ["noodles", "mỳ", "mì"],
         5,
         user_id="visitor",
-        latitude=None,
-        longitude=None,
+        latitude=10.75,
+        longitude=106.62,
         radius_meters=rag_db_manager.NEARBY_PLACES_RADIUS_METERS,
         tenant_id="default",
         similar_places=[],

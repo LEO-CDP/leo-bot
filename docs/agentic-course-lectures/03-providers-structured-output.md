@@ -64,9 +64,13 @@ EMBEDDING_PROVIDER = google | openai | openrouter
 | Thành phần | Đầu vào | Đầu ra | Dùng ở đâu |
 |---|---|---|---|
 | Chat/reasoning model | prompt + context | text/JSON | trả lời, classify, enrich |
-| Embedding model | text | vector 768 chiều | retrieval, context search |
+| Embedding model | text | vector 768 chiều mặc định | retrieval, context search |
 
 **Không trộn contract:** vector dùng cho `<=>`/`<#>`; text dùng cho prompt.
+
+`EMBEDDING_DIMENSIONS` và `TOUCHPOINT_EMBEDDING_DIMENSIONS` được cấu hình
+riêng, nhưng mặc định và PostgreSQL vector column hiện tại là 768. Không đổi
+một chiều vector nếu chưa migrate cùng schema và index.
 
 ```python
 embedding = model.encode(text, normalize_embeddings=True)

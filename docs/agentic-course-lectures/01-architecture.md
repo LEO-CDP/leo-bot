@@ -196,6 +196,17 @@ Chỉ khi các primitive nối với state, routing, action, observation và gua
 **Repo baseline:** Python 3.12, FastAPI, LangGraph, PostgreSQL/pgvector,
 PostGIS, Redis và Dagster.
 
+**Latest repository surfaces:**
+
+- mỗi chat exchange có `chat_session_id`; UI giữ tối đa 20 recent sessions;
+- web `/ask` cache 300 giây fingerprint request bằng
+  session/profile/active-touchpoint;
+- nearby response tách `places` (lexical name matches) khỏi
+  `similar_places` (vector recommendations);
+- place discovery có Redis `PLACES_READY` event trước khi Dagster enrichment
+  hoàn tất;
+- Google sign-in và QR/reset touchpoint flows là runtime behavior đang có.
+
 ---
 
 # Bản đồ thành phần
@@ -230,24 +241,28 @@ RAGAgent.process_chat_message_with_metadata(result)
 # Walkthrough: `/ask`
 
 1. Router chuẩn hóa/validate `visitor_id` và câu hỏi.
-2. Áp dụng Redis rate limit trước khi gọi model để request bị chặn không tạo
+2. Web route chuẩn hóa/derive `chat_session_id`.
+3. Áp dụng Redis rate limit trước khi gọi model để request bị chặn không tạo
    model cost.
-3. `IntentDetector.detect_async()` gửi câu hỏi cùng context cần thiết
+4. Router resolve profile/active
+   touchpoint và kiểm tra response cache. Cache hit trả JSON hoàn chỉnh.
+5. `IntentDetector.detect_async()` gửi câu hỏi cùng context cần thiết
    (`channel`, `context`, `persona_id`) tới `AIClient`, yêu cầu JSON có schema.
    Visitor/tenant/touchpoint IDs không được đưa vào prompt phân loại.
-4. Validate `IntentDetectionResult`: intent, `purpose`, secondary intents,
+6. Validate `IntentDetectionResult`: intent, `purpose`, secondary intents,
    model-estimated confidence, entities và `needs_clarification`. Result dưới
    ngưỡng 0.55 luôn yêu cầu clarification; confidence này là estimate của model,
    không phải probability đã được hiệu chuẩn bằng evaluation dataset.
-5. Nếu cần clarification, trả lời yêu cầu làm rõ và không chạy graph,
+7. Nếu cần clarification, trả lời yêu cầu làm rõ và không chạy graph,
    retrieval, geospatial query hoặc generation.
-6. Nếu được phép xử lý, router kiểm tra nearby parameters khi intent rõ ràng là
+8. Nếu được phép xử lý, router kiểm tra nearby parameters khi intent rõ ràng là
    `location_chat` và resolve touchpoint.
-7. Router truyền nguyên result vào `RAGAgent`; không
-   phân loại lại intent.
-8. Graph route document/location/standard. `build_prompt` nhận toàn bộ
+9. Sau QR override (nếu cần), router truyền result đã chuẩn hóa vào `RAGAgent`;
+    không phân loại lại intent.
+10. Graph route document/location/standard. `build_prompt` nhận toàn bộ
    `IntentDetectionResult`; purpose được dùng trực tiếp thay vì heuristic thứ hai.
-9. Router đóng gói JSON response, có thể kèm `enrichment_run_id`.
+11. Router đóng gói JSON response, có thể kèm `enrichment_run_id`, cache
+    response thành công và để browser theo dõi SSE.
 
 ```python
 @router.post("/ask", response_class=JSONResponse)

@@ -600,7 +600,7 @@ def test_existing_results_do_not_trigger_enrichment(monkeypatch):
     ))
     assert "Coffee Shop" in response
     trigger.assert_not_called()
-    agent.db.resolve_nearby_location.assert_not_awaited()
+    agent.db.resolve_nearby_location.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
@@ -671,6 +671,61 @@ def test_enrichment_resolves_cached_touchpoint_when_coordinates_are_not_in_reque
             rag_agent_utils.MAX_GEO_PLACES_ENRICHMENT,
         ),
     )
+
+
+def test_touchpoint_location_is_looked_up_once_and_reused_for_submission(monkeypatch):
+    conn = SimpleNamespace(
+        fetchrow=AsyncMock(return_value={"latitude": 10.75, "longitude": 106.62}),
+        fetch=AsyncMock(return_value=[]),
+    )
+
+    @asynccontextmanager
+    async def connect():
+        yield conn
+
+    monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
+    trigger = Mock(return_value="run-id")
+    monkeypatch.setattr(rag_agent, "trigger_geo_places_enrichment", trigger)
+    agent = make_agent([])
+    db = ChatDBManager(None)
+    agent.db.find_nearby_places = db.find_nearby_places
+    agent.db.resolve_nearby_location = db.resolve_nearby_location
+
+    result = asyncio.run(agent.process_chat_message_with_metadata(
+        "visitor", "coffee near me in 1 km", touchpoint_id="cached-tp",
+        intent_result=location_intent_result("coffee", ["coffee"], radius_meters=1000),
+    ))
+
+    assert result["enrichment_run_id"] == "run-id"
+    conn.fetchrow.assert_awaited_once()
+    assert conn.fetchrow.await_args.args[1:] == ("default", "cached-tp", "visitor")
+    assert conn.fetch.await_args.args[1:3] == (106.62, 10.75)
+    assert trigger.call_args.kwargs["latitude"] == 10.75
+    assert trigger.call_args.kwargs["longitude"] == 106.62
+
+
+def test_missing_owned_touchpoint_does_not_submit_enrichment(monkeypatch):
+    conn = SimpleNamespace(fetchrow=AsyncMock(return_value=None))
+
+    @asynccontextmanager
+    async def connect():
+        yield conn
+
+    monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
+    trigger = Mock()
+    monkeypatch.setattr(rag_agent, "trigger_geo_places_enrichment", trigger)
+    agent = make_agent([])
+    agent.db.resolve_nearby_location = ChatDBManager(None).resolve_nearby_location
+
+    result = asyncio.run(agent.process_chat_message_with_metadata(
+        "visitor", "coffee near me", touchpoint_id="other-tp",
+        target_language="English",
+        intent_result=location_intent_result("coffee", ["coffee"]),
+    ))
+
+    assert "share your location" in result["response"]
+    agent.db.find_nearby_places.assert_not_awaited()
+    trigger.assert_not_called()
 
 
 def test_rejected_submission_never_claims_search_was_queued(monkeypatch, caplog):

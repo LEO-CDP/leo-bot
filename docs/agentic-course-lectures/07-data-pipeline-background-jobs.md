@@ -33,8 +33,9 @@ Discovery và enrichment geo places, sau đó ghi `geo_places`,
 
 ## Redis profile worker
 
-Producer `LPUSH` profile job vào Redis; worker đọc, gọi CDP client và ghi log
-success/failure.
+Producer `LPUSH` profile job vào Redis; worker dùng `BRPOP`, gọi CDP client và
+ghi log success/failure. Đây là Redis-list flow đơn giản, không có durable
+ack/retry: job đã bị pop trước khi `save_profile` thành công.
 
 **Cùng là background job nhưng khác ownership, retry và observability.**
 
@@ -62,6 +63,10 @@ PostgreSQL/PostGIS + pgvector
 ```
 
 Chat response không chờ job hoàn thành; client poll/stream status bằng run ID.
+Sau khi job commit places, repo atomically tăng global place-cache revision,
+lưu/publish Redis `PLACES_READY`, rồi SSE đóng stream. Event chứa
+`run_id` và `saved_places`; browser có thể refresh kết quả ngay mà không chờ
+downstream enrichment kết thúc.
 
 ---
 
@@ -103,7 +108,7 @@ Worker cần:
 
 - payload là object hợp lệ;
 - log enqueue/success/failure;
-- xử lý exception không làm mất dấu job;
+- ghi nhận rằng exception hiện tại được log rồi job không tự động requeue;
 - test được bằng dependency injection, không cần service thật.
 
 Code: [`leocdp/profile_queue.py`](../../leocdp/profile_queue.py),

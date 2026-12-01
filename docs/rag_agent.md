@@ -428,6 +428,9 @@ use the same category/radius scope. `process_mass_schedule` executes as part of
 the full job but skips non-church categories. Knowledge enrichment creates the
 place-owned `knowledge_sources` row and vectorized `knowledge_chunks`.
 Provider and database failures remain visible as failed Dagster assets/runs.
+For a touchpoint-based search, the chat path resolves the visitor-owned
+coordinates once and reuses them for both the nearby query and Dagster
+submission.
 
 Example interaction:
 

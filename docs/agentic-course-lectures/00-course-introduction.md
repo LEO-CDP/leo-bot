@@ -48,6 +48,10 @@ Khóa học giúp học viên học cách:
 **Sản phẩm xuyên suốt:** LEO Bot location-aware assistant và document-chat
 workflow.
 
+**Repository snapshot:** ngày 2026-12-01. Các slide bám theo intent detection,
+session-isolated chat, Redis cache, lexical/semantic nearby results,
+Dagster `PLACES_READY` SSE và Google/QR touchpoint flows hiện có.
+
 ---
 
 <!-- _class: dense -->

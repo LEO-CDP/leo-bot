@@ -103,6 +103,7 @@ class ChatMessageState(ChatMessageRequiredState, total=False):
     intent_result: IntentDetectionResult
     terms: list[str]
     matching_places: list[dict]
+    nearby_location: tuple[float, float]
     summarized_context: dict
     user_context: dict
     nearby_places: list[dict]
@@ -518,14 +519,21 @@ class RAGAgent:
         if radius_meters is None:
             raise RuntimeError("Nearby search requires a validated radius.")
         try:
+            latitude, longitude = await self.db.resolve_nearby_location(
+                state.get("touchpoint_id"),
+                user_id=state["user_id"],
+                latitude=state.get("latitude"),
+                longitude=state.get("longitude"),
+                tenant_id=state["tenant_id"],
+            )
             similar_places: list[dict] = []
             places = await self.db.find_nearby_places(
                 state.get("touchpoint_id"),
                 state["terms"],
                 result_limit,
                 user_id=state["user_id"],
-                latitude=state.get("latitude"),
-                longitude=state.get("longitude"),
+                latitude=latitude,
+                longitude=longitude,
                 radius_meters=radius_meters,
                 tenant_id=state["tenant_id"],
                 similar_places=similar_places,
@@ -552,6 +560,7 @@ class RAGAgent:
             "response": response,
             "matching_places": places,
             "similar_places": similar_places,
+            "nearby_location": (latitude, longitude),
         }
 
     @staticmethod
@@ -583,13 +592,7 @@ class RAGAgent:
         if radius_meters is None:
             raise RuntimeError("Nearby enrichment requires a validated radius.")
 
-        latitude, longitude = await self.db.resolve_nearby_location(
-            state.get("touchpoint_id"),
-            user_id=state["user_id"],
-            latitude=state.get("latitude"),
-            longitude=state.get("longitude"),
-            tenant_id=state["tenant_id"],
-        )
+        latitude, longitude = state["nearby_location"]
         run_id = await asyncio.to_thread(
             trigger_geo_places_enrichment,
             name=state["search_name"],

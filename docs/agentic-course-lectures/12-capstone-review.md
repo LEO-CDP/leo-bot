@@ -37,6 +37,9 @@ Feature phải trả lời được:
 - model/provider nào được gọi?
 - context/retrieval nào được phép dùng?
 - data nào được persist, theo tenant/user nào?
+- history/context scope và cache fingerprint có dùng đúng `chat_session_id` không?
+- lexical place và `similar_places` groups có bị cộng nhầm thành result count
+  không?
 - failure path và timeout ra sao?
 - test nào chứng minh expected behavior?
 
