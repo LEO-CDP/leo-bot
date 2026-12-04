@@ -1,3 +1,5 @@
+import json
+from collections import defaultdict
 from pathlib import Path
 
 from data_seeding import gen_real_estate
@@ -8,6 +10,7 @@ def test_real_estate_seed_is_deterministic_and_covers_all_demos():
     second = gen_real_estate.render_sql()
 
     assert first == second
+    assert gen_real_estate.DEFAULT_OUTPUT.read_text(encoding="utf-8") == first
     source = Path(gen_real_estate.__file__).read_text(encoding="utf-8")
     assert "# TODO: create script to generate real estate data" in source
 
@@ -36,3 +39,81 @@ def test_real_estate_seed_contains_required_domain_rows_and_public_contract():
     assert "'public'" in sql
     assert "'internal'" in sql
     assert "payment_simulation" in sql
+
+
+def test_seed_has_more_than_ten_rows_in_each_generated_table(monkeypatch):
+    rows_by_table = defaultdict(list)
+    original_insert = gen_real_estate.insert
+
+    def record_insert(table, columns, rows, conflict=None):
+        rows_by_table[table].extend(dict(zip(columns, row)) for row in rows)
+        return original_insert(table, columns, rows, conflict)
+
+    monkeypatch.setattr(gen_real_estate, "insert", record_insert)
+    sql = gen_real_estate.render_sql()
+
+    expected_tables = {
+        "legal_entities", "system_users", "customer_profile", "real_estate_projects",
+        "real_estate_units", "investment_opportunities", "ai_work_runs",
+        "investment_scenarios", "investment_reports", "domain_audit_events",
+        "knowledge_sources", "knowledge_chunks", "business_metric_definitions",
+        "business_metric_values", "executive_briefs", "management_actions",
+        "access_grants", "persona_consents", "persona_contexts", "chat_sessions",
+        "chat_messages", "recommendation_items", "recommendation_decisions",
+        "recommendation_outcomes", "sales_leads",
+    }
+    assert set(rows_by_table) == expected_tables
+    assert {table: len(rows) for table, rows in rows_by_table.items() if len(rows) < 11} == {}
+    for table in expected_tables:
+        assert f"'{table}'" in sql[sql.index("-- 9. Seed completeness checks"):]
+
+    consents = {row["id"]: row for row in rows_by_table["persona_consents"]}
+    for lead in rows_by_table["sales_leads"]:
+        consent = consents[lead["consent_id"]]
+        assert consent["user_id"] == lead["visitor_id"]
+        assert consent["scope_key"] == "'sales_handoff'"
+        assert consent["purpose"] == "'Kết nối chuyên viên tư vấn'"
+
+
+def test_portfolio_financials_and_public_sources_match_inventory(monkeypatch):
+    rows_by_table = defaultdict(list)
+    original_insert = gen_real_estate.insert
+
+    def record_insert(table, columns, rows, conflict=None):
+        rows_by_table[table].extend(dict(zip(columns, row)) for row in rows)
+        return original_insert(table, columns, rows, conflict)
+
+    monkeypatch.setattr(gen_real_estate, "insert", record_insert)
+    gen_real_estate.portfolio_sql()
+
+    def json_value(value):
+        return json.loads(value.removesuffix("::jsonb")[1:-1].replace("''", "'"))
+
+    for scenario in rows_by_table["investment_scenarios"]:
+        assumptions = json_value(scenario["assumptions"])
+        results = json_value(scenario["results"])
+        cost = assumptions["asking_price"] + assumptions["development_cost"]
+        assert results["estimated_total_cost"] == cost
+        assert results["estimated_nominal_margin"] == assumptions["exit_value"] - cost
+        assert results["estimated_margin_pct"] == round(results["estimated_nominal_margin"] / cost * 100, 2)
+
+    units = {row["project_id"]: row for row in rows_by_table["real_estate_units"]}
+    sources = {row["id"]: row for row in rows_by_table["knowledge_sources"]}
+    for chunk in rows_by_table["knowledge_chunks"]:
+        source = sources[chunk["source_id"]]
+        unit = units[source["project_id"]]
+        assert source["visibility_scope"] == "'public'"
+        assert unit["unit_code"][1:-1] in chunk["content"]
+        assert f'{int(unit["list_price"]):,}' in chunk["content"]
+        assert unit["inventory_status"] == "'available'"
+
+    metrics = {row["id"][1:-1]: row for row in rows_by_table["business_metric_values"]}
+    for brief in rows_by_table["executive_briefs"]:
+        content = json_value(brief["content"])
+        snapshot = json_value(brief["source_snapshot"])
+        for change in content["material_changes"]:
+            metric = metrics[change["metric_id"]]
+            assert change["metric_id"] in snapshot["metric_value_ids"]
+            assert change["value"] == int(metric["value"])
+            assert change["target"] == int(metric["target_value"])
+            assert change["variance"] == change["value"] - change["target"]

@@ -437,7 +437,14 @@ For development-only resets, the seeding helper also supports:
 before seeding. `--drop-db-and-start-new yes` drops and recreates `leo360`,
 applies `sql_scripts/leo360_schema.sql`, then seeds. `--demo-real-estate`
 additionally applies `data_seeding/real_estate_seed_all_tables.sql` and
-validates the Demo 1–3 records for tenant `enterprise_demo`. The destructive
+validates the Demo 1–3 records for tenant `enterprise_demo`. The synthetic
+portfolio includes at least 11 records in each of the 25 seeded tables, with
+linked projects, investment cases, executive briefs and sales handoffs. Its
+snapshot and consent dates are fixed for the demo, not current market data.
+Regenerate the checked-in SQL after editing the generator with
+`env/bin/python data_seeding/gen_real_estate.py`. Existing rows are not
+refreshed by reapplying the seed; use a fresh development database to see
+changes to previously seeded records. The destructive
 options are mutually exclusive; both require the literal `yes` confirmation and
 destroy existing data.
 
