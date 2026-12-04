@@ -429,13 +429,17 @@ For development-only resets, the seeding helper also supports:
 ```bash
 ./start-seeding-data.sh --clear-all yes
 ./start-seeding-data.sh --drop-db-and-start-new yes
+./start-seeding-data.sh --demo-real-estate
+./start-seeding-data.sh --drop-db-and-start-new yes --demo-real-estate
 ```
 
 `--clear-all yes` truncates every non-system table and restarts owned sequences
 before seeding. `--drop-db-and-start-new yes` drops and recreates `leo360`,
-applies `sql_scripts/leo360_schema.sql`, then seeds. These options are mutually
-exclusive; both require the literal `yes` confirmation and destroy existing
-data.
+applies `sql_scripts/leo360_schema.sql`, then seeds. `--demo-real-estate`
+additionally applies `data_seeding/real_estate_seed_all_tables.sql` and
+validates the Demo 1–3 records for tenant `enterprise_demo`. The destructive
+options are mutually exclusive; both require the literal `yes` confirmation and
+destroy existing data.
 
 To replace the old PostgreSQL 16 data with a fresh PostgreSQL 18 database:
 

@@ -108,3 +108,73 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert execution.index("git pull --quiet") < execution.index("wait_for_postgres")
     assert execution.index("wait_for_postgres") < execution.index('uvicorn "${UVICORN_ARGS[@]}"')
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
+
+
+def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
+    project = tmp_path / "leo-bot"
+    (project / "sql_scripts").mkdir(parents=True)
+    (project / "data_seeding").mkdir()
+    script = project / "start-seeding-data.sh"
+    script.write_text((ROOT / "start-seeding-data.sh").read_text())
+    script.chmod(0o755)
+    (project / ".env").write_text(
+        "PGSQL_DB_NAME=leo360\n"
+        "PGSQL_DB_URL=postgresql://postgres:password@localhost:5433/leo360\n"
+    )
+    for relative in (
+        "sql_scripts/leo360_schema.sql",
+        "sql_scripts/clear_all_data.sql",
+        "sql_scripts/sample_places.sql",
+        "data_seeding/real_estate_seed_all_tables.sql",
+    ):
+        (project / relative).write_text("-- test\n")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    psql = bin_dir / "psql"
+    psql.write_text(
+        """#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if "-f" in args:
+    with Path(os.environ["MOCK_PSQL_LOG"]).open("a") as log:
+        log.write(args[args.index("-f") + 1] + "\\n")
+    raise SystemExit(0)
+query = next((arg for arg in args if "SELECT" in arg or "SET app." in arg), "")
+if "current_database" in query:
+    print("leo360")
+elif "to_regclass" in query:
+    print("legal_entities" if "legal_entities" in query else "geo_places")
+elif "investment_opportunities" in query:
+    print("t")
+else:
+    print("1")
+"""
+    )
+    psql.chmod(0o755)
+    log = tmp_path / "psql.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "MOCK_PSQL_LOG": str(log),
+    }
+
+    result = subprocess.run(
+        ["bash", str(script), "--demo-real-estate"],
+        cwd=project,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        str(project / "sql_scripts/leo360_schema.sql"),
+        str(project / "sql_scripts/sample_places.sql"),
+        str(project / "data_seeding/real_estate_seed_all_tables.sql"),
+    ]
+    assert "Real-estate demo seed applied and validated." in result.stdout

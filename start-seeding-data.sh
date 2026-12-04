@@ -9,6 +9,7 @@ ENV_FILE="$PROJECT_ROOT/.env"
 SCHEMA_FILE="$PROJECT_ROOT/sql_scripts/leo360_schema.sql"
 CLEAR_DATA_FILE="$PROJECT_ROOT/sql_scripts/clear_all_data.sql"
 SEED_FILE="$PROJECT_ROOT/sql_scripts/sample_places.sql"
+REAL_ESTATE_SEED_FILE="$PROJECT_ROOT/data_seeding/real_estate_seed_all_tables.sql"
 PG_CONTAINER_NAME="${PG_CONTAINER_NAME:-pgsql18_vector}"
 
 usage() {
@@ -17,13 +18,17 @@ Usage:
   ./start-seeding-data.sh
   ./start-seeding-data.sh --clear-all yes
   ./start-seeding-data.sh --drop-db-and-start-new yes
+  ./start-seeding-data.sh --demo-real-estate
+  ./start-seeding-data.sh --drop-db-and-start-new yes --demo-real-estate
 
 The destructive options are mutually exclusive and require the literal "yes".
+--demo-real-estate additionally seeds data_seeding/real_estate_seed_all_tables.sql.
 USAGE
 }
 
 CLEAR_ALL=false
 DROP_DB_AND_START_NEW=false
+DEMO_REAL_ESTATE=false
 while (($#)); do
   case "$1" in
     --clear-all)
@@ -43,6 +48,10 @@ while (($#)); do
       fi
       DROP_DB_AND_START_NEW=true
       shift 2
+      ;;
+    --demo-real-estate)
+      DEMO_REAL_ESTATE=true
+      shift
       ;;
     -h|--help)
       usage
@@ -86,6 +95,11 @@ for sql_file in "$SCHEMA_FILE" "$SEED_FILE"; do
     exit 1
   fi
 done
+if [[ "$DEMO_REAL_ESTATE" == true && ! -f "$REAL_ESTATE_SEED_FILE" ]]; then
+  echo "❌ Real-estate demo seed file not found: $REAL_ESTATE_SEED_FILE" >&2
+  echo "Generate it with: env/bin/python data_seeding/gen_real_estate.py" >&2
+  exit 1
+fi
 if [[ "$CLEAR_ALL" == true && ! -f "$CLEAR_DATA_FILE" ]]; then
   echo "❌ Clear-data SQL file not found: $CLEAR_DATA_FILE" >&2
   exit 1
@@ -211,3 +225,23 @@ fi
 echo "🌱 Seeding places from $SEED_FILE..."
 apply_sql_file "$SEED_FILE"
 echo "✅ Seed data applied successfully."
+
+if [[ "$DEMO_REAL_ESTATE" == true ]]; then
+  echo "🏙️  Seeding real-estate Demo 1–3 data from $REAL_ESTATE_SEED_FILE..."
+  apply_sql_file "$REAL_ESTATE_SEED_FILE"
+
+  REAL_ESTATE_READY="$(run_query -Atc "
+    SET app.tenant_id = 'enterprise_demo';
+    SELECT
+      (SELECT count(*) FROM legal_entities WHERE tenant_id = 'enterprise_demo') >= 1
+      AND (SELECT count(*) FROM investment_opportunities WHERE tenant_id = 'enterprise_demo') >= 1
+      AND (SELECT count(*) FROM executive_briefs WHERE tenant_id = 'enterprise_demo') >= 1
+      AND (SELECT count(*) FROM public_real_estate_projects WHERE tenant_id = 'enterprise_demo') >= 1
+      AND (SELECT count(*) FROM sales_leads WHERE tenant_id = 'enterprise_demo') >= 1;
+  " | tail -n 1)"
+  if [[ "$REAL_ESTATE_READY" != "t" ]]; then
+    echo "❌ Real-estate seed validation failed for tenant 'enterprise_demo'." >&2
+    exit 1
+  fi
+  echo "✅ Real-estate demo seed applied and validated."
+fi
