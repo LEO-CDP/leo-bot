@@ -180,6 +180,18 @@ Các bảng mới chỉ được tạo khi entity có vòng đời, khóa nghi�
 * `executive_briefs` và `investment_reports` dùng `knowledge_chunks` làm citation và `ai_work_runs` làm run provenance.
 * `system_users`/principal, consent và audit được dùng chung; không tạo bảng user/permission theo từng assistant.
 
+### 5.4. Phạm vi phủ schema theo use case
+
+| Nghiệp vụ | Current table tái sử dụng | Table mới/column mới |
+| ----- | ----- | ----- |
+| Demo 1 – ingest tài liệu, chuẩn hóa và citation | `knowledge_sources`, `knowledge_chunks` | `opportunity_id`, approval/version/effective fields |
+| Demo 1 – opportunity, scenario, review report | Không có equivalent | `investment_opportunities`, `investment_scenarios`, `investment_reports` |
+| Demo 2 – KPI và lineage | `transactional_context` chỉ cho sự kiện gắn profile | `business_metric_definitions`, `business_metric_values` |
+| Demo 2 – bản tin và phân công | `knowledge_*` cho evidence | `executive_briefs`, `management_actions` |
+| Demo 3 – profile, consent và conversation | `customer_profile`, `chat_*`, `persona_consents`, `persona_contexts` | Chỉ upgrade metadata/identity type |
+| Demo 3 – catalog, inventory và lead | `geo_places` chỉ cho tiện ích quanh dự án | `real_estate_projects`, `real_estate_units`, `sales_leads` |
+| Chạy AI/audit/permission dùng chung | `system_users`, Dagster, recommendation history | `ai_work_runs`, `access_grants`, `domain_audit_events` |
+
 ## 6. Thiết kế schema: nâng cấp table hiện có
 
 ### 6.1. `knowledge_sources`
@@ -220,6 +232,8 @@ Tác dụng:
 
 `knowledge_sources.user_id VARCHAR(50) NOT NULL` phải được giữ để backward compatibility. Nó không phải authorization key cho tài liệu enterprise: migration giữ actor/source owner cho visitor flow cũ, còn quyền đọc dữ liệu dùng chung phải dựa trên `access_grants`, scope và tenant.
 
+`KnowledgeCreator` hiện sinh source ID theo `tenant_id + user_id + source_type + URI`, nên cùng URI được upsert và các chunk cũ bị replace. Enterprise version phải đổi identity để mỗi `(source_record_id, content_version)` là một `knowledge_sources.id` mới; chỉ thay đổi trạng thái withdraw/approval trên version hiện có, không ghi đè nội dung đã approve. Visitor document-chat cũ có thể giữ đường dẫn deterministic riêng để tương thích.
+
 ### 6.2. `knowledge_chunks`
 
 Không cần thêm nhiều column. Giữ `metadata` JSONB và chuẩn hóa tối thiểu:
@@ -245,6 +259,8 @@ Thêm GIN expression/JSON index chỉ khi access pattern và query plan thực t
 ### 6.3. `chat_sessions` và `chat_messages`
 
 Thêm `metadata JSONB NOT NULL DEFAULT '{}'::jsonb` cho cả hai bảng.
+
+Không dùng `metadata` để thay thế khóa quan hệ. `project_id`, `unit_id`, `lead_id` và `opportunity_id` phải được query/index theo column đã tồn tại trong domain table; metadata chỉ lưu citation, model/prompt version, guardrail và dữ liệu không cần join.
 
 Schema hiện cho phép visitor ID tới 255 ký tự ở API nhưng các bảng chat/context thường chỉ dùng `VARCHAR(50)`; `touchpoints.touchpoint_id` là 64 nhưng `chat_messages.touchpoint_id`, `conversational_context.touchpoint_id` và persona/recommendation touchpoint reference chỉ là 50. Migration phải:
 
@@ -301,6 +317,8 @@ event_idempotency_key    TEXT
 ingested_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 ```
 
+Thêm composite FK tới `real_estate_projects` và `real_estate_units` khi column không null. Thêm unique index theo `(tenant_id, source_system, event_idempotency_key)` sau khi backfill key; transaction legacy không có key không được gán ID giả.
+
 Chuẩn hóa `context_data` cho bất động sản:
 
 ```json
@@ -345,7 +363,7 @@ user_pass                nullable cho auth_provider != 'local'
 
 Migration phải backfill `auth_provider`, thêm constraint phân biệt local/SSO, thay đổi/loại bỏ `check_user_pass_not_empty` có kiểm soát, rồi mới cho `user_pass` null đối với principal không phải local. Thêm unique theo `(tenant_id, auth_provider, external_subject)` khi có giá trị.
 
-Nếu hệ thống xác định không thể migrate an toàn bảng legacy, tạo `enterprise_principals` mới và chỉ dùng nó cho Demo 1–3; không thêm logic xác thực vào cả hai bảng cùng lúc. API nghiệp vụ mới phải lấy tenant/principal từ identity middleware, không tin `user_login`, `role` hoặc `tenant_id` do client gửi.
+Thiết kế mặc định là upgrade `system_users`. Nếu audit chứng minh không thể migration an toàn, phải ghi ADR và định nghĩa riêng `enterprise_principals` trước khi code bắt đầu; không triển khai song song hai nguồn identity ngoài một lớp adapter. API nghiệp vụ mới luôn lấy tenant/principal từ identity middleware, không tin `user_login`, `role` hoặc `tenant_id` do client gửi.
 
 ### 6.8. `recommendation_items`
 
@@ -359,7 +377,7 @@ Demo 3 không cần action `buy_now` hay `approve_loan`; không được tự th
 
 ## 7. Table mới tối thiểu
 
-Chỉ thêm các entity sau nếu database audit xác nhận không có bảng tương đương trong hệ thống upstream.
+Baseline phát triển gồm các entity dưới đây. Chỉ bỏ một table khi database audit chứng minh có bảng tương đương đủ key, lifecycle, tenant isolation và query pattern; quyết định bỏ phải được ghi trong ADR, không tự suy diễn trong code.
 
 Quy ước bắt buộc cho mọi table dưới đây:
 
@@ -369,7 +387,8 @@ Quy ước bắt buộc cho mọi table dưới đây:
 * trạng thái dùng check constraint hoặc enum được version hóa;
 * timestamp/audit trigger được tạo trong migration;
 * RLS chỉ bật sau khi app đã `SET LOCAL app.tenant_id` trong transaction;
-* ID dùng `uuidv7()` trên PostgreSQL 18+.
+* ID dùng `DEFAULT uuidv7()` trên PostgreSQL 18+;
+* mọi `resource_id`, `entity_id`, evidence ID hoặc reference dạng polymorphic phải được validate cùng `tenant_id` và `*_type` trong repository; không tạo database FK chéo nhiều table.
 
 ### 7.1. `real_estate_projects`
 
@@ -404,6 +423,7 @@ UNIQUE (tenant_id, id)
 ```
 
 `attributes` chỉ chứa field biến động hợp lý như tiện ích, pháp lý đã duyệt và specification. Các field phải query thường xuyên nên nâng thành column sau khi stable.
+Latitude/longitude phải cùng null hoặc cùng có; nếu có tọa độ thì `geom` được tính từ hai giá trị này. Không duy trì ba bản copy khác nhau nếu chưa xác định source authority.
 
 ### 7.2. `real_estate_units`
 
@@ -491,9 +511,12 @@ FOREIGN KEY (tenant_id, unit_id)
   REFERENCES real_estate_units (tenant_id, id)
 FOREIGN KEY (tenant_id, consent_id)
   REFERENCES persona_consents (tenant_id, id)
+FOREIGN KEY (tenant_id, visitor_id, chat_session_id)
+  REFERENCES chat_sessions (tenant_id, user_id, chat_session_id)
 ```
 
 Không lưu thu nhập, số tài khoản hoặc giấy tờ định danh trong `requirements`.
+FK chat chỉ được áp dụng sau khi `chat_sessions.user_id` và `sales_leads.visitor_id` có cùng độ dài. Cả `visitor_id` và `chat_session_id` có thể null đối với lead không đến từ chat.
 
 ### 7.4. `business_metric_definitions`
 
@@ -545,10 +568,12 @@ source_system            TEXT NOT NULL
 source_record_id         TEXT
 source_updated_at        TIMESTAMPTZ
 ingested_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+snapshot_version         INT NOT NULL DEFAULT 1
 lineage                  JSONB NOT NULL DEFAULT '{}'
+UNIQUE (tenant_id, id)
 UNIQUE (
   tenant_id, metric_definition_id, period_type, period_start, period_end,
-  legal_entity_code, project_id, source_system
+  legal_entity_code, project_id, source_system, snapshot_version
 ) NULLS NOT DISTINCT
 FOREIGN KEY (tenant_id, metric_definition_id)
   REFERENCES business_metric_definitions (tenant_id, id)
@@ -562,6 +587,8 @@ Trạng thái:
 * `quality_status`: `fresh`, `stale`, `partial`, `conflict`, `failed`
 
 `value=NULL` là missing, không phải `0`.
+
+Metric snapshot là append-only. Khi source gửi revision/restatement, tạo `snapshot_version` mới hoặc identity source record mới; không cập nhật giá trị của row đã được `executive_briefs.source_snapshot` tham chiếu. View metric hiện hành phải có rule order rõ ràng theo `as_of/source_updated_at/snapshot_version`.
 
 `NULLS NOT DISTINCT` là cần thiết vì `project_id` hoặc `legal_entity_code` có thể null ở mức tập đoàn/pháp nhân. Nếu môi trường thật không dùng PostgreSQL 18 như schema yêu cầu, migration phải dừng và báo lỗi thay vì bỏ cơ chế idempotency âm thầm.
 
@@ -588,6 +615,9 @@ reviewed_by              TEXT
 reviewed_at              TIMESTAMPTZ
 created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 UNIQUE (tenant_id, id)
+UNIQUE (
+  tenant_id, brief_date, audience_role, legal_entity_code, project_id, version
+) NULLS NOT DISTINCT
 FOREIGN KEY (tenant_id, project_id)
   REFERENCES real_estate_projects (tenant_id, id)
 FOREIGN KEY (tenant_id, generated_by_run_id)
@@ -620,6 +650,8 @@ created_by               TEXT
 created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 resolved_at              TIMESTAMPTZ
 resolution               TEXT
+external_system          TEXT
+external_task_id         TEXT
 UNIQUE (tenant_id, id)
 FOREIGN KEY (tenant_id, brief_id)
   REFERENCES executive_briefs (tenant_id, id)
@@ -650,9 +682,12 @@ valid_until              TIMESTAMPTZ
 granted_by               TEXT
 revoked_at               TIMESTAMPTZ
 created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+UNIQUE (tenant_id, id)
+FOREIGN KEY (tenant_id, project_id)
+  REFERENCES real_estate_projects (tenant_id, id)
 ```
 
-Không tạo `investment_permissions`, `sales_permissions` và `executive_permissions` riêng.
+`access_grants` là bảng permission dùng chung; không tạo permission table riêng theo từng demo.
 
 ### 7.9. `ai_work_runs`
 
@@ -681,7 +716,8 @@ completed_at             TIMESTAMPTZ
 created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 UNIQUE (tenant_id, id)
-UNIQUE (tenant_id, idempotency_key)
+UNIQUE (tenant_id, idempotency_key) NULLS NOT DISTINCT
+UNIQUE (tenant_id, external_run_id) NULLS NOT DISTINCT
 ```
 
 `work_type` tối thiểu gồm `investment_analysis`, `executive_brief`, `knowledge_ingestion`, `lead_handoff`.
@@ -754,6 +790,7 @@ FOREIGN KEY (tenant_id, opportunity_id)
 ```
 
 `base/upside/downside` là ba `scenario_code` đầu tiên. Kết quả phải đến từ deterministic calculation engine, không từ LLM.
+`input_evidence_ids` là mảng tham chiếu polymorphic; repository phải kiểm tra từng `knowledge_chunks.id` cùng tenant, opportunity/project, approval state và permission trước khi lưu. Không dùng array UUID làm bypass authorization.
 
 ### 7.12. `investment_reports`
 
@@ -789,6 +826,7 @@ FOREIGN KEY (tenant_id, analysis_run_id)
 ```
 
 Approval áp dụng cho một version cụ thể. Report đã approved phải immutable; sửa nội dung tạo version mới.
+`citation_ids` cũng phải được kiểm tra cùng tenant/scope khi submit và khi render; một citation ID hợp lệ ở tenant khác không được làm source trong report.
 
 ### 7.13. `domain_audit_events`
 
@@ -808,31 +846,15 @@ after_hash               TEXT
 detail                   JSONB NOT NULL DEFAULT '{}'
 occurred_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 UNIQUE (tenant_id, id)
+FOREIGN KEY (tenant_id, work_run_id)
+  REFERENCES ai_work_runs (tenant_id, id)
 ```
 
 Không cho API update/delete dòng audit. Mọi approval, lead handoff, inventory state change và report version submission phải tạo event trong transaction tương ứng.
 
-## 8. Bảng không nên thêm
+## 8. API cho Demo 1
 
-| Bảng bị đề xuất | Vì sao không cần |
-| ----- | ----- |
-| `executive_events` riêng | Dùng connector ingest vào `business_metric_values`; raw source vẫn nằm hệ thống nguồn. |
-| `project_documents` riêng | Dùng `knowledge_sources` + `knowledge_chunks` và `project_id`. |
-| `payment_simulations` lâu dài | Tính deterministic từ request/context; chỉ lưu outcome tối giản trong conversation/lead khi có consent. |
-| `conversation_leads` riêng | Dùng `sales_leads` và `chat_sessions`. |
-| `customer_projects` nhiều bản | Sự quan tâm theo dự án thuộc `sales_leads`; một profile có nhiều lead. |
-| `project_amenities` riêng trong MVP | Dùng `geo_places` + project geometry; chỉ normalize nếu cần schedule/pricing riêng. |
-| `ai_answers` riêng | Dùng `chat_messages.message/metadata`. |
-| `approval_history` cho từng feature | Dùng versioned knowledge + generic audit log. |
-| `investment_sources`, `investment_documents` | Dùng `knowledge_sources`/`knowledge_chunks`; thêm domain ID, approval và version. |
-| `investment_evidence` riêng trong MVP | Dùng `knowledge_chunks.id` và metadata page/section/hash. Tạo sau chỉ khi correction/retraction theo claim là yêu cầu production. |
-| `investment_comparables` riêng trong MVP | Lưu comparison trong report/scenario có source IDs; opportunity chỉ trở thành comparable khi đáp ứng tiêu chí xác minh. |
-| `investment_permissions` | Dùng `access_grants` chung. |
-| `investment_analysis_runs`, `briefing_runs`, `advisor_runs` | Dùng `ai_work_runs` chung. |
-
-## 9. API cho Demo 1
-
-### 9.1. Opportunity
+### 8.1. Opportunity
 
 ```http
 POST   /api/v1/investment/opportunities
@@ -855,7 +877,7 @@ Payload tối thiểu:
 }
 ```
 
-### 9.2. Document và analysis
+### 8.2. Document và analysis
 
 ```http
 POST /api/v1/investment/opportunities/{opportunity_id}/documents
@@ -867,7 +889,7 @@ POST /api/v1/investment/work-runs/{run_id}/cancel
 
 Upload phải dùng MIME kiểm tra nội dung, size/page limit, checksum và storage key. PDF text/DOCX là MVP; scan/OCR chạy qua job nền. Public URL phải qua validation và SSRF policy đã có trong `PublicWebPageFetcher`.
 
-### 9.3. Scenario, report và approval
+### 8.3. Scenario, report và approval
 
 ```http
 POST  /api/v1/investment/opportunities/{opportunity_id}/scenarios
@@ -899,9 +921,9 @@ Response report phải là structured JSON:
 }
 ```
 
-## 10. API cho Demo 2
+## 9. API cho Demo 2
 
-### 10.1. KPI ingestion
+### 9.1. KPI ingestion
 
 ```http
 POST /api/v1/real-estate/metrics/sync
@@ -933,7 +955,7 @@ MVP import theo connector hoặc CSV có manifest:
 
 API phải idempotent, validate unit/currency/period và lưu lineage.
 
-### 10.2. Briefing
+### 9.2. Briefing
 
 ```http
 POST /api/v1/real-estate/executive-briefs
@@ -942,7 +964,7 @@ POST /api/v1/real-estate/executive-briefs/{brief_id}/regenerate
 GET  /api/v1/real-estate/executive-briefs/{brief_id}/sources
 ```
 
-### 10.3. Action
+### 9.3. Action
 
 ```http
 POST   /api/v1/real-estate/executive-briefs/{brief_id}/actions
@@ -952,9 +974,9 @@ POST   /api/v1/real-estate/actions/{action_id}/resolve
 
 API không cho AI đổi KPI hoặc đóng action. AI chỉ propose; role có quyền mới được xác nhận.
 
-## 11. API cho Demo 3
+## 10. API cho Demo 3
 
-### 11.1. Public catalog
+### 10.1. Public catalog
 
 ```http
 GET /api/v1/real-estate/projects
@@ -965,7 +987,7 @@ GET /api/v1/real-estate/projects/{project_id}/documents
 
 Public response chỉ lấy project approved và còn hiệu lực. Không trả source-level internal metadata.
 
-### 11.2. Advisor
+### 10.2. Advisor
 
 ```http
 POST /api/v1/real-estate/advisor/ask
@@ -995,7 +1017,7 @@ Nếu dữ liệu là nhạy cảm:
 * response chỉ mô tả kết quả, không echo raw income;
 * engine phải nêu đây là mô phỏng, không phải thẩm định tín dụng.
 
-### 11.3. Handoff
+### 10.3. Handoff
 
 Tạo `sales_leads` chỉ khi:
 
@@ -1006,9 +1028,9 @@ Tạo `sales_leads` chỉ khi:
 5. rule assignment trả owner/team;
 6. transaction tạo lead và recommendation decision thành công.
 
-## 12. Workflow Demo 1
+## 11. Workflow Demo 1
 
-### 12.1. Luồng tổng thể
+### 11.1. Luồng tổng thể
 
 ```text
 Tạo opportunity
@@ -1026,7 +1048,7 @@ Tạo opportunity
   -> Publish approved version
 ```
 
-### 12.2. LangGraph state
+### 11.2. LangGraph state
 
 ```python
 InvestmentAnalysisState:
@@ -1055,7 +1077,7 @@ InvestmentAnalysisState:
     status
 ```
 
-### 12.3. Nodes
+### 11.3. Nodes
 
 1. `load_opportunity`
 2. `validate_input_and_permission`
@@ -1076,7 +1098,7 @@ InvestmentAnalysisState:
 
 Nếu tài liệu bắt buộc thiếu hoặc conflict ở mức block, graph chuyển `needs_input`. Public search chỉ là nguồn bổ sung; không được gửi nội dung nội bộ lên search provider.
 
-### 12.4. Financial engine
+### 11.4. Financial engine
 
 Phép tính tài chính phải nằm trong service riêng và nhận input có schema:
 
@@ -1090,9 +1112,9 @@ Phép tính tài chính phải nằm trong service riêng và nhận input có s
 
 Engine trả công thức version, input đã dùng, kết quả và warning. LLM chỉ giải thích kết quả đã tính.
 
-## 13. Workflow Demo 2
+## 12. Workflow Demo 2
 
-### 13.1. Ingestion pipeline
+### 12.1. Ingestion pipeline
 
 ```text
 Source systems
@@ -1111,7 +1133,7 @@ Pipeline không gọi AI để chuẩn hóa số. AI chỉ được dùng để:
 * xếp hạng biến động theo rule + evidence;
 * viết narrative từ structured metrics.
 
-### 13.2. Briefing workflow
+### 12.2. Briefing workflow
 
 ```text
 Load audience/scope
@@ -1139,7 +1161,7 @@ Nếu KPI yêu cầu không có dữ liệu:
 }
 ```
 
-### 13.3. Ranking rule
+### 12.3. Ranking rule
 
 Mỗi biến động/rủi ro cần:
 
@@ -1152,9 +1174,9 @@ Mỗi biến động/rủi ro cần:
 
 Nếu nhiều biến động hơn năm, chỉ dùng LLM để diễn đạt thứ tự đã được rule engine tính; không cho LLM xếp hạng lại outside threshold.
 
-## 14. Workflow Demo 3
+## 13. Workflow Demo 3
 
-### 14.1. Advisor graph state
+### 13.1. Advisor graph state
 
 ```python
 RealEstateAdvisorState:
@@ -1180,7 +1202,7 @@ RealEstateAdvisorState:
     response
 ```
 
-### 14.2. Graph nodes
+### 13.2. Graph nodes
 
 1. `load_session_and_identity`
 2. `classify_real_estate_intent`
@@ -1197,7 +1219,7 @@ RealEstateAdvisorState:
 13. `propose_human_handoff`
 14. `create_lead_after_confirmation`
 
-### 14.3. Retrieval scope
+### 13.3. Retrieval scope
 
 Query knowledge chỉ trong:
 
@@ -1219,9 +1241,9 @@ Không dùng:
 * tài liệu dự án khác;
 * chunk không có permission check.
 
-## 15. Guardrail và tính minh bạch
+## 14. Guardrail và tính minh bạch
 
-### 15.1. Chung
+### 14.1. Chung
 
 * Mọi factual claim trọng yếu phải có source ID/chunk ID hoặc metric value ID.
 * Nếu source mâu thuẫn, nêu mâu thuẫn và chuyển human review.
@@ -1230,7 +1252,7 @@ Không dùng:
 * Không trả path, internal SQL, credential hoặc metadata nội bộ cho public user.
 * Mỗi response lưu `prompt_version`, `model`, `guardrail_result` và source IDs.
 
-### 15.2. Demo 1
+### 14.2. Demo 1
 
 * Không tự kết luận pháp lý, quyền sở hữu hoặc mức độ phù hợp quy hoạch nếu nguồn chưa được xác nhận.
 * Dữ liệu nội bộ chỉ gửi đến model có policy xử lý dữ liệu được duyệt; public research không được nhận nội dung nội bộ qua query.
@@ -1238,7 +1260,7 @@ Không dùng:
 * “Mức giá trần” phải truy ngược được về scenario assumptions và engine version.
 * Report luôn ghi đây là bản nháp hỗ trợ, không phải phê duyệt đầu tư.
 
-### 15.3. Demo 2
+### 14.3. Demo 2
 
 * AI không sửa số liệu.
 * AI không đổi `data_status`.
@@ -1246,7 +1268,7 @@ Không dùng:
 * Không so sánh hai kỳ khác grain mà không nêu rõ.
 * Không tạo lời giải quyết đã hoàn thành; action phải được owner xác nhận.
 
-### 15.4. Demo 3
+### 14.4. Demo 3
 
 * Không cam kết giá khi unit source đã stale.
 * Không cam kết lợi nhuận hoặc tăng giá.
@@ -1260,7 +1282,28 @@ Không dùng:
   * disclaimer;
   * source knowledge.
 
-## 16. Lộ trình triển khai
+## 15. Lộ trình triển khai
+
+### 15.1. Database schema readiness gate
+
+Schema chỉ được xem là sẵn sàng phát triển khi tất cả điều kiện sau được xác nhận:
+
+1. PostgreSQL thật là 18+ và có `vector`, `postgis`, `pg_trgm`.
+2. Đã có schema/version migration có khả năng upgrade, rollback và kiểm tra dry-run.
+3. Mọi table hiện có hoặc mới có `tenant_id` đúng kiểu và policy.
+4. Mọi FK giữa các entity được thêm theo cặp `(tenant_id, id)`; không có FK chỉ theo UUID.
+5. `knowledge_sources` có scope/approval/version/effective date và không overwrite bản đã duyệt.
+6. `chat_*`, `touchpoints`, `persona_*` và recommendation tables đã thống nhất độ dài `user_id`/`touchpoint_id`.
+7. Quyết định migrate `system_users` hoặc dùng principal adapter mới đã được chốt và test với SSO.
+8. App role không phải superuser/BYPASSRLS; repository set `app.tenant_id` trong transaction.
+9. Bảng metric có unique key xử lý NULL một cách tường minh và phân biệt `NULL` với `0`.
+10. Thời gian và tiền tệ có timezone/unit rõ ràng; không lưu giá trị nhiều currency trong một computation không ghi currency.
+11. Có index cho access path đã biết: tenant + project/opportunity/status; tenant + time/as-of; project/unit code; metric grain; session; knowledge scope.
+12. Composite/vector/spatial index được benchmark trên volume dự kiến; không tạo ivfflat/HNSW/GIST trước khi validate query plan và dữ liệu đủ.
+13. Cross-tenant, cross-project và expired/withdrawn-source test có thể chạy trong PostgreSQL rollback environment.
+14. Migration có strategy cho dữ liệu legacy thiếu approval, scope, project, owner, source timestamp hoặc consent; không tự backfill thành “approved”.
+
+Nếu bất kỳ điều kiện nào chưa đạt, phase code phụ thuộc phải ở trạng thái blocked; không bù bằng fallback trong repository hoặc JSON metadata mơ hồ.
 
 ### Thứ tự migration database bắt buộc
 
@@ -1430,12 +1473,14 @@ Demo 3:
 6. Source outage degradation.
 7. Runbook, alerting và rollback.
 
-## 17. Test plan
+## 16. Test plan
 
-### 17.1. Schema và repository test
+### 16.1. Schema và repository test
 
 * Project/unit uniqueness và composite FK.
 * Opportunity/scenario/report uniqueness và composite FK.
+* Metric snapshot append-only và brief không đổi source snapshot khi có restatement.
+* Knowledge version approval không bị ghi đè bởi cùng URI.
 * Approved report immutable; version mới được tạo khi sửa.
 * RLS cross-tenant.
 * Evidence chunk chỉ thuộc opportunity/project/tenant được phép.
@@ -1446,7 +1491,7 @@ Demo 3:
 * Consent expiry.
 * Message citation metadata.
 
-### 17.2. Unit test
+### 16.2. Unit test
 
 * Payment schedule calculation.
 * KPI variance/materiality.
@@ -1460,7 +1505,7 @@ Demo 3:
 * Duplicate/conflict detection cho địa chỉ, area và price.
 * Citation/guardrail validator cho investment report.
 
-### 17.3. Integration test
+### 16.3. Integration test
 
 * Source connector -> metric values -> executive brief.
 * Opportunity upload -> parse -> scoped RAG -> analysis -> report.
@@ -1472,7 +1517,7 @@ Demo 3:
 * Advisor -> lead -> CRM handoff.
 * Expired policy/source -> no unsupported answer.
 
-### 17.4. AI evaluation
+### 16.4. AI evaluation
 
 Bộ test tối thiểu:
 
@@ -1502,7 +1547,7 @@ Chỉ số:
 * conflict/missing detection;
 * financial calculation reproducibility.
 
-## 18. Tiêu chí nghiệm thu Demo 1
+## 17. Tiêu chí nghiệm thu Demo 1
 
 1. Nhận đủ input của use case và lưu opportunity riêng theo tenant.
 2. Tài liệu upload/web được parse, chunk, hash và version hóa.
@@ -1515,7 +1560,7 @@ Chỉ số:
 9. Report version được review/approve riêng; approved version immutable.
 10. Dữ liệu tenant/opportunity không rò rỉ và mọi approval có audit event.
 
-## 19. Tiêu chí nghiệm thu Demo 2
+## 18. Tiêu chí nghiệm thu Demo 2
 
 1. Bản tin đọc đúng source/snapshot đã chốt, không tự tính số kế toán.
 2. Mỗi KPI có `as_of`, source, period, unit/currency và status.
@@ -1527,7 +1572,7 @@ Chỉ số:
 8. Có failure state cho connector chưa hoàn thành.
 9. Chạy đúng lịch và có lịch sử version.
 
-## 20. Tiêu chí nghiệm thu Demo 3
+## 19. Tiêu chí nghiệm thu Demo 3
 
 1. AI chỉ dùng tài liệu dự án `public + approved + active/effective`.
 2. Project/unit/price đang bán được lấy từ authoritative catalog.
@@ -1540,7 +1585,7 @@ Chỉ số:
 9. UI chỉ hiển thị “đã chuyển” sau khi handoff persist thành công.
 10. Khách chỉ đọc được dữ liệu công khai; không thấy nội bộ.
 
-## 21. Ước tính và thứ tự ưu tiên
+## 20. Ước tính và thứ tự ưu tiên
 
 ### P0 – Bắt buộc
 
@@ -1579,7 +1624,7 @@ Chỉ số:
 6. Load/security testing.
 7. Backup/restore và incident runbook.
 
-## 22. Rủi ro chính
+## 21. Rủi ro chính
 
 | Rủi ro | Biện pháp |
 | ----- | ----- |
@@ -1598,7 +1643,7 @@ Chỉ số:
 | LLM suy luận giá, comparable hoặc pháp lý | Deterministic financial engine, source-scoped retrieval và citation/guardrail validator. |
 | Query công khai gửi dữ liệu nội bộ cho provider | Data classification, allowlist và tách input; chỉ public-safe query được dùng trong web research. |
 
-## 23. Quyết định cần ENTERPRISE xác nhận
+## 22. Quyết định cần ENTERPRISE xác nhận
 
 1. CRM/CDP hiện tại và khóa customer/lead chuẩn.
 2. Hệ thống nguồn cho doanh số, hợp đồng, tiền đã thu, công nợ, project cost và legal obligation.
