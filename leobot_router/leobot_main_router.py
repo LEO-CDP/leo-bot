@@ -722,6 +722,8 @@ async def handle_chat(msg: Message):
         rate_limit_check=is_safe_to_answer,
     )
     return await handler.handle(msg)
+
+
 @router.get(
     "/_leoai/geo-places/enrichment/{run_id}/events",
     name="geo_places_enrichment_events",
