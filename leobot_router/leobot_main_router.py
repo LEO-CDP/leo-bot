@@ -475,12 +475,8 @@ class ChatRequestHandler:
         self.redis_client = redis_client
         self.rate_limit_check = rate_limit_check
 
-    async def handle(self, msg: Message) -> dict[str, Any]:
+    async def handle(self, msg: Message) -> Any:
         """Validate, classify, enrich, and answer one web-widget chat request."""
-        """
-        Main endpoint for user → AI chat messages.
-        Handles rate-limiting, message length validation, and response generation.
-        """
         # 1. Validate input and rate-limit before any model calls.
         try:
             filtered_request = self.request_filter.filter(
@@ -491,7 +487,7 @@ class ChatRequestHandler:
         except HTTPException as exc:
             error_code = 510 if exc.status_code == 413 else exc.status_code
             return {"error": True, "error_code": error_code, "answer": exc.detail}
-    
+
         # Keep using the normalized visitor ID for state and rate limiting.
         visitor_id = filtered_request.visitor_id
         chat_session_id = (
@@ -513,7 +509,7 @@ class ChatRequestHandler:
         except RequestFilterUnavailable:
             logger.exception("Unable to enforce chat rate limit")
             raise HTTPException(status_code=503, detail="Chat service temporarily unavailable")
-    
+
         profile_id = await asyncio.to_thread(
             self.redis_client.hget, visitor_id, "profile_id"
         ) or None
@@ -558,7 +554,7 @@ class ChatRequestHandler:
         else:
             if cached_response is not None:
                 return cached_response
-    
+
         # 2. Classify once, keeping channel metadata separate from the user's intent.
         intent_result = await self.intent_detector.detect_async(
             msg.question,
@@ -579,7 +575,7 @@ class ChatRequestHandler:
         intent_is_clear = not intent_result.needs_clarification
         document_chat = False
         nearby_search = False
-    
+
         match intent_result.primary_intent:
             case IntentType.DOCUMENT_CHAT:
                 document_chat = intent_is_clear and not is_web_qr_touchpoint
@@ -594,7 +590,7 @@ class ChatRequestHandler:
                         "No specialized handler for intent '%s'; using general chat",
                         intent_result.primary_intent.value,
                     )
-    
+
         # 3. Validate location parameters only for a clear location/chat request.
         result_limit = msg.result_limit
         radius_meters = None
@@ -618,7 +614,7 @@ class ChatRequestHandler:
             and (msg.latitude is None) != (msg.longitude is None)
         ):
             raise HTTPException(status_code=400, detail="latitude and longitude must be provided together")
-    
+
         # 5. Select the isolated document touchpoint or the visitor's active one.
         if document_chat:
             touchpoint_id = DOCUMENT_CHAT_TOUCHPOINT_ID
@@ -631,7 +627,7 @@ class ChatRequestHandler:
                 if isinstance(touchpoint_id, bytes):
                     touchpoint_id = touchpoint_id.decode("utf-8")
                 cache_request = None
-    
+
         if (
             touchpoint_id is None
             and msg.latitude is not None
@@ -644,7 +640,7 @@ class ChatRequestHandler:
                 visitor_id, msg.latitude, msg.longitude
             )
             touchpoint_id = touchpoint["touchpoint_id"]
-    
+
         # 6. Pass the same result into RAG and format its response.
         chat_result = await self.rag_agent.process_chat_message_with_metadata(
             user_id=visitor_id,
