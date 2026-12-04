@@ -81,6 +81,34 @@ $$;
 -- 3. CUSTOMER / IDENTITY (created first: other tables reference it)
 -- ============================================================================
 
+CREATE TABLE IF NOT EXISTS legal_entities (
+    id                      UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id               VARCHAR(50) NOT NULL,
+    legal_entity_code       VARCHAR(100) NOT NULL,
+    legal_name              TEXT NOT NULL,
+    trading_name            TEXT,
+    registration_number     VARCHAR(100),
+    tax_code                VARCHAR(100),
+    country                 VARCHAR(100) NOT NULL DEFAULT 'VN',
+    timezone                VARCHAR(100) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+    default_currency        VARCHAR(10) NOT NULL DEFAULT 'VND',
+    parent_legal_entity_code VARCHAR(100),
+    status                  VARCHAR(20) NOT NULL DEFAULT 'active',
+    metadata                JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, legal_entity_code),
+    FOREIGN KEY (tenant_id, parent_legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    CHECK (legal_name <> ''),
+    CHECK (status IN ('active', 'inactive', 'merged', 'archived')),
+    CHECK (parent_legal_entity_code IS NULL OR parent_legal_entity_code <> legal_entity_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_legal_entities_tenant_status
+    ON legal_entities (tenant_id, status, legal_entity_code);
+
 -- ---------------------------------------------------------------------------
 -- customer_profile
 -- [TENANT FIX] PK was cdp_profile_id alone. Two tenants reusing the same id
@@ -655,7 +683,7 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     approved_by      TEXT,
     approved_at      TIMESTAMPTZ,
     source_record_id TEXT,
-    legal_entity_code TEXT,
+    legal_entity_code VARCHAR(100),
     project_id       UUID,
     opportunity_id   UUID,
     checksum_sha256  TEXT,
@@ -860,7 +888,7 @@ CREATE TABLE IF NOT EXISTS system_users (
     auth_provider         VARCHAR(50) NOT NULL DEFAULT 'local',
     external_subject      TEXT,
     employee_code         TEXT,
-    legal_entity_code     TEXT,
+    legal_entity_code     VARCHAR(100),
     is_active             BOOLEAN NOT NULL DEFAULT TRUE,
     activation_key        VARCHAR(64),
     avatar_url            TEXT,
@@ -1255,6 +1283,8 @@ CREATE TABLE IF NOT EXISTS real_estate_projects (
         (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
         OR (latitude IS NOT NULL AND longitude IS NOT NULL AND geom IS NOT NULL)
     ),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
     CHECK (status IN ('draft', 'planning', 'selling', 'under_review', 'completed', 'archived')),
     CHECK (sales_approval_status IN ('draft', 'pending_review', 'approved', 'suspended', 'withdrawn'))
 );
@@ -1317,7 +1347,7 @@ CREATE TABLE IF NOT EXISTS access_grants (
     principal_subject     TEXT NOT NULL,
     resource_type         VARCHAR(50) NOT NULL,
     resource_id           UUID,
-    legal_entity_code     TEXT,
+    legal_entity_code VARCHAR(100),
     project_id            UUID,
     role                  VARCHAR(50) NOT NULL,
     permissions           TEXT[] NOT NULL,
@@ -1329,6 +1359,8 @@ CREATE TABLE IF NOT EXISTS access_grants (
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, project_id)
         REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
     CHECK (cardinality(permissions) > 0),
     CHECK (valid_until IS NULL OR valid_until > valid_from),
     CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
@@ -1409,6 +1441,8 @@ CREATE TABLE IF NOT EXISTS investment_opportunities (
     UNIQUE (tenant_id, opportunity_code),
     FOREIGN KEY (tenant_id, project_id)
         REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
     CHECK (
         (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
         OR (latitude IS NOT NULL AND longitude IS NOT NULL AND geom IS NOT NULL)
@@ -1431,6 +1465,26 @@ CREATE INDEX IF NOT EXISTS idx_investment_opportunities_geom
 
 DO $$
 BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'fk_knowledge_sources_legal_entity'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT fk_knowledge_sources_legal_entity
+            FOREIGN KEY (tenant_id, legal_entity_code)
+            REFERENCES legal_entities (tenant_id, legal_entity_code);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'system_users'::regclass
+          AND conname = 'fk_system_users_legal_entity'
+    ) THEN
+        ALTER TABLE system_users
+            ADD CONSTRAINT fk_system_users_legal_entity
+            FOREIGN KEY (tenant_id, legal_entity_code)
+            REFERENCES legal_entities (tenant_id, legal_entity_code);
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'knowledge_sources'::regclass
@@ -1560,7 +1614,7 @@ CREATE TABLE IF NOT EXISTS business_metric_values (
     period_type           VARCHAR(20) NOT NULL,
     period_start          DATE NOT NULL,
     period_end            DATE NOT NULL,
-    legal_entity_code     TEXT,
+    legal_entity_code     VARCHAR(100),
     project_id            UUID,
     value                 NUMERIC(20, 6),
     target_value          NUMERIC(20, 6),
@@ -1585,6 +1639,8 @@ CREATE TABLE IF NOT EXISTS business_metric_values (
         REFERENCES business_metric_definitions (tenant_id, id),
     FOREIGN KEY (tenant_id, project_id)
         REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
     CHECK (period_end >= period_start),
     CHECK (snapshot_version > 0),
     CHECK (data_status IN ('final', 'provisional', 'forecast', 'missing', 'restated')),
@@ -1606,7 +1662,7 @@ CREATE TABLE IF NOT EXISTS executive_briefs (
     tenant_id           VARCHAR(50) NOT NULL,
     brief_date          DATE NOT NULL,
     audience_role       VARCHAR(100) NOT NULL,
-    legal_entity_code   TEXT,
+    legal_entity_code   VARCHAR(100),
     project_id          UUID,
     version             INT NOT NULL DEFAULT 1,
     status              VARCHAR(30) NOT NULL DEFAULT 'generating',
@@ -1625,6 +1681,8 @@ CREATE TABLE IF NOT EXISTS executive_briefs (
     ),
     FOREIGN KEY (tenant_id, project_id)
         REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
     FOREIGN KEY (tenant_id, generated_by_run_id)
         REFERENCES ai_work_runs (tenant_id, id),
     CHECK (version > 0),
@@ -1838,6 +1896,7 @@ DECLARE
     table_name TEXT;
 BEGIN
     FOREACH table_name IN ARRAY ARRAY[
+        'legal_entities',
         'real_estate_projects',
         'real_estate_units',
         'ai_work_runs',
@@ -1889,7 +1948,7 @@ $$;
 -- transaction. The API derives that value from the authenticated principal;
 -- public Demo 3 uses a server-configured public tenant, never a request value.
 SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
-  'customer_profile','customer_metrics','tenant_metrics_config','transactional_context',
+  'legal_entities','customer_profile','customer_metrics','tenant_metrics_config','transactional_context',
   'page_index','chat_sessions','chat_messages','chat_message_embeddings',
   'conversational_context','touchpoints','knowledge_sources','knowledge_chunks',
   'system_users','persona_schemas','persona_consents','persona_goals',

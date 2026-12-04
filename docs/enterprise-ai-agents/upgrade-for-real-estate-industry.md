@@ -79,7 +79,7 @@ Hệ thống phải hỗ trợ:
 | Action/feedback | `recommendation_items`, `recommendation_decisions`, `recommendation_outcomes` | Dùng cho `ask_question`, `human_handoff`, lịch sử đề xuất và phản hồi của khách. |
 | Geospatial data | `geo_places` có PostGIS, địa chỉ, category và source enrichment | Dùng cho tiện ích quanh dự án; không dùng `geo_places` làm project/unit inventory. |
 | Dagster | Có pipeline PostgreSQL và geo-place enrichment trong [`geo_places_pipeline.py`](../../dags_pipelines/geo_places_pipeline.py) | Tạo job ingest KPI, tạo briefing và đồng bộ catalog; giữ API request ngắn. |
-| Test patterns | Có test cho document isolation, startup SQL, RAG, nearby places, Redis và Dagster | Dùng cùng pattern cho schema migration, tenant isolation, RAG grounding và E2E. |
+| Test patterns | Có test cho document isolation, startup SQL, RAG, nearby places, Redis và Dagster | Dùng cùng pattern cho fresh schema bootstrap, tenant isolation, RAG grounding và E2E. |
 
 ### 3.2. Các khoảng trống hiện tại
 
@@ -110,7 +110,7 @@ Kết quả hiện tại:
 * RLS có helper nhưng chưa được kích hoạt trong source script.
 * Database trực tiếp chưa thể kiểm tra vì VS Code không có database connection (`Connection not found`).
 
-Trước migration production, phải audit database thật để xác nhận:
+Trước khi chạy fresh bootstrap, phải audit môi trường PostgreSQL để xác nhận:
 
 1. schema/version hiện hành;
 2. role kết nối ứng dụng và quyền BYPASSRLS;
@@ -118,7 +118,7 @@ Trước migration production, phải audit database thật để xác nhận:
 4. extension `vector`, `postgis`, `pg_trgm`;
 5. dữ liệu `tenant_id='default'` và tenant/cdp profile orphan;
 6. kích thước/index của `knowledge_chunks`, `chat_messages` và `transactional_context`;
-7. backup/restore và migration rollback;
+7. backup/restore và cơ chế rollback của database reset;
 8. dữ liệu nhạy cảm hiện có trong `context_data`, `metadata` và `message`.
 
 ## 4. Nguyên tắc nâng cấp
@@ -147,6 +147,7 @@ Các bảng mới chỉ được tạo khi entity có vòng đời, khóa nghi�
 
 | Entity | Lý do cần table riêng |
 | ----- | ----- |
+| `legal_entities` | Pháp nhân là khóa scope dùng chung cho người dùng, tài liệu, project, opportunity, permission, KPI và briefing; code dạng text rời rạc không đủ để quản lý tên, trạng thái, thuế, timezone và currency. |
 | `investment_opportunities` | Hồ sơ quỹ đất có địa chỉ, diện tích, giá chào, trạng thái sift/analysis/approved và owner đầu tư. |
 | `investment_scenarios` | Giả định và kết quả tài chính phải tái tạo, so sánh và version hóa độc lập. |
 | `investment_reports` | Bản tờ trình có trạng thái draft/review/approved và version được phê duyệt. |
@@ -172,6 +173,7 @@ Các bảng mới chỉ được tạo khi entity có vòng đời, khóa nghi�
 
 ### 5.3. Mối quan hệ xuyên Demo
 
+* `legal_entities.legal_entity_code` là source of truth cho pháp nhân trong tenant. `system_users`, `knowledge_sources`, project, opportunity, access grant, metric value và executive brief phải dùng foreign key `(tenant_id, legal_entity_code)`.
 * `investment_opportunities.project_id` trỏ nullable đến `real_estate_projects.id`. Khi một cơ hội được phê duyệt và chuyển sang triển khai/bán hàng, liên kết project thay vì tạo identity song song.
 * `knowledge_sources.opportunity_id/project_id` liên kết tài liệu với domain tương ứng; một tài liệu chỉ cần version/scope và owner rõ.
 * `real_estate_projects` cung cấp project master cho inventory, executive metrics, investment conversion và public advisor.
@@ -184,6 +186,7 @@ Các bảng mới chỉ được tạo khi entity có vòng đời, khóa nghi�
 
 | Nghiệp vụ | Current table tái sử dụng | Table mới/column mới |
 | ----- | ----- | ----- |
+| Pháp nhân và scope authorization dùng chung | `system_users`, `access_grants` | `legal_entities` |
 | Demo 1 – ingest tài liệu, chuẩn hóa và citation | `knowledge_sources`, `knowledge_chunks` | `opportunity_id`, approval/version/effective fields |
 | Demo 1 – opportunity, scenario, review report | Không có equivalent | `investment_opportunities`, `investment_scenarios`, `investment_reports` |
 | Demo 2 – KPI và lineage | `transactional_context` chỉ cho sự kiện gắn profile | `business_metric_definitions`, `business_metric_values` |
@@ -208,7 +211,7 @@ effective_until         TIMESTAMPTZ
 approved_by             TEXT
 approved_at             TIMESTAMPTZ
 source_record_id        TEXT
-legal_entity_code       TEXT
+legal_entity_code       VARCHAR(100)
 project_id              UUID
 opportunity_id          UUID
 checksum_sha256         TEXT
@@ -218,6 +221,7 @@ Ràng buộc đề xuất:
 
 * `visibility_scope IN ('internal','partner','public')`
 * `approval_status IN ('draft','pending_review','approved','rejected','expired','withdrawn')`
+* `FOREIGN KEY (tenant_id, legal_entity_code) REFERENCES legal_entities (...)` khi có giá trị.
 * `effective_until` phải null hoặc lớn hơn `effective_from`.
 * unique theo `(tenant_id, source_record_id, content_version)` khi `source_record_id` có giá trị.
 * unique theo `(tenant_id, checksum_sha256, content_version)` có thể áp dụng sau khi dữ liệu sạch.
@@ -230,7 +234,7 @@ Tác dụng:
 * Demo 3 chỉ retrieve `visibility_scope='public' AND approval_status='approved'` và còn hiệu lực.
 * `status='active'` vẫn chỉ mô tả processing/indexing thành công.
 
-`knowledge_sources.user_id VARCHAR(50) NOT NULL` phải được giữ để backward compatibility. Nó không phải authorization key cho tài liệu enterprise: migration giữ actor/source owner cho visitor flow cũ, còn quyền đọc dữ liệu dùng chung phải dựa trên `access_grants`, scope và tenant.
+`knowledge_sources.user_id VARCHAR(255) NOT NULL` vẫn phục vụ visitor/document flow. Nó không phải authorization key cho tài liệu enterprise; quyền đọc dữ liệu dùng chung phải dựa trên `access_grants`, scope, tenant và legal entity.
 
 `KnowledgeCreator` hiện sinh source ID theo `tenant_id + user_id + source_type + URI`, nên cùng URI được upsert và các chunk cũ bị replace. Enterprise version phải đổi identity để mỗi `(source_record_id, content_version)` là một `knowledge_sources.id` mới; chỉ thay đổi trạng thái withdraw/approval trên version hiện có, không ghi đè nội dung đã approve. Visitor document-chat cũ có thể giữ đường dẫn deterministic riêng để tương thích.
 
@@ -262,12 +266,12 @@ Thêm `metadata JSONB NOT NULL DEFAULT '{}'::jsonb` cho cả hai bảng.
 
 Không dùng `metadata` để thay thế khóa quan hệ. `project_id`, `unit_id`, `lead_id` và `opportunity_id` phải được query/index theo column đã tồn tại trong domain table; metadata chỉ lưu citation, model/prompt version, guardrail và dữ liệu không cần join.
 
-Schema hiện cho phép visitor ID tới 255 ký tự ở API nhưng các bảng chat/context thường chỉ dùng `VARCHAR(50)`; `touchpoints.touchpoint_id` là 64 nhưng `chat_messages.touchpoint_id`, `conversational_context.touchpoint_id` và persona/recommendation touchpoint reference chỉ là 50. Migration phải:
+Schema fresh-install phải thống nhất visitor ID tới 255 ký tự và touchpoint ID tới 64 ký tự ở API, chat/context/persona/recommendation:
 
 1. mở rộng `user_id` của chat/context/recommendation flow lên tối đa đã được API quyết định;
 2. thống nhất touchpoint ID là `VARCHAR(64)` ở các bảng liên quan;
 3. đổi đồng loạt kiểu trong FK/index, không chỉ bảng chính;
-4. kiểm tra dữ liệu cắt chuỗi/orphan trước migration.
+4. kiểm tra seed/test data không vi phạm FK hoặc giới hạn độ dài.
 
 Nếu chọn giới hạn visitor ID ngắn hơn thay vì widen DB, Pydantic/request filter/router/frontend phải dùng đúng cùng giới hạn; không được để contract API khác schema.
 
@@ -317,7 +321,7 @@ event_idempotency_key    TEXT
 ingested_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 ```
 
-Thêm composite FK tới `real_estate_projects` và `real_estate_units` khi column không null. Thêm unique index theo `(tenant_id, source_system, event_idempotency_key)` sau khi backfill key; transaction legacy không có key không được gán ID giả.
+Thêm composite FK tới `real_estate_projects` và `real_estate_units` khi column không null. Seed/event connector phải cấp `event_idempotency_key`; transaction test không được gán key giả.
 
 Chuẩn hóa `context_data` cho bất động sản:
 
@@ -350,20 +354,20 @@ metrics_payload          JSONB NOT NULL DEFAULT '{}'::jsonb
 
 ### 6.7. `system_users`
 
-`system_users` hiện là bảng legacy: `role INTEGER`, `status INTEGER`, `user_pass TEXT NOT NULL` và constraint yêu cầu password không rỗng. Không thể đơn giản đổi `user_pass` thành nullable nếu chưa xử lý constraint và dữ liệu cũ. Upgrade backward-compatible cần migration riêng:
+Fresh schema vẫn giữ các trường legacy `role INTEGER` và `status INTEGER` để code hiện tại tương thích, nhưng identity mới phải dùng provider/subject:
 
 ```text
 auth_provider            VARCHAR(50) NOT NULL DEFAULT 'local'
 external_subject         TEXT
 employee_code            TEXT
-legal_entity_code        TEXT
+legal_entity_code        VARCHAR(100)
 is_active                BOOLEAN NOT NULL DEFAULT TRUE
 user_pass                nullable cho auth_provider != 'local'
 ```
 
-Migration phải backfill `auth_provider`, thêm constraint phân biệt local/SSO, thay đổi/loại bỏ `check_user_pass_not_empty` có kiểm soát, rồi mới cho `user_pass` null đối với principal không phải local. Thêm unique theo `(tenant_id, auth_provider, external_subject)` khi có giá trị.
+Schema kiểm tra: local user phải có password; SSO user phải có `external_subject`. Thêm unique theo `(tenant_id, auth_provider, external_subject)` khi có giá trị; không seed SSO user với password nội bộ.
 
-Thiết kế mặc định là upgrade `system_users`. Nếu audit chứng minh không thể migration an toàn, phải ghi ADR và định nghĩa riêng `enterprise_principals` trước khi code bắt đầu; không triển khai song song hai nguồn identity ngoài một lớp adapter. API nghiệp vụ mới luôn lấy tenant/principal từ identity middleware, không tin `user_login`, `role` hoặc `tenant_id` do client gửi.
+Fresh install chỉ dùng `system_users` qua một identity adapter. API nghiệp vụ mới luôn lấy tenant/principal từ identity middleware, không tin `user_login`, `role` hoặc `tenant_id` do client gửi.
 
 ### 6.8. `recommendation_items`
 
@@ -385,12 +389,42 @@ Quy ước bắt buộc cho mọi table dưới đây:
 * có `UNIQUE (tenant_id, id)` để tạo composite foreign key;
 * mọi foreign key nghiệp vụ dùng `(tenant_id, foreign_id)`, đúng với quy tắc của schema hiện tại;
 * trạng thái dùng check constraint hoặc enum được version hóa;
-* timestamp/audit trigger được tạo trong migration;
+* timestamp/audit trigger được tạo trực tiếp trong fresh schema;
 * RLS chỉ bật sau khi app đã `SET LOCAL app.tenant_id` trong transaction;
 * ID dùng `DEFAULT uuidv7()` trên PostgreSQL 18+;
 * mọi `resource_id`, `entity_id`, evidence ID hoặc reference dạng polymorphic phải được validate cùng `tenant_id` và `*_type` trong repository; không tạo database FK chéo nhiều table.
 
-### 7.1. `real_estate_projects`
+### 7.1. `legal_entities`
+
+Master data pháp nhân dùng chung cho Demo 1–3 và authorization:
+
+```text
+id                       UUID PRIMARY KEY
+tenant_id                VARCHAR(50) NOT NULL
+legal_entity_code        VARCHAR(100) NOT NULL
+legal_name               TEXT NOT NULL
+trading_name             TEXT
+registration_number      VARCHAR(100)
+tax_code                 VARCHAR(100)
+country                  VARCHAR(100) NOT NULL DEFAULT 'VN'
+timezone                 VARCHAR(100) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh'
+default_currency         VARCHAR(10) NOT NULL DEFAULT 'VND'
+parent_legal_entity_code VARCHAR(100)
+status                   VARCHAR(20) NOT NULL DEFAULT 'active'
+metadata                 JSONB NOT NULL DEFAULT '{}'
+created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+UNIQUE (tenant_id, id)
+UNIQUE (tenant_id, legal_entity_code)
+FOREIGN KEY (tenant_id, parent_legal_entity_code)
+  REFERENCES legal_entities (tenant_id, legal_entity_code)
+```
+
+`status` gồm `active`, `inactive`, `merged`, `archived`. Không cho parent trỏ chính nó. Các bảng `system_users`, `knowledge_sources`, `real_estate_projects`, `access_grants`, `investment_opportunities`, `business_metric_values` và `executive_briefs` dùng composite FK `(tenant_id, legal_entity_code)`.
+
+Tenant xác định môi trường dữ liệu; `legal_entities` xác định phạm vi pháp nhân/công ty con bên trong tenant. Hai khái niệm không thay thế nhau.
+
+### 7.2. `real_estate_projects`
 
 Chủ sở hữu: project master data.
 
@@ -420,12 +454,14 @@ created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 UNIQUE (tenant_id, project_code)
 UNIQUE (tenant_id, id)
+FOREIGN KEY (tenant_id, legal_entity_code)
+  REFERENCES legal_entities (tenant_id, legal_entity_code)
 ```
 
 `attributes` chỉ chứa field biến động hợp lý như tiện ích, pháp lý đã duyệt và specification. Các field phải query thường xuyên nên nâng thành column sau khi stable.
 Latitude/longitude phải cùng null hoặc cùng có; nếu có tọa độ thì `geom` được tính từ hai giá trị này. Không duy trì ba bản copy khác nhau nếu chưa xác định source authority.
 
-### 7.2. `real_estate_units`
+### 7.3. `real_estate_units`
 
 Chủ sở hữu: inventory và trạng thái bán.
 
@@ -470,7 +506,7 @@ draft, available, hold, reserved, booking, contracted, sold, blocked, withdrawn
 
 Query khách chỉ trả unit `available/hold` theo policy, `is_public=true`, project đã approved và source còn fresh.
 
-### 7.3. `sales_leads`
+### 7.4. `sales_leads`
 
 Chủ sở hữu: vòng đời lead theo dự án, không phải identity tổng.
 
@@ -518,7 +554,7 @@ FOREIGN KEY (tenant_id, visitor_id, chat_session_id)
 Không lưu thu nhập, số tài khoản hoặc giấy tờ định danh trong `requirements`.
 FK chat chỉ được áp dụng sau khi `chat_sessions.user_id` và `sales_leads.visitor_id` có cùng độ dài. Cả `visitor_id` và `chat_session_id` có thể null đối với lead không đến từ chat.
 
-### 7.4. `business_metric_definitions`
+### 7.5. `business_metric_definitions`
 
 Mục đích: data dictionary KPI.
 
@@ -543,7 +579,7 @@ UNIQUE (tenant_id, id)
 
 Định nghĩa phải mô tả công thức, grain, timezone, treatment for zero/missing và closed/provisional status.
 
-### 7.5. `business_metric_values`
+### 7.6. `business_metric_values`
 
 Mục đích: snapshot KPI cho executive brief, không thay nguồn giao dịch.
 
@@ -554,7 +590,7 @@ metric_definition_id     UUID NOT NULL
 period_type              VARCHAR(20) NOT NULL
 period_start             DATE NOT NULL
 period_end               DATE NOT NULL
-legal_entity_code        TEXT
+legal_entity_code        VARCHAR(100)
 project_id               UUID
 value                    NUMERIC(20,6)
 target_value             NUMERIC(20,6)
@@ -577,6 +613,8 @@ UNIQUE (
 ) NULLS NOT DISTINCT
 FOREIGN KEY (tenant_id, metric_definition_id)
   REFERENCES business_metric_definitions (tenant_id, id)
+FOREIGN KEY (tenant_id, legal_entity_code)
+  REFERENCES legal_entities (tenant_id, legal_entity_code)
 FOREIGN KEY (tenant_id, project_id)
   REFERENCES real_estate_projects (tenant_id, id)
 ```
@@ -590,9 +628,9 @@ Trạng thái:
 
 Metric snapshot là append-only. Khi source gửi revision/restatement, tạo `snapshot_version` mới hoặc identity source record mới; không cập nhật giá trị của row đã được `executive_briefs.source_snapshot` tham chiếu. View metric hiện hành phải có rule order rõ ràng theo `as_of/source_updated_at/snapshot_version`.
 
-`NULLS NOT DISTINCT` là cần thiết vì `project_id` hoặc `legal_entity_code` có thể null ở mức tập đoàn/pháp nhân. Nếu môi trường thật không dùng PostgreSQL 18 như schema yêu cầu, migration phải dừng và báo lỗi thay vì bỏ cơ chế idempotency âm thầm.
+`NULLS NOT DISTINCT` là cần thiết vì `project_id` hoặc `legal_entity_code` có thể null ở mức tập đoàn/pháp nhân. Bootstrap phải dừng nếu server không phải PostgreSQL 18; không bỏ cơ chế idempotency âm thầm.
 
-### 7.6. `executive_briefs`
+### 7.7. `executive_briefs`
 
 Lưu bản tin mà lãnh đạo thực sự được xem.
 
@@ -601,7 +639,7 @@ id                       UUID PRIMARY KEY
 tenant_id                VARCHAR(50) NOT NULL
 brief_date               DATE NOT NULL
 audience_role            VARCHAR(100)
-legal_entity_code        TEXT
+legal_entity_code        VARCHAR(100)
 project_id               UUID
 version                  INT NOT NULL DEFAULT 1
 status                   VARCHAR(30) NOT NULL DEFAULT 'generating'
@@ -618,6 +656,8 @@ UNIQUE (tenant_id, id)
 UNIQUE (
   tenant_id, brief_date, audience_role, legal_entity_code, project_id, version
 ) NULLS NOT DISTINCT
+FOREIGN KEY (tenant_id, legal_entity_code)
+  REFERENCES legal_entities (tenant_id, legal_entity_code)
 FOREIGN KEY (tenant_id, project_id)
   REFERENCES real_estate_projects (tenant_id, id)
 FOREIGN KEY (tenant_id, generated_by_run_id)
@@ -628,7 +668,7 @@ FOREIGN KEY (tenant_id, generated_by_run_id)
 
 `generated_by_run_id` nên là UUID foreign key đến `ai_work_runs.id`; Dagster run ID riêng nằm trong `external_run_id` của `ai_work_runs`.
 
-### 7.7. `management_actions`
+### 7.8. `management_actions`
 
 Dùng cho việc giao hành động từ executive brief và lưu resolution.
 
@@ -663,7 +703,7 @@ FOREIGN KEY (tenant_id, metric_value_id)
 
 `recommendation_outcomes` không thay thế table này vì management action có owner, due date và lifecycle khác phản hồi khách hàng.
 
-### 7.8. `access_grants`
+### 7.9. `access_grants`
 
 Nếu IdP không cung cấp đủ authorization relationship, thêm table chung:
 
@@ -673,7 +713,7 @@ tenant_id                VARCHAR(50) NOT NULL
 principal_subject        TEXT NOT NULL
 resource_type            VARCHAR(50) NOT NULL
 resource_id              UUID
-legal_entity_code        TEXT
+legal_entity_code        VARCHAR(100)
 project_id               UUID
 role                     VARCHAR(50) NOT NULL
 permissions              TEXT[] NOT NULL
@@ -683,13 +723,15 @@ granted_by               TEXT
 revoked_at               TIMESTAMPTZ
 created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 UNIQUE (tenant_id, id)
+FOREIGN KEY (tenant_id, legal_entity_code)
+  REFERENCES legal_entities (tenant_id, legal_entity_code)
 FOREIGN KEY (tenant_id, project_id)
   REFERENCES real_estate_projects (tenant_id, id)
 ```
 
 `access_grants` là bảng permission dùng chung; không tạo permission table riêng theo từng demo.
 
-### 7.9. `ai_work_runs`
+### 7.10. `ai_work_runs`
 
 Table chung để API quan sát trạng thái và lưu provenance của job nền:
 
@@ -724,7 +766,7 @@ UNIQUE (tenant_id, external_run_id) NULLS NOT DISTINCT
 
 `external_run_id` liên kết Dagster; `id` là khóa nội bộ dùng cho report và API. `idempotency_key` phải được tạo theo resource + input snapshot + version để retry không chạy việc trùng.
 
-### 7.10. `investment_opportunities`
+### 7.11. `investment_opportunities`
 
 Master workflow cho Demo 1:
 
@@ -753,6 +795,8 @@ created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
 UNIQUE (tenant_id, opportunity_code)
 UNIQUE (tenant_id, id)
+FOREIGN KEY (tenant_id, legal_entity_code)
+  REFERENCES legal_entities (tenant_id, legal_entity_code)
 FOREIGN KEY (tenant_id, project_id)
   REFERENCES real_estate_projects (tenant_id, id)
 ```
@@ -764,7 +808,7 @@ Ràng buộc:
 * trạng thái gợi ý: `new`, `screening`, `needs_input`, `ready_for_review`, `rejected`, `approved`, `converted`, `archived`;
 * `verification_status`: `unverified`, `partially_verified`, `verified`, `conflicting`, `stale`.
 
-### 7.11. `investment_scenarios`
+### 7.12. `investment_scenarios`
 
 Lưu input và output tài chính theo version để tái tạo:
 
@@ -792,7 +836,7 @@ FOREIGN KEY (tenant_id, opportunity_id)
 `base/upside/downside` là ba `scenario_code` đầu tiên. Kết quả phải đến từ deterministic calculation engine, không từ LLM.
 `input_evidence_ids` là mảng tham chiếu polymorphic; repository phải kiểm tra từng `knowledge_chunks.id` cùng tenant, opportunity/project, approval state và permission trước khi lưu. Không dùng array UUID làm bypass authorization.
 
-### 7.12. `investment_reports`
+### 7.13. `investment_reports`
 
 Artifact đầu tư có version và human review:
 
@@ -828,7 +872,7 @@ FOREIGN KEY (tenant_id, analysis_run_id)
 Approval áp dụng cho một version cụ thể. Report đã approved phải immutable; sửa nội dung tạo version mới.
 `citation_ids` cũng phải được kiểm tra cùng tenant/scope khi submit và khi render; một citation ID hợp lệ ở tenant khác không được làm source trong report.
 
-### 7.13. `domain_audit_events`
+### 7.14. `domain_audit_events`
 
 Table append-only dùng chung cho action thay đổi nghiệp vụ:
 
@@ -1289,7 +1333,7 @@ Không dùng:
 Schema chỉ được xem là sẵn sàng phát triển khi tất cả điều kiện sau được xác nhận:
 
 1. PostgreSQL thật là 18+ và có `vector`, `postgis`, `pg_trgm`.
-2. Đã có schema/version migration có khả năng upgrade, rollback và kiểm tra dry-run.
+2. Bootstrap schema và seed command tạo mới database hoàn chỉnh, không phụ thuộc dữ liệu cũ hoặc migration.
 3. Mọi table hiện có hoặc mới có `tenant_id` đúng kiểu và policy.
 4. Mọi FK giữa các entity được thêm theo cặp `(tenant_id, id)`; không có FK chỉ theo UUID.
 5. `knowledge_sources` có scope/approval/version/effective date và không overwrite bản đã duyệt.
@@ -1301,24 +1345,24 @@ Schema chỉ được xem là sẵn sàng phát triển khi tất cả điều k
 11. Có index cho access path đã biết: tenant + project/opportunity/status; tenant + time/as-of; project/unit code; metric grain; session; knowledge scope.
 12. Composite/vector/spatial index được benchmark trên volume dự kiến; không tạo ivfflat/HNSW/GIST trước khi validate query plan và dữ liệu đủ.
 13. Cross-tenant, cross-project và expired/withdrawn-source test có thể chạy trong PostgreSQL rollback environment.
-14. Migration có strategy cho dữ liệu legacy thiếu approval, scope, project, owner, source timestamp hoặc consent; không tự backfill thành “approved”.
+14. Fresh seed không chứa dữ liệu legacy; mọi row demo phải khai báo tenant, legal entity, approval scope, owner và source timestamp rõ ràng.
 
 Nếu bất kỳ điều kiện nào chưa đạt, phase code phụ thuộc phải ở trạng thái blocked; không bù bằng fallback trong repository hoặc JSON metadata mơ hồ.
 
-### Thứ tự migration database bắt buộc
+### Thứ tự tạo database fresh-install
 
 1. Kiểm tra PostgreSQL 18+, backup, dung lượng, lock window và active connections.
-2. Thêm migration metadata/version table nếu chưa có; không coi các `DO $$` trong `leo360_schema.sql` là đủ cho deployment versioning.
-3. Thêm/widen các column backward-compatible trên bảng hiện có trước khi code mới phụ thuộc vào chúng.
-4. Thống nhất độ dài `user_id`/`touchpoint_id` và FK/index trong cùng migration transaction.
-5. Tạo `real_estate_projects`, `investment_opportunities`, `ai_work_runs`, principal/access model.
-6. Tạo các child table theo composite FK: unit, scenario, report, lead, metric definition/value, brief/action.
-7. Thêm FK từ `knowledge_sources`, `transactional_context` và chat metadata sau khi parent table tồn tại.
-8. Backfill tenant, source scope, approval/effective state với giá trị rõ ràng; không đoán ownership cho dòng legacy.
-9. Bật RLS theo từng nhóm table và chạy cross-tenant smoke test bằng app role.
-10. Deploy read-compatible code, backfill, chuyển write path sang column/table mới, rồi mới dọn contract cũ trong migration sau.
+2. Tạo extension `vector`, `postgis`, `pg_trgm`, enum và helper function.
+3. Tạo `legal_entities` trước các bảng có `legal_entity_code`.
+4. Tạo identity, customer, chat, knowledge, consent và recommendation tables dùng chung.
+5. Tạo `real_estate_projects`, `investment_opportunities`, `ai_work_runs` và access/principal model.
+6. Tạo các child table theo composite FK: unit, scenario, report, lead, metric definition/value, brief/action và audit.
+7. Thêm FK từ `knowledge_sources`, `system_users`, project, metric và executive rows đến `legal_entities`.
+8. Tạo trigger, index, public-safe view và RLS policy.
+9. Chạy schema hai lần để xác nhận idempotent trên database rỗng.
+10. Chạy seed, kiểm tra table/view/RLS bắt buộc và test phân tách tenant/public scope.
 
-Fresh install phải chạy schema bootstrap đã được cập nhật; môi trường hiện có phải chạy migration sequence. Không trực tiếp chỉnh file SQL bootstrap rồi giả định database đang chạy đã được nâng cấp.
+Kế hoạch hiện tại là fresh install. Không thực hiện data migration; database được drop và tạo lại bằng `./start-seeding-data.sh --drop-db-and-start-new yes`.
 
 ### Giai đoạn 0 – Audit và chốt data contract
 
@@ -1342,16 +1386,16 @@ Fresh install phải chạy schema bootstrap đã được cập nhật; môi tr
 * Có investment template, công thức scenario và tiêu chí xác minh do chủ quy trình duyệt.
 * Không còn source contract mơ hồ ở P0.
 
-### Giai đoạn 1 – Migration nền dùng chung
+### Giai đoạn 1 – Fresh schema bootstrap dùng chung
 
-1. Cài migration tool/versioning.
-2. Upgrade `knowledge_sources/chunks`, `chat_sessions/messages`, `conversational_context`, `touchpoints`, `customer_profile`, `transactional_context` và `system_users`/principal model.
-3. Xử lý migration của `system_users.user_pass` theo path được chốt; không cho local và SSO dùng một constraint password mâu thuẫn.
+1. Chạy `./start-seeding-data.sh --drop-db-and-start-new yes` trên database sạch.
+2. Khởi tạo `knowledge_sources/chunks`, `chat_sessions/messages`, `conversational_context`, `touchpoints`, `customer_profile`, `transactional_context`, `legal_entities` và `system_users`/principal model theo schema mới.
+3. Cấu hình `system_users.user_pass` theo provider được chốt; local và SSO không dùng cùng constraint password mâu thuẫn.
 4. Tạo `ai_work_runs`, `access_grants`/IdP mapping và `domain_audit_events`.
 5. Bật RLS với app role phù hợp và `SET LOCAL app.tenant_id`.
 6. Thêm tenant/access dependency từ principal.
 7. Thêm structured logging và correlation/request ID.
-8. Chạy migration test rollback và migration test trên copy.
+8. Chạy schema apply-repeat, seed verification và RLS smoke test.
 
 **Exit criteria**
 
@@ -1361,7 +1405,7 @@ Fresh install phải chạy schema bootstrap đã được cập nhật; môi tr
 
 ### Giai đoạn 2 – Project và inventory master
 
-1. Tạo `real_estate_projects`, `real_estate_units` và `investment_opportunities`.
+1. Khởi tạo seed `legal_entities`, `real_estate_projects`, `real_estate_units` và `investment_opportunities`.
 2. Tạo connector/import idempotent.
 3. Build project/unit API.
 4. Link `geo_places` qua spatial query, không copy amenity data vào project.
@@ -1406,7 +1450,7 @@ Fresh install phải chạy schema bootstrap đã được cập nhật; môi tr
    * legal calendar.
 3. Validate grain, currency, duplicate và source timestamp.
 4. Tạo freshness/quality job.
-5. Tạo backfill test có kỳ final/provisional/missing/conflict.
+5. Tạo seed/reload test có kỳ final/provisional/missing/conflict.
 
 ### Giai đoạn 6 – Demo 2 briefing
 
@@ -1597,7 +1641,7 @@ Chỉ số:
 
 ### P1 – MVP trong 6–8 tuần
 
-1. Shared schema migration.
+1. Fresh schema bootstrap.
 2. Opportunity, project và unit catalog dùng chung.
 3. Approved knowledge ingestion/retrieval.
 4. Demo 1 investment analysis và deterministic financial scenarios cho 1 opportunity.

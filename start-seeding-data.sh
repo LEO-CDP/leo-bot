@@ -198,6 +198,10 @@ if [[ "$(run_query -Atc "SELECT to_regclass('public.geo_places');")" != "geo_pla
   echo "❌ Canonical schema did not create public.geo_places." >&2
   exit 1
 fi
+if [[ "$(run_query -Atc "SELECT to_regclass('public.legal_entities');")" != "legal_entities" ]]; then
+  echo "❌ Canonical schema did not create public.legal_entities." >&2
+  exit 1
+fi
 
 if [[ "$CLEAR_ALL" == true ]]; then
   echo "⚠️ Clearing all table data and restarting owned sequences..."

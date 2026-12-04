@@ -207,7 +207,7 @@ done
 
 # --- Verify all tables exist ---
 TABLES=(
-  "chat_sessions" "chat_messages" "chat_message_embeddings" "geo_places"
+  "legal_entities" "chat_sessions" "chat_messages" "chat_message_embeddings" "geo_places"
   "touchpoints" "weather_data" "system_users" "conversational_context"
   "knowledge_sources" "knowledge_chunks" "customer_profile"
   "transactional_context" "customer_metrics" "tenant_metrics_config"
