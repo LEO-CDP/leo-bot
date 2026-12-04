@@ -34,7 +34,7 @@ class ContentIndex:
         self._init_db()
 
     def _init_db(self):
-        with get_pg_conn() as conn:
+        with get_pg_conn(self.tenant_id) as conn:
             with conn.cursor() as cur:
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS page_index (
@@ -69,7 +69,7 @@ class ContentIndex:
         vector = embedding_model.encode(toc_text, normalize_embeddings=True).tolist()
         tenant = tenant_id or self.tenant_id
         
-        with get_pg_conn() as conn:
+        with get_pg_conn(tenant) as conn:
             with conn.cursor() as cur:
                 cur.execute("""
                     INSERT INTO page_index (tenant_id, page_number, toc, embedding)
@@ -88,7 +88,7 @@ class ContentIndex:
             return []
         tenant = tenant_id or self.tenant_id
 
-        with get_pg_conn() as conn:
+        with get_pg_conn(tenant) as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 cur.execute("""
                     SELECT id, page_number, toc, embedding <-> %s::vector AS distance

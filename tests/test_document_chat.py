@@ -204,7 +204,7 @@ def test_document_retriever_uses_asyncpg_and_scopes_active_sources_to_visitor(mo
         }]))
 
         @asynccontextmanager
-        async def connect():
+        async def connect(tenant_id=None):
             yield conn
 
         monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)
@@ -237,7 +237,7 @@ def test_selected_place_retriever_uses_place_metadata_and_returns_three_results(
         ]))
 
         @asynccontextmanager
-        async def connect():
+        async def connect(tenant_id=None):
             yield conn
 
         monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)
@@ -307,7 +307,7 @@ def test_postgres_document_retrieval_excludes_other_users_tenants_and_inactive_s
                 )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)

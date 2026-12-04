@@ -52,7 +52,7 @@ def test_save_context_drops_orphan_profile_and_normalizes_confidence(monkeypatch
         connection = FakeConnection()
 
         @asynccontextmanager
-        async def fake_connection():
+        async def fake_connection(tenant_id=None):
             yield connection
 
         monkeypatch.setattr(
@@ -349,7 +349,7 @@ def test_recent_and_semantic_history_are_touchpoint_scoped_and_chronological(mon
         conn = SimpleNamespace(fetch=AsyncMock(side_effect=[recent, semantic]))
 
         @asynccontextmanager
-        async def connect():
+        async def connect(tenant_id=None):
             yield conn
 
         monkeypatch.setattr(rag_context_manager, "get_async_pg_conn", connect)
@@ -451,7 +451,7 @@ def test_postgres_selection_survives_summary_refresh(monkeypatch):
             )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             from leoai import rag_db_manager

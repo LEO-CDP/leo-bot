@@ -184,7 +184,7 @@ class ContextManager:
         )
         vector_str = to_pgvector(vector)  # ✅ convert to pgvector format
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             recent = await conn.fetch("""
                 SELECT message_hash, role, message, created_at FROM chat_messages
                 WHERE tenant_id = $1 AND user_id = $2 AND touchpoint_id = $3
@@ -222,7 +222,7 @@ class ContextManager:
             )
         else:
             chat_session_id = ChatDBManager.normalize_chat_session_id(chat_session_id)
-        with get_pg_conn() as conn, conn.cursor() as cur:
+        with get_pg_conn(tenant_id) as conn, conn.cursor() as cur:
             cur.execute("""
                 SELECT context_data, updated_at FROM conversational_context
                 WHERE tenant_id=%s AND user_id=%s AND touchpoint_id=%s

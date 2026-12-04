@@ -12,20 +12,34 @@ load_dotenv(override=True)
 DEFAULT_EMBED_DIM = 768
 DEFAULT_DATABASE_URL = '"postgresql://postgres:password@localhost:5433/leo360"'
 DATABASE_URL = os.getenv("PGSQL_DB_URL", DEFAULT_DATABASE_URL )
+DEFAULT_TENANT_ID = os.getenv("LEO_DEFAULT_TENANT_ID", "default")
 
 
 # --- DB Connection ---
 
-def get_pg_conn():
+def get_pg_conn(tenant_id: str = DEFAULT_TENANT_ID):
     """Synchronous psycopg3 connection"""
-    return psycopg.connect(DATABASE_URL)
+    conn = psycopg.connect(DATABASE_URL)
+    try:
+        conn.execute(
+            "SELECT set_config('app.tenant_id', %s, false)",
+            (tenant_id,),
+        )
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 @asynccontextmanager
-async def get_async_pg_conn():
+async def get_async_pg_conn(tenant_id: str = DEFAULT_TENANT_ID):
     """Asynchronous asyncpg connection"""
     conn = await asyncpg.connect(DATABASE_URL)
     try:
+        await conn.execute(
+            "SELECT set_config('app.tenant_id', $1, false)",
+            tenant_id,
+        )
         yield conn
     finally:
         await conn.close()

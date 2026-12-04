@@ -450,7 +450,7 @@ def mock_connection(monkeypatch):
     )
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
@@ -1315,7 +1315,7 @@ def test_real_postgis_filters_orders_and_returns_requested_counts(monkeypatch):
             )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)

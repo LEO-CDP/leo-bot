@@ -332,7 +332,7 @@ class KnowledgeCreator:
             )
             for index, (chunk, vector) in enumerate(zip(chunks, embeddings))
         ]
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             async with conn.transaction():
                 # The upsert's row lock serializes concurrent replacements of this source.
                 await conn.execute("""
@@ -382,7 +382,7 @@ class KnowledgeRetriever:
         )
         vector = to_pgvector(embedding.tolist())
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch("""
                 SELECT kc.content, ks.name AS source_name, ks.uri
                 FROM knowledge_chunks AS kc
@@ -442,7 +442,7 @@ class KnowledgeRetriever:
         )
         vector = to_pgvector(embedding.tolist())
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch(
                 """
                 SELECT kc.content, ks.name AS source_name, ks.uri

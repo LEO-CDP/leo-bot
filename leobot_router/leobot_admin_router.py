@@ -6,7 +6,7 @@ import urllib3
 import httpx
 from uuid6 import uuid7
 from dotenv import load_dotenv
-from fastapi import APIRouter, Query, Request, HTTPException, Header
+from fastapi import APIRouter, Depends, Query, Request, HTTPException, Header
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from fastapi_keycloak import FastAPIKeycloak
@@ -24,6 +24,8 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
 keycloak_enabled = os.getenv("KEYCLOAK_ENABLED", "false").lower() in {"true", "1", "yes"}
 verify_ssl = os.getenv("KEYCLOAK_VERIFY_SSL", "true").lower() not in {"false", "0", "no"}
+admin_role = os.getenv("KEYCLOAK_ADMIN_ROLE", "leo-admin").strip() or "leo-admin"
+tenant_claim = os.getenv("KEYCLOAK_TENANT_CLAIM", "tenant_id").strip() or "tenant_id"
 
 if not verify_ssl:
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -92,6 +94,74 @@ def get_session_from_redis(session_id: str):
     """Retrieve session data from Redis."""
     data = REDIS_CLIENT.get(session_id)
     return json.loads(data) if data else None
+
+
+def _session_id_from_headers(
+    sid: str | None = None, authorization: str | None = None
+) -> str | None:
+    if sid:
+        return sid
+    if not authorization:
+        return None
+    scheme, separator, token = authorization.partition(" ")
+    if separator and scheme.casefold() == "bearer" and token.strip():
+        return token.strip()
+    return None
+
+
+def _user_roles(user: dict) -> set[str]:
+    roles: set[str] = set()
+    realm_access = user.get("realm_access")
+    if isinstance(realm_access, dict):
+        realm_roles = realm_access.get("roles")
+        if isinstance(realm_roles, list):
+            roles.update(role for role in realm_roles if isinstance(role, str))
+    resource_access = user.get("resource_access")
+    if isinstance(resource_access, dict):
+        for client in resource_access.values():
+            if not isinstance(client, dict):
+                continue
+            client_roles = client.get("roles")
+            if isinstance(client_roles, list):
+                roles.update(role for role in client_roles if isinstance(role, str))
+    direct_roles = user.get("roles")
+    if isinstance(direct_roles, list):
+        roles.update(role for role in direct_roles if isinstance(role, str))
+    return roles
+
+
+def require_authenticated_admin(
+    sid: str | None = Query(None),
+    authorization: str | None = Header(None),
+) -> dict:
+    """Require an authorized SSO user and return a tenant-bound principal."""
+    if keycloak_openid is None:
+        raise HTTPException(status_code=503, detail="Admin SSO is not configured.")
+    session_id = _session_id_from_headers(sid, authorization)
+    if not session_id:
+        raise HTTPException(status_code=401, detail="Admin login is required.")
+    session = get_session_from_redis(session_id)
+    if not session or not isinstance(session.get("user"), dict):
+        raise HTTPException(status_code=401, detail="Invalid or expired admin session.")
+    user = session["user"]
+    if admin_role not in _user_roles(user):
+        raise HTTPException(status_code=403, detail="Admin role is required.")
+    principal_tenant = user.get(tenant_claim)
+    if not isinstance(principal_tenant, str) or not principal_tenant.strip():
+        raise HTTPException(
+            status_code=403,
+            detail=f"Authenticated principal is missing required claim '{tenant_claim}'.",
+        )
+    subject = user.get("sub") or user.get("preferred_username") or user.get("email")
+    if not isinstance(subject, str) or not subject.strip():
+        raise HTTPException(status_code=403, detail="Authenticated principal has no subject.")
+    return {
+        "session_id": session_id,
+        "user": user,
+        "subject": subject.strip(),
+        "tenant_id": principal_tenant.strip(),
+        "roles": sorted(_user_roles(user)),
+    }
 
 
 
@@ -275,7 +345,11 @@ if keycloak_openid:
 
 
     @router.get("/admin", response_class=HTMLResponse)
-    async def admin_panel(request: Request, sid: str = None, authorization: str = Header(None)):
+    async def admin_panel(
+        request: Request,
+        sid: str = None,
+        authorization: str = Header(None),
+    ):
         """Render admin dashboard using Redis session."""
         
         # Allow session ID to be passed as a query param (after login)
@@ -292,6 +366,13 @@ if keycloak_openid:
             return RedirectResponse(url="/_leoai/sso/login?expired=true")
 
         user = session_data["user"]
+        if admin_role not in _user_roles(user):
+            raise HTTPException(status_code=403, detail="Admin role is required.")
+        if not isinstance(user.get(tenant_claim), str) or not user.get(tenant_claim, "").strip():
+            raise HTTPException(
+                status_code=403,
+                detail=f"Authenticated principal is missing required claim '{tenant_claim}'.",
+            )
         context = {
             "request": request,
             "HOSTNAME": HOSTNAME,
@@ -308,17 +389,14 @@ if keycloak_openid:
         return templates.TemplateResponse(request, "admin/dashboard.html", context)
 
     @router.get("/_leoai/sso/me", response_class=JSONResponse)
-    async def get_me(sid: str = None, authorization: str = Header(None)):
+    async def get_me(principal: dict = Depends(require_authenticated_admin)):
         """Return current user info based on Redis session."""
-        session_id = sid or (authorization.split("Bearer ")[-1] if authorization else None)
-        if not session_id:
-            raise HTTPException(status_code=401, detail="Missing session ID")
-
-        session_data = get_session_from_redis(session_id)
-        if not session_data:
-            raise HTTPException(status_code=401, detail="Invalid or expired session")
-
-        return {"user": session_data["user"], "session_id": session_id}
+        return {
+            "user": principal["user"],
+            "session_id": principal["session_id"],
+            "tenant_id": principal["tenant_id"],
+            "roles": principal["roles"],
+        }
 
     @router.get("/_leoai/sso/logout")
     async def logout(request: Request, sid: str = None, authorization: str = Header(None)):

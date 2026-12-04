@@ -205,7 +205,7 @@ class ChatDBManager:
                 f"got {len(embedding_vector)}"
             )
         embedding_str = to_pgvector(embedding_vector)
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             saved_touchpoint = await conn.fetchval(
                 """
                 INSERT INTO touchpoints (
@@ -308,7 +308,7 @@ class ChatDBManager:
     ) -> dict | None:
         if not touchpoint_id:
             return None
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             row = await conn.fetchrow(
                 """
                 SELECT touchpoint_id, latitude, longitude, name, description,
@@ -436,7 +436,7 @@ class ChatDBManager:
                 f"got {len(embedding_vector)}"
             )
         embedding_str = to_pgvector(embedding_vector)
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             saved_touchpoint = await conn.fetchval(
                 """
                 INSERT INTO touchpoints (
@@ -523,7 +523,7 @@ class ChatDBManager:
         if (latitude is None) != (longitude is None):
             raise ValueError("latitude and longitude must be provided together")
         if latitude is None or longitude is None:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 location = await conn.fetchrow(
                     """
                     SELECT latitude, longitude FROM touchpoints
@@ -593,7 +593,7 @@ class ChatDBManager:
             raise ValueError("search_terms must contain only strings")
         terms = [term.strip().lower() for term in search_terms if term.strip()]
         semantic_rows = []
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch(
                 """
                 WITH location AS (
@@ -779,7 +779,7 @@ class ChatDBManager:
             )
             msg_vector_str = to_pgvector(msg_vector)
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             cdp_profile_id = await self._existing_cdp_profile_id(
                 conn, tenant_id, cdp_profile_id
             )
@@ -819,7 +819,7 @@ class ChatDBManager:
     ) -> list[dict]:
         """Return recent per-session summaries without mixing visitor histories."""
         limit = max(1, min(20, int(limit)))
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch(
                 """
                 SELECT chat_session_id, touchpoint_id, title,
@@ -854,7 +854,7 @@ class ChatDBManager:
     ) -> list[dict]:
         """Return one visitor's session transcript in chronological order."""
         limit = max(1, min(500, int(limit)))
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch(
                 """
                 SELECT role, message, touchpoint_id, created_at
@@ -912,7 +912,7 @@ class ChatDBManager:
                 )
             embedding_str = to_pgvector(embedding_vector)
 
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 cdp_profile_id = await self._existing_cdp_profile_id(
                     conn, tenant_id, cdp_profile_id
                 )

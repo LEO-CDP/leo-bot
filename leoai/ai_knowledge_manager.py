@@ -98,7 +98,7 @@ class KnowledgeManager:
             source_type = getattr(source.source_type, "value", source.source_type)
             status_value = getattr(source.status, "value", source.status)
             #
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(source.tenant_id) as conn:
                 row = await conn.fetchrow(
                     sql,
                     str(source.id),
@@ -131,7 +131,7 @@ class KnowledgeManager:
         WHERE id = $1 AND tenant_id = $2;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(sql, str(source_id), tenant_id)
                 if not row:
                     return None
@@ -182,7 +182,7 @@ class KnowledgeManager:
         params.extend([limit, offset])
 
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(base, *params)
                 result = []
                 for row in rows:
@@ -215,7 +215,7 @@ class KnowledgeManager:
         RETURNING id;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(
                     sql, status.value, str(source_id), tenant_id
                 )
@@ -237,7 +237,7 @@ class KnowledgeManager:
         RETURNING id;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(sql, str(source_id), tenant_id)
                 return bool(row)
         except Exception as exc:
@@ -260,6 +260,9 @@ class KnowledgeManager:
         chunks = list(chunks)
         if not chunks:
             return 0
+        tenant_id = chunks[0].tenant_id
+        if any(chunk.tenant_id != tenant_id for chunk in chunks):
+            raise ValueError("All chunks in a batch must belong to the same tenant.")
 
         # validate embeddings
         for c in chunks:
@@ -273,7 +276,7 @@ class KnowledgeManager:
         ON CONFLICT (id) DO NOTHING;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 # Use transaction for batch safety
                 async with conn.transaction():
                     for i in range(0, len(chunks), batch_size):
@@ -316,7 +319,7 @@ class KnowledgeManager:
         LIMIT $3 OFFSET $4;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(
                     sql, tenant_id, str(source_id), limit, offset
                 )
@@ -382,7 +385,7 @@ class KnowledgeManager:
         params.append(top_k)
 
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(base_sql, *params)
                 results: List[Tuple[KnowledgeChunk, float]] = []
                 for r in rows:
@@ -416,7 +419,7 @@ class KnowledgeManager:
         WHERE tenant_id = $1 AND source_id = $2;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchval(sql, tenant_id, str(source_id))
                 return int(row or 0)
         except Exception as exc:
@@ -433,7 +436,7 @@ class KnowledgeManager:
         RETURNING id;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(sql, tenant_id, str(source_id))
                 return len(rows)
         except Exception as exc:
@@ -550,7 +553,7 @@ class KnowledgeManager:
             WHERE id = $3 AND tenant_id = $4
             RETURNING id;
             """
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(
                     sql,
                     ProcessingStatus.FAILED.value,

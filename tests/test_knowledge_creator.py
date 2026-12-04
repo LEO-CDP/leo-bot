@@ -60,7 +60,7 @@ def mock_database(monkeypatch):
     conn.transaction = transaction
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(knowledge, "get_async_pg_conn", connect)
@@ -463,7 +463,7 @@ def test_real_database_upsert_replacement_and_document_retrieval(monkeypatch):
             """)
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             monkeypatch.setattr(knowledge, "get_async_pg_conn", connect)
