@@ -451,245 +451,281 @@ async def complete_google_popup(payload: GooglePopupCallbackRequest):
 
 
 # === Main Chat API ===
+class ChatRequestHandler:
+    """Coordinate the web-widget chat use case independently of FastAPI routing.
+
+    Infrastructure collaborators are injected so the orchestration can be tested
+    with fakes and reused without coupling its business flow to route registration.
+    """
+
+    def __init__(
+        self,
+        *,
+        rag_agent: RAGAgent,
+        intent_detector: IntentDetector,
+        response_cache: ChatResponseCache,
+        request_filter: Any,
+        redis_client: Any,
+        rate_limit_check: Any,
+    ) -> None:
+        self.rag_agent = rag_agent
+        self.intent_detector = intent_detector
+        self.response_cache = response_cache
+        self.request_filter = request_filter
+        self.redis_client = redis_client
+        self.rate_limit_check = rate_limit_check
+
+    async def handle(self, msg: Message) -> dict[str, Any]:
+        """Validate, classify, enrich, and answer one web-widget chat request."""
+        """
+        Main endpoint for user → AI chat messages.
+        Handles rate-limiting, message length validation, and response generation.
+        """
+        # 1. Validate input and rate-limit before any model calls.
+        try:
+            filtered_request = self.request_filter.filter(
+                msg.visitor_id,
+                msg.question,
+                consume_limit=False,
+            )
+        except HTTPException as exc:
+            error_code = 510 if exc.status_code == 413 else exc.status_code
+            return {"error": True, "error_code": error_code, "answer": exc.detail}
+    
+        # Keep using the normalized visitor ID for state and rate limiting.
+        visitor_id = filtered_request.visitor_id
+        chat_session_id = (
+            ChatDBManager.normalize_chat_session_id(msg.chat_session_id)
+            if msg.chat_session_id
+            else ChatDBManager.derive_chat_session_id(
+                "default",
+                visitor_id,
+                channel="web_widget",
+                touchpoint_id=(
+                    msg.touchpoint_id
+                    or None
+                ),
+            )
+        )
+        try:
+            if not await asyncio.to_thread(self.rate_limit_check, visitor_id):
+                return {"error": True, "error_code": 429, "answer": "Too many messages"}
+        except RequestFilterUnavailable:
+            logger.exception("Unable to enforce chat rate limit")
+            raise HTTPException(status_code=503, detail="Chat service temporarily unavailable")
+    
+        profile_id = await asyncio.to_thread(
+            self.redis_client.hget, visitor_id, "profile_id"
+        ) or None
+        document_context = (
+            msg.context == "agent" and msg.persona_id == "personal_assistant"
+        )
+        active_touchpoint_id = msg.touchpoint_id
+        if not active_touchpoint_id and not document_context:
+            active_touchpoint_id = await asyncio.to_thread(
+                self.redis_client.hget, visitor_id, "touchpoint_id"
+            )
+        if isinstance(profile_id, bytes):
+            profile_id = profile_id.decode("utf-8")
+        if isinstance(active_touchpoint_id, bytes):
+            active_touchpoint_id = active_touchpoint_id.decode("utf-8")
+        active_touchpoint_type = msg.touchpoint_type
+        if active_touchpoint_id:
+            cached_touchpoint_type = await asyncio.to_thread(
+                self.redis_client.hget, visitor_id, "touchpoint_type"
+            )
+            if isinstance(cached_touchpoint_type, bytes):
+                cached_touchpoint_type = cached_touchpoint_type.decode("utf-8")
+            if isinstance(cached_touchpoint_type, str) and cached_touchpoint_type:
+                active_touchpoint_type = cached_touchpoint_type
+        is_web_qr_touchpoint = (
+            active_touchpoint_type or ""
+        ).strip().casefold() == "web_qr"
+        cache_request = None
+        try:
+            cache_request, cached_response = await self.response_cache.lookup(
+                visitor_id,
+                {
+                    **msg.model_dump(mode="json"),
+                    "visitor_id": visitor_id,
+                    "chat_session_id": chat_session_id,
+                    "active_touchpoint_id": active_touchpoint_id,
+                    "profile_id": profile_id,
+                },
+            )
+        except (RedisError, ValueError):
+            logger.exception("Chat response cache lookup failed; processing the request.")
+        else:
+            if cached_response is not None:
+                return cached_response
+    
+        # 2. Classify once, keeping channel metadata separate from the user's intent.
+        intent_result = await self.intent_detector.detect_async(
+            msg.question,
+            RequestContext(
+                channel="web_widget",
+                visitor_id=visitor_id,
+                context=msg.context,
+                persona_id=msg.persona_id,
+            ),
+        )
+        if (
+            is_web_qr_touchpoint
+            and intent_result.primary_intent is IntentType.DOCUMENT_CHAT
+        ):
+            intent_result = intent_result.model_copy(
+                update={"primary_intent": IntentType.TOUCHPOINT_CHAT}
+            )
+        intent_is_clear = not intent_result.needs_clarification
+        document_chat = False
+        nearby_search = False
+    
+        match intent_result.primary_intent:
+            case IntentType.DOCUMENT_CHAT:
+                document_chat = intent_is_clear and not is_web_qr_touchpoint
+            case IntentType.LOCATION_CHAT:
+                nearby_search = intent_is_clear
+            case IntentType.GENERAL_CHAT:
+                pass
+            case _:
+                # TODO: Add dedicated handlers for intents beyond document/location/general.
+                if intent_is_clear:
+                    logger.debug(
+                        "No specialized handler for intent '%s'; using general chat",
+                        intent_result.primary_intent.value,
+                    )
+    
+        # 3. Validate location parameters only for a clear location/chat request.
+        result_limit = msg.result_limit
+        radius_meters = None
+        if nearby_search:
+            try:
+                result_limit = nearby_result_limit(
+                    msg.question,
+                    msg.result_limit,
+                    intent_limit=intent_result.entities.get("result_limit"),
+                )
+                radius_meters = nearby_radius_meters(
+                    msg.question,
+                    intent_result.entities.get("radius_meters"),
+                )
+            except ValueError as exc:
+                logger.warning("Invalid nearby-place parameters: %s", exc)
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if (
+            intent_is_clear
+            and not document_chat
+            and (msg.latitude is None) != (msg.longitude is None)
+        ):
+            raise HTTPException(status_code=400, detail="latitude and longitude must be provided together")
+    
+        # 5. Select the isolated document touchpoint or the visitor's active one.
+        if document_chat:
+            touchpoint_id = DOCUMENT_CHAT_TOUCHPOINT_ID
+        else:
+            touchpoint_id = active_touchpoint_id
+            if not touchpoint_id and document_context:
+                touchpoint_id = await asyncio.to_thread(
+                    self.redis_client.hget, visitor_id, "touchpoint_id"
+                )
+                if isinstance(touchpoint_id, bytes):
+                    touchpoint_id = touchpoint_id.decode("utf-8")
+                cache_request = None
+    
+        if (
+            touchpoint_id is None
+            and msg.latitude is not None
+            and msg.longitude is not None
+            and not nearby_search
+            and not document_chat
+            and intent_is_clear
+        ):
+            touchpoint = await self.rag_agent.create_geolocation_touchpoint(
+                visitor_id, msg.latitude, msg.longitude
+            )
+            touchpoint_id = touchpoint["touchpoint_id"]
+    
+        # 6. Pass the same result into RAG and format its response.
+        chat_result = await self.rag_agent.process_chat_message_with_metadata(
+            user_id=visitor_id,
+            user_message=msg.question,
+            persona_id=msg.persona_id,
+            cdp_profile_id=profile_id,
+            touchpoint_id=touchpoint_id,
+            target_language=msg.answer_in_language or "English",
+            answer_in_format=msg.answer_in_format,
+            latitude=None if document_chat else msg.latitude,
+            longitude=None if document_chat else msg.longitude,
+            touchpoint_name=msg.touchpoint_name,
+            touchpoint_description=msg.touchpoint_description,
+            touchpoint_type=active_touchpoint_type,
+            touchpoint_keywords=msg.touchpoint_keywords,
+            result_limit=result_limit,
+            radius_meters=radius_meters,
+            context=msg.context,
+            temperature_score=msg.temperature_score,
+            channel="web_widget",
+            intent_result=intent_result,
+            chat_session_id=chat_session_id,
+        )
+        response = {
+            "question": msg.question,
+            "answer": chat_result["response"],
+            "visitor_id": visitor_id,
+            "chat_session_id": chat_session_id,
+            "touchpoint_id": touchpoint_id,
+            "error_code": 500 if chat_result.get("error") else 0,
+        }
+        if chat_result.get("error"):
+            response["error"] = True
+        run_id = chat_result["enrichment_run_id"]
+        if nearby_search:
+            response["places"] = chat_result.get("places", [])
+            similar_places = chat_result.get("similar_places", [])
+            if similar_places and not run_id:
+                response["similar_places"] = similar_places
+                response["similar_places_notice"] = (
+                    "Gợi ý tương tự, không phải kết quả khớp tên bạn tìm."
+                    if (msg.answer_in_language or "").lower().startswith(("vi", "vietnam"))
+                    else "Similar suggestions, not name matches for your search."
+                )
+                notice = response["similar_places_notice"]
+                response["similar_places_answer"] = (
+                    f"<p><strong>{escape(notice)}</strong></p>"
+                    if msg.answer_in_format == "html"
+                    else f"{notice}\n\n"
+                ) + format_nearby_places_answer(
+                    similar_places,
+                    msg.answer_in_language or "English",
+                    [],
+                    msg.answer_in_format,
+                )
+        if run_id:
+            response["enrichment_run_id"] = run_id
+            response["enrichment_status_url"] = str(
+                router.url_path_for("geo_places_enrichment_events", run_id=run_id)
+            )
+        if cache_request is not None and not response.get("error"):
+            try:
+                await self.response_cache.store(cache_request, response)
+            except (RedisError, ValueError):
+                logger.exception("Chat response cache write failed; returning fresh results.")
+        return response
+
+
 @router.post("/_leoai/ask", response_class=JSONResponse)
 @router.post("/ask", response_class=JSONResponse)
 async def handle_chat(msg: Message):
-    """
-    Main endpoint for user → AI chat messages.
-    Handles rate-limiting, message length validation, and response generation.
-    """
-    # 1. Validate input and rate-limit before any model calls.
-    try:
-        filtered_request = chat_request_filter.filter(
-            msg.visitor_id,
-            msg.question,
-            consume_limit=False,
-        )
-    except HTTPException as exc:
-        error_code = 510 if exc.status_code == 413 else exc.status_code
-        return {"error": True, "error_code": error_code, "answer": exc.detail}
-
-    # Keep using the normalized visitor ID for state and rate limiting.
-    visitor_id = filtered_request.visitor_id
-    chat_session_id = (
-        ChatDBManager.normalize_chat_session_id(msg.chat_session_id)
-        if msg.chat_session_id
-        else ChatDBManager.derive_chat_session_id(
-            "default",
-            visitor_id,
-            channel="web_widget",
-            touchpoint_id=(
-                msg.touchpoint_id
-                or None
-            ),
-        )
+    """FastAPI adapter; the service owns the chat orchestration."""
+    handler = ChatRequestHandler(
+        rag_agent=rag_agent,
+        intent_detector=intent_detector,
+        response_cache=chat_response_cache,
+        request_filter=chat_request_filter,
+        redis_client=REDIS_CLIENT,
+        rate_limit_check=is_safe_to_answer,
     )
-    try:
-        if not await asyncio.to_thread(is_safe_to_answer, visitor_id):
-            return {"error": True, "error_code": 429, "answer": "Too many messages"}
-    except RequestFilterUnavailable:
-        logger.exception("Unable to enforce chat rate limit")
-        raise HTTPException(status_code=503, detail="Chat service temporarily unavailable")
-
-    profile_id = await asyncio.to_thread(
-        REDIS_CLIENT.hget, visitor_id, "profile_id"
-    ) or None
-    document_context = (
-        msg.context == "agent" and msg.persona_id == "personal_assistant"
-    )
-    active_touchpoint_id = msg.touchpoint_id
-    if not active_touchpoint_id and not document_context:
-        active_touchpoint_id = await asyncio.to_thread(
-            REDIS_CLIENT.hget, visitor_id, "touchpoint_id"
-        )
-    if isinstance(profile_id, bytes):
-        profile_id = profile_id.decode("utf-8")
-    if isinstance(active_touchpoint_id, bytes):
-        active_touchpoint_id = active_touchpoint_id.decode("utf-8")
-    active_touchpoint_type = msg.touchpoint_type
-    if active_touchpoint_id:
-        cached_touchpoint_type = await asyncio.to_thread(
-            REDIS_CLIENT.hget, visitor_id, "touchpoint_type"
-        )
-        if isinstance(cached_touchpoint_type, bytes):
-            cached_touchpoint_type = cached_touchpoint_type.decode("utf-8")
-        if isinstance(cached_touchpoint_type, str) and cached_touchpoint_type:
-            active_touchpoint_type = cached_touchpoint_type
-    is_web_qr_touchpoint = (
-        active_touchpoint_type or ""
-    ).strip().casefold() == "web_qr"
-    cache_request = None
-    try:
-        cache_request, cached_response = await chat_response_cache.lookup(
-            visitor_id,
-            {
-                **msg.model_dump(mode="json"),
-                "visitor_id": visitor_id,
-                "chat_session_id": chat_session_id,
-                "active_touchpoint_id": active_touchpoint_id,
-                "profile_id": profile_id,
-            },
-        )
-    except (RedisError, ValueError):
-        logger.exception("Chat response cache lookup failed; processing the request.")
-    else:
-        if cached_response is not None:
-            return cached_response
-
-    # 2. Classify once, keeping channel metadata separate from the user's intent.
-    intent_result = await intent_detector.detect_async(
-        msg.question,
-        RequestContext(
-            channel="web_widget",
-            visitor_id=visitor_id,
-            context=msg.context,
-            persona_id=msg.persona_id,
-        ),
-    )
-    if (
-        is_web_qr_touchpoint
-        and intent_result.primary_intent is IntentType.DOCUMENT_CHAT
-    ):
-        intent_result = intent_result.model_copy(
-            update={"primary_intent": IntentType.TOUCHPOINT_CHAT}
-        )
-    intent_is_clear = not intent_result.needs_clarification
-    document_chat = False
-    nearby_search = False
-
-    match intent_result.primary_intent:
-        case IntentType.DOCUMENT_CHAT:
-            document_chat = intent_is_clear and not is_web_qr_touchpoint
-        case IntentType.LOCATION_CHAT:
-            nearby_search = intent_is_clear
-        case IntentType.GENERAL_CHAT:
-            pass
-        case _:
-            # TODO: Add dedicated handlers for intents beyond document/location/general.
-            if intent_is_clear:
-                logger.debug(
-                    "No specialized handler for intent '%s'; using general chat",
-                    intent_result.primary_intent.value,
-                )
-
-    # 3. Validate location parameters only for a clear location/chat request.
-    result_limit = msg.result_limit
-    radius_meters = None
-    if nearby_search:
-        try:
-            result_limit = nearby_result_limit(
-                msg.question,
-                msg.result_limit,
-                intent_limit=intent_result.entities.get("result_limit"),
-            )
-            radius_meters = nearby_radius_meters(
-                msg.question,
-                intent_result.entities.get("radius_meters"),
-            )
-        except ValueError as exc:
-            logger.warning("Invalid nearby-place parameters: %s", exc)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if (
-        intent_is_clear
-        and not document_chat
-        and (msg.latitude is None) != (msg.longitude is None)
-    ):
-        raise HTTPException(status_code=400, detail="latitude and longitude must be provided together")
-
-    # 5. Select the isolated document touchpoint or the visitor's active one.
-    if document_chat:
-        touchpoint_id = DOCUMENT_CHAT_TOUCHPOINT_ID
-    else:
-        touchpoint_id = active_touchpoint_id
-        if not touchpoint_id and document_context:
-            touchpoint_id = await asyncio.to_thread(
-                REDIS_CLIENT.hget, visitor_id, "touchpoint_id"
-            )
-            if isinstance(touchpoint_id, bytes):
-                touchpoint_id = touchpoint_id.decode("utf-8")
-            cache_request = None
-
-    if (
-        touchpoint_id is None
-        and msg.latitude is not None
-        and msg.longitude is not None
-        and not nearby_search
-        and not document_chat
-        and intent_is_clear
-    ):
-        touchpoint = await rag_agent.create_geolocation_touchpoint(
-            visitor_id, msg.latitude, msg.longitude
-        )
-        touchpoint_id = touchpoint["touchpoint_id"]
-
-    # 6. Pass the same result into RAG and format its response.
-    chat_result = await rag_agent.process_chat_message_with_metadata(
-        user_id=visitor_id,
-        user_message=msg.question,
-        persona_id=msg.persona_id,
-        cdp_profile_id=profile_id,
-        touchpoint_id=touchpoint_id,
-        target_language=msg.answer_in_language or "English",
-        answer_in_format=msg.answer_in_format,
-        latitude=None if document_chat else msg.latitude,
-        longitude=None if document_chat else msg.longitude,
-        touchpoint_name=msg.touchpoint_name,
-        touchpoint_description=msg.touchpoint_description,
-        touchpoint_type=active_touchpoint_type,
-        touchpoint_keywords=msg.touchpoint_keywords,
-        result_limit=result_limit,
-        radius_meters=radius_meters,
-        context=msg.context,
-        temperature_score=msg.temperature_score,
-        channel="web_widget",
-        intent_result=intent_result,
-        chat_session_id=chat_session_id,
-    )
-    response = {
-        "question": msg.question,
-        "answer": chat_result["response"],
-        "visitor_id": visitor_id,
-        "chat_session_id": chat_session_id,
-        "touchpoint_id": touchpoint_id,
-        "error_code": 500 if chat_result.get("error") else 0,
-    }
-    if chat_result.get("error"):
-        response["error"] = True
-    run_id = chat_result["enrichment_run_id"]
-    if nearby_search:
-        response["places"] = chat_result.get("places", [])
-        similar_places = chat_result.get("similar_places", [])
-        if similar_places and not run_id:
-            response["similar_places"] = similar_places
-            response["similar_places_notice"] = (
-                "Gợi ý tương tự, không phải kết quả khớp tên bạn tìm."
-                if (msg.answer_in_language or "").lower().startswith(("vi", "vietnam"))
-                else "Similar suggestions, not name matches for your search."
-            )
-            notice = response["similar_places_notice"]
-            response["similar_places_answer"] = (
-                f"<p><strong>{escape(notice)}</strong></p>"
-                if msg.answer_in_format == "html"
-                else f"{notice}\n\n"
-            ) + format_nearby_places_answer(
-                similar_places,
-                msg.answer_in_language or "English",
-                [],
-                msg.answer_in_format,
-            )
-    if run_id:
-        response["enrichment_run_id"] = run_id
-        response["enrichment_status_url"] = str(
-            router.url_path_for("geo_places_enrichment_events", run_id=run_id)
-        )
-    if cache_request is not None and not response.get("error"):
-        try:
-            await chat_response_cache.store(cache_request, response)
-        except (RedisError, ValueError):
-            logger.exception("Chat response cache write failed; returning fresh results.")
-    return response
-
-
+    return await handler.handle(msg)
 @router.get(
     "/_leoai/geo-places/enrichment/{run_id}/events",
     name="geo_places_enrichment_events",
