@@ -1,0 +1,361 @@
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+
+from leoai.tenant_knowledge_models import (
+    GovernanceAction,
+    GovernanceTransitionRequest,
+    TenantIdentity,
+)
+from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
+from leoai.tenant_knowledge_repository import (
+    ResourceQueryBuilder,
+    TenantKnowledgeRepository,
+    async_database_url,
+)
+from leoai.tenant_knowledge_service import TenantKnowledgeService
+from leobot_router import leobot_admin_router as admin_routes
+from leobot_router.leobot_tenant_knowledge_router import router
+from leobot_router.leobot_admin_router import require_authenticated_admin
+
+
+def principal():
+    return {
+        "session_id": "test-session",
+        "subject": "admin@example.test",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin"],
+    }
+
+
+def tenant_identity():
+    return TenantIdentity(
+        tenant_id="enterprise",
+        subject="admin@example.test",
+        roles=["leo-admin"],
+    )
+
+
+def make_app():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = principal
+    return app
+
+
+def test_governance_contract_requires_visibility_for_set_action():
+    with pytest.raises(ValueError, match="visibility_scope"):
+        GovernanceTransitionRequest(action=GovernanceAction.SET_VISIBILITY)
+
+    request = GovernanceTransitionRequest(
+        action=GovernanceAction.SET_VISIBILITY,
+        visibility_scope="partner",
+    )
+    assert request.visibility_scope == "partner"
+
+
+def test_sqlalchemy_uses_asyncpg_database_driver():
+    url = async_database_url("postgresql+psycopg://user:secret@localhost/leo360")
+    assert url.startswith("postgresql+asyncpg://")
+    assert "user:secret@localhost" in url
+
+
+@pytest.mark.asyncio
+async def test_repository_sets_transaction_local_tenant_context():
+    captured: dict[str, Any] = {}
+
+    class Result:
+        pass
+
+    class SessionTransaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def begin(self):
+            return SessionTransaction()
+
+        async def execute(self, statement, parameters=None):
+            captured["statement"] = str(statement)
+            captured["parameters"] = parameters
+            captured["compiled_parameters"] = statement.compile(
+                dialect=postgresql.dialect()
+            ).params
+            return Result()
+
+    session = Session()
+    repository = TenantKnowledgeRepository(session_factory=lambda: session)
+
+    async with repository.transaction("enterprise") as unit:
+        assert unit.session is session
+
+    assert "set_config(" in captured["statement"]
+    assert "app.tenant_id" in captured["compiled_parameters"].values()
+    assert "enterprise" in captured["compiled_parameters"].values()
+    assert True in captured["compiled_parameters"].values()
+
+
+@pytest.mark.asyncio
+async def test_tenant_list_uses_authenticated_tenant_and_server_filter():
+    captured: dict[str, Any] = {}
+    record_id = uuid4()
+
+    class Repository(TenantKnowledgeRepository):
+        def __init__(self):
+            pass
+
+        async def list_records(self, tenant_id, resource, **kwargs):
+            captured.update(
+                tenant_id=tenant_id,
+                resource=resource,
+                **kwargs,
+            )
+            return (
+                [
+                    {
+                        "id": record_id,
+                        "legal_entity_code": "ENT-01",
+                        "legal_name": "Enterprise One",
+                        "status": "active",
+                    }
+                ],
+                1,
+                {"status": "active"},
+            )
+
+    result = await TenantKnowledgeService(Repository()).list_records(
+        tenant_identity(),
+        "legal-entities",
+        search="Enterprise",
+        filters={"status": "active"},
+    )
+
+    assert captured["tenant_id"] == "enterprise"
+    assert captured["resource"] == "legal-entities"
+    assert captured["search"] == "Enterprise"
+    assert captured["filters"] == {"status": "active"}
+    assert result.total == 1
+
+
+@pytest.mark.asyncio
+async def test_tenant_list_rejects_injected_identifiers_and_binds_search():
+    builder = ResourceQueryBuilder()
+    injected_search = "' OR 1=1; DROP TABLE legal_entities; --"
+    query = builder.build_list_query(
+        "legal-entities",
+        "enterprise",
+        page=1,
+        page_size=25,
+        search=injected_search,
+        filters={},
+    )
+    compiled = query.count_statement.compile(dialect=postgresql.dialect())
+
+    assert injected_search not in str(compiled)
+    assert any(
+        injected_search.replace("_", r"\_") in str(value)
+        for value in compiled.params.values()
+    )
+
+    with pytest.raises(TenantKnowledgeValidationError, match="Unsupported filter"):
+        builder.build_list_query(
+            "legal-entities",
+            "enterprise",
+            page=1,
+            page_size=25,
+            search=None,
+            filters={"status) = 'active' OR 1=1 --": "active"},
+        )
+    with pytest.raises(TenantKnowledgeValidationError, match="Unsupported value"):
+        builder.build_list_query(
+            "legal-entities",
+            "enterprise",
+            page=1,
+            page_size=25,
+            search=None,
+            filters={"status": "active' OR 1=1 --"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_governance_transition_is_tenant_scoped_and_audited():
+    source_id = uuid4()
+    updated_at = datetime.now(timezone.utc)
+    captured: dict[str, Any] = {"audits": []}
+
+    class UnitOfWork:
+        async def lock_source(self, requested_source_id):
+            assert requested_source_id == source_id
+            return {
+                "id": source_id,
+                "user_id": "document-owner",
+                "name": "Source",
+                "status": "active",
+                "approval_status": "pending_review",
+                "visibility_scope": "internal",
+                "approved_by": None,
+                "approved_at": None,
+                "updated_at": updated_at,
+            }
+
+        async def update_source(self, requested_source_id, **values):
+            assert requested_source_id == source_id
+            return {
+                "id": source_id,
+                "approval_status": values["approval_status"],
+                "visibility_scope": values["visibility_scope"],
+                "status": "active",
+                "approved_by": values["approved_by"],
+                "approved_at": values["approved_at"],
+                "updated_at": values["updated_at"],
+            }
+
+        async def append_audit_event(self, **values):
+            captured["audits"].append(values)
+
+    class Repository(TenantKnowledgeRepository):
+        def __init__(self):
+            pass
+
+        @asynccontextmanager
+        async def transaction(self, tenant_id):
+            captured["tenant_id"] = tenant_id
+            yield UnitOfWork()
+
+    service = TenantKnowledgeService(Repository())
+    result = await service.transition_source(
+        tenant_identity(),
+        source_id,
+        action=GovernanceAction.APPROVE,
+        reason="Reviewed",
+        visibility_scope=None,
+        expected_updated_at=updated_at,
+    )
+
+    assert result["approval_status"] == "approved"
+    assert len(captured["audits"]) == 1
+    assert captured["audits"][0]["action"] == "knowledge_source.approve"
+    assert captured["tenant_id"] == "enterprise"
+
+
+def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
+    overview = {
+        "tenant_id": "enterprise",
+        "tenant_name": "Enterprise",
+        "as_of": datetime.now(timezone.utc),
+        "counts": {
+            "legal_entities": 2,
+            "projects": 3,
+            "units": 4,
+            "active_units": 2,
+            "investment_opportunities": 1,
+            "knowledge_sources": 5,
+            "knowledge_chunks": 20,
+        },
+        "governance": {
+            "approval": {"approved": 2},
+            "ingestion": {"active": 2},
+            "visibility": {"internal": 2},
+            "versioned": 1,
+            "effective_dated": 1,
+            "with_citations": 0,
+            "with_audit": 1,
+        },
+        "recent_activity": [],
+    }
+
+    async def fake_overview(identity):
+        assert identity.tenant_id == "enterprise"
+        assert identity.subject == "admin@example.test"
+        return overview
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.overview",
+        fake_overview,
+    )
+    response = TestClient(make_app()).get("/api/v1/tenant-knowledge/overview")
+
+    assert response.status_code == 200
+    assert response.json()["counts"]["knowledge_chunks"] == 20
+    assert response.json()["tenant_id"] == "enterprise"
+
+
+def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
+    monkeypatch.setattr(admin_routes, "keycloak_openid", None)
+    monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
+    app = FastAPI()
+    app.include_router(admin_routes.router)
+    client = TestClient(app)
+
+    response = client.get("/dashboard")
+
+    assert response.status_code == 200
+    assert "Real Estate Data &amp; Knowledge" in response.text
+    assert "Portfolio Data" in response.text
+    assert "Source Governance" in response.text
+    assert "/resources/css/dashboard.css" in response.text
+    assert "/resources/js/dashboard.i18n.js" in response.text
+    assert "/resources/js/dashboard.js" in response.text
+    assert "<style" not in response.text
+    assert "<script nonce=" not in response.text
+    assert 'id="dashboard-language"' in response.text
+    assert 'data-i18n="tenantKnowledgeManagement"' in response.text
+    assert 'data-i18n-aria-label="language"' in response.text
+    assert "font-awesome" not in response.text.casefold()
+    assert "nonce-" in response.headers["content-security-policy"]
+    assert "unsafe-inline" not in response.headers["content-security-policy"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
+    malicious = "<img src=x onerror=globalThis.injected=true>"
+
+    async def fake_list(identity, resource, **_kwargs):
+        assert identity.tenant_id == "enterprise"
+        return {
+            "items": [{"id": uuid4(), "name": malicious}],
+            "total": 1,
+            "page": 1,
+            "page_size": 25,
+            "has_next": False,
+            "filters": {},
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.list_records",
+        fake_list,
+    )
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/resources/knowledge-sources"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["items"][0]["name"] == malicious
+    assert "onerror=" in response.text
+    assert "text/html" not in response.headers["content-type"]
+
+
+def test_admin_routes_fail_closed_outside_development(monkeypatch):
+    monkeypatch.setattr(admin_routes, "keycloak_openid", None)
+    monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", False)
+    app = FastAPI()
+    app.include_router(admin_routes.router)
+    response = TestClient(app).get("/dashboard")
+    assert response.status_code == 503

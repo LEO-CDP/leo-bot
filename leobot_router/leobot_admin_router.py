@@ -2,6 +2,7 @@ import os
 import time
 import json
 import logging
+import secrets
 import urllib3
 import httpx
 from uuid6 import uuid7
@@ -26,6 +27,32 @@ keycloak_enabled = os.getenv("KEYCLOAK_ENABLED", "false").lower() in {"true", "1
 verify_ssl = os.getenv("KEYCLOAK_VERIFY_SSL", "true").lower() not in {"false", "0", "no"}
 admin_role = os.getenv("KEYCLOAK_ADMIN_ROLE", "leo-admin").strip() or "leo-admin"
 tenant_claim = os.getenv("KEYCLOAK_TENANT_CLAIM", "tenant_id").strip() or "tenant_id"
+
+
+def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
+    nonce = secrets.token_urlsafe(24)
+    csp = (
+        "default-src 'self'; "
+        "base-uri 'self'; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self'; "
+        "img-src 'self' data: https:; "
+        "font-src 'self' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net; "
+        "script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net"
+    ).format(nonce=nonce)
+    return templates.TemplateResponse(
+        request,
+        "admin/dashboard.html",
+        {**context, "csp_nonce": nonce},
+        headers={
+            "Content-Security-Policy": csp,
+            "Referrer-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+        },
+    )
 
 if not verify_ssl:
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -136,6 +163,20 @@ def require_authenticated_admin(
 ) -> dict:
     """Require an authorized SSO user and return a tenant-bound principal."""
     if keycloak_openid is None:
+        if LEOBOT_DEV_MODE:
+            return {
+                "session_id": "development",
+                "user": {
+                    "sub": "leo-dev-admin",
+                    "preferred_username": "leo-dev-admin",
+                    "name": "LEO Development Admin",
+                    "tenant_id": os.getenv("LEO_DEFAULT_TENANT_ID", "default"),
+                },
+                "subject": "leo-dev-admin",
+                "tenant_id": os.getenv("LEO_DEFAULT_TENANT_ID", "default"),
+                "roles": [admin_role],
+                "development": True,
+            }
         raise HTTPException(status_code=503, detail="Admin SSO is not configured.")
     session_id = _session_id_from_headers(sid, authorization)
     if not session_id:
@@ -344,6 +385,7 @@ if keycloak_openid:
             return RedirectResponse(url="/_leoai/sso/error?error=server_error", status_code=303)
 
 
+    @router.get("/dashboard", response_class=HTMLResponse)
     @router.get("/admin", response_class=HTMLResponse)
     async def admin_panel(
         request: Request,
@@ -384,9 +426,10 @@ if keycloak_openid:
                 "name": user.get("name"),
             },
             # Pass the session ID to the template so it can be used for API calls
-            "session_id": session_id 
+            "session_id": session_id,
+            "tenant_id": user.get(tenant_claim),
         }
-        return templates.TemplateResponse(request, "admin/dashboard.html", context)
+        return _dashboard_response(request, context)
 
     @router.get("/_leoai/sso/me", response_class=JSONResponse)
     async def get_me(principal: dict = Depends(require_authenticated_admin)):
@@ -437,17 +480,49 @@ if keycloak_openid:
 # ------------------------------------------------------------------------------
 else:
 
+    @router.get("/dashboard", response_class=HTMLResponse)
     @router.get("/admin", response_class=HTMLResponse)
     async def admin_panel_disabled(request: Request):
-        return templates.TemplateResponse(
-            request,
-            "admin/error.html",
-            {"request": request, "error_message": "Keycloak not enabled or failed to initialize."},
+        if LEOBOT_DEV_MODE:
+            principal = require_authenticated_admin()
+            return _dashboard_response(
+                request,
+                {
+                    "request": request,
+                    "HOSTNAME": HOSTNAME,
+                    "LEOBOT_DEV_MODE": True,
+                    "timestamp": int(time.time()),
+                    "user": principal["user"],
+                    "session_id": principal["session_id"],
+                    "tenant_id": principal["tenant_id"],
+                },
+            )
+        return HTMLResponse(
+            """
+            <!doctype html><html lang="en"><head><meta charset="utf-8">
+            <title>Admin unavailable</title></head><body>
+            <main><h1>Admin SSO unavailable</h1>
+            <p>Keycloak must be configured before this dashboard can be used.</p></main>
+            </body></html>
+            """,
             status_code=503,
         )
 
     @router.get("/_leoai/sso/login")
     async def login_disabled():
+        return JSONResponse(status_code=503, content={"error": "Keycloak not configured"})
+
+    @router.get("/_leoai/sso/me", response_class=JSONResponse)
+    async def get_me_disabled():
+        if LEOBOT_DEV_MODE:
+            principal = require_authenticated_admin()
+            return {
+                "user": principal["user"],
+                "session_id": principal["session_id"],
+                "tenant_id": principal["tenant_id"],
+                "roles": principal["roles"],
+                "development": True,
+            }
         return JSONResponse(status_code=503, content={"error": "Keycloak not configured"})
 
     @router.get("/_leoai/sso/logout")

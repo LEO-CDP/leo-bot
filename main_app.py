@@ -16,6 +16,7 @@ from leobot_router.leobot_email_router import router as email_router
 from leobot_router.leobot_facebook_router import router as facebook_router
 from leobot_router.leobot_zalo_router import router as zalo_router
 from leobot_router.leobot_knowledge_router import router as knowledge_router
+from leobot_router.leobot_tenant_knowledge_router import router as tenant_knowledge_router
 
 # Admin (optional Keycloak)
 from leobot_router.leobot_admin_router import keycloak_enabled, router as admin_router
@@ -54,12 +55,14 @@ def create_app() -> FastAPI:
     for r in routers:
         app.include_router(r)
 
-    # --- Conditional Admin Routes ---
+    # --- Admin routes are always registered. Production requests fail closed
+    # when SSO is unavailable; development mode exposes the local dashboard only.
+    app.include_router(admin_router)
+    app.include_router(tenant_knowledge_router)
     if keycloak_enabled:
         logger.info("🔐 Keycloak enabled → mounting admin routes.")
-        app.include_router(admin_router)
     else:
-        logger.warning("🚫 Keycloak disabled → skipping admin routes.")
+        logger.warning("🚫 Keycloak disabled → admin APIs require development mode.")
 
     return app
 

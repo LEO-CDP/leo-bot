@@ -1,8 +1,21 @@
 import json
+import os
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 
 from data_seeding import gen_real_estate
+from leoai.tenant_knowledge_models import (
+    ai_work_runs,
+    business_metric_definitions,
+    domain_audit_events,
+    investment_opportunities,
+    knowledge_sources,
+    legal_entities,
+    real_estate_projects,
+    real_estate_units,
+    tenant_metadata,
+)
 
 
 def test_real_estate_seed_is_deterministic_and_covers_all_demos():
@@ -13,6 +26,76 @@ def test_real_estate_seed_is_deterministic_and_covers_all_demos():
     assert gen_real_estate.DEFAULT_OUTPUT.read_text(encoding="utf-8") == first
     source = Path(gen_real_estate.__file__).read_text(encoding="utf-8")
     assert "# TODO: create script to generate real estate data" not in source
+
+
+def test_real_estate_seed_uses_configured_tenant_consistently():
+    environment = {
+        **os.environ,
+        "LEO_DEFAULT_TENANT_ID": "enterprise_demo",
+    }
+    result = subprocess.run(
+        [
+            "env/bin/python",
+            "-c",
+            (
+                "from data_seeding import gen_real_estate as g; "
+                "print(g.TENANT_ID); "
+                "print(g.render_sql())"
+            ),
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.startswith("enterprise_demo\n")
+    assert "SET LOCAL app.tenant_id = 'enterprise_demo';" in result.stdout
+    assert "WHERE tenant_id = 'enterprise_demo';" in result.stdout
+    assert "USING 'enterprise_demo';" in result.stdout
+
+
+def test_alternate_tenant_has_distinct_stable_ids(monkeypatch):
+    monkeypatch.setattr(gen_real_estate, "TENANT_ID", "alternate_demo")
+
+    alternate_id = gen_real_estate.stable_uuid("project:river-park")
+
+    monkeypatch.setattr(
+        gen_real_estate,
+        "TENANT_ID",
+        gen_real_estate.DEFAULT_DEMO_TENANT_ID,
+    )
+    default_id = gen_real_estate.stable_uuid("project:river-park")
+
+    assert alternate_id != default_id
+
+
+def test_dashboard_sqlalchemy_tables_match_generated_seed_columns(monkeypatch):
+    generated_columns: dict[str, set[str]] = defaultdict(set)
+    original_insert = gen_real_estate.insert
+
+    def record_insert(table, columns, rows, conflict=None):
+        generated_columns[table].update(columns)
+        return original_insert(table, columns, rows, conflict)
+
+    monkeypatch.setattr(gen_real_estate, "insert", record_insert)
+    gen_real_estate.render_sql()
+
+    dashboard_tables = (
+        legal_entities,
+        real_estate_projects,
+        real_estate_units,
+        investment_opportunities,
+        business_metric_definitions,
+        knowledge_sources,
+        domain_audit_events,
+        ai_work_runs,
+    )
+    for table in dashboard_tables:
+        assert table.name in generated_columns
+        assert generated_columns[table.name] <= set(table.columns.keys())
+        assert table.name in tenant_metadata.tables
 
 
 def test_real_estate_seed_contains_required_domain_rows_and_public_contract():

@@ -1,0 +1,988 @@
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Any, AsyncGenerator, Callable, Mapping, Sequence, cast as type_cast
+from uuid import UUID
+
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    and_,
+    cast,
+    distinct,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    update,
+)
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from uuid6 import uuid7
+
+from leoai.db_utils import DATABASE_URL
+from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
+from leoai.tenant_knowledge_models import (
+    ai_work_runs,
+    business_metric_definitions,
+    domain_audit_events,
+    investment_opportunities,
+    knowledge_chunks,
+    knowledge_sources,
+    legal_entities,
+    real_estate_projects,
+    real_estate_units,
+    LegalEntityStatus,
+    OpportunityStatus,
+    OpportunityVerificationStatus,
+    ProjectStatus,
+    SalesApprovalStatus,
+    UnitInventoryStatus,
+)
+
+
+MAX_FILTERS = 12
+MAX_FILTER_LENGTH = 200
+
+
+class FilterKind(str, Enum):
+    TEXT = "text"
+    UUID = "uuid"
+    BOOLEAN = "boolean"
+    CHOICE = "choice"
+
+
+@dataclass(frozen=True)
+class FilterDefinition:
+    column: ColumnElement[Any] | None = None
+    kind: FilterKind = FilterKind.TEXT
+    choices: Mapping[str, str] = field(default_factory=dict)
+    predicates: Mapping[str, ColumnElement[bool]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.predicates and self.column is not None:
+            raise ValueError("A filter cannot define both a column and predicates.")
+        if not self.predicates and self.column is None:
+            raise ValueError("A filter requires a column or predicates.")
+
+
+@dataclass(frozen=True)
+class ResourceDefinition:
+    fields: tuple[ColumnElement[Any], ...]
+    search_fields: tuple[ColumnElement[Any], ...]
+    filters: Mapping[str, FilterDefinition]
+    order_by: tuple[ColumnElement[Any], ...]
+    extra_select: tuple[ColumnElement[Any], ...] = ()
+
+    @property
+    def table(self):
+        return self.fields[0].table
+
+    @property
+    def selected_fields(self) -> tuple[ColumnElement[Any], ...]:
+        return (*self.fields, *self.extra_select)
+
+
+@dataclass(frozen=True)
+class ListQuery:
+    count_statement: Any
+    rows_statement: Any
+    filters: dict[str, str]
+    page: int
+    page_size: int
+
+
+@dataclass(frozen=True)
+class OverviewRows:
+    counts: Mapping[str, Any]
+    governance: Sequence[Mapping[str, Any]]
+    quality: Mapping[str, Any]
+    activity: Sequence[Mapping[str, Any]]
+
+
+def _choice(values: Sequence[str] | type[Enum]) -> Mapping[str, str]:
+    if isinstance(values, type):
+        values = [item.value for item in values]
+    return {value: value for value in values}
+
+
+def _chunk_count() -> ColumnElement[int]:
+    return (
+        select(func.count())
+        .select_from(knowledge_chunks)
+        .where(
+            knowledge_chunks.c.tenant_id == knowledge_sources.c.tenant_id,
+            knowledge_chunks.c.source_id == knowledge_sources.c.id,
+        )
+        .correlate(knowledge_sources)
+        .scalar_subquery()
+        .label("chunk_count")
+    )
+
+
+_audit_source_exists = exists(
+    select(domain_audit_events.c.id).where(
+        domain_audit_events.c.tenant_id == knowledge_sources.c.tenant_id,
+        domain_audit_events.c.entity_type == "knowledge_sources",
+        domain_audit_events.c.entity_id == knowledge_sources.c.id,
+    )
+)
+
+
+RESOURCE_CATALOG = {
+    "legal-entities": ResourceDefinition(
+        fields=(
+            legal_entities.c.id,
+            legal_entities.c.legal_entity_code,
+            legal_entities.c.legal_name,
+            legal_entities.c.trading_name,
+            legal_entities.c.registration_number,
+            legal_entities.c.tax_code,
+            legal_entities.c.country,
+            legal_entities.c.timezone,
+            legal_entities.c.default_currency,
+            legal_entities.c.parent_legal_entity_code,
+            legal_entities.c.status,
+            legal_entities.c.created_at,
+            legal_entities.c.updated_at,
+        ),
+        search_fields=(
+            legal_entities.c.legal_entity_code,
+            legal_entities.c.legal_name,
+            legal_entities.c.trading_name,
+            legal_entities.c.tax_code,
+        ),
+        filters={
+            "status": FilterDefinition(
+                legal_entities.c.status,
+                FilterKind.CHOICE,
+                _choice(LegalEntityStatus),
+            )
+        },
+        order_by=(legal_entities.c.legal_name.asc(),),
+    ),
+    "projects": ResourceDefinition(
+        fields=(
+            real_estate_projects.c.id,
+            real_estate_projects.c.project_code,
+            real_estate_projects.c.legal_entity_code,
+            real_estate_projects.c.name,
+            real_estate_projects.c.project_type,
+            real_estate_projects.c.status,
+            real_estate_projects.c.address,
+            real_estate_projects.c.district,
+            real_estate_projects.c.city,
+            real_estate_projects.c.region_id,
+            real_estate_projects.c.sales_approval_status,
+            real_estate_projects.c.published_at,
+            real_estate_projects.c.source_system,
+            real_estate_projects.c.source_updated_at,
+            real_estate_projects.c.created_at,
+            real_estate_projects.c.updated_at,
+        ),
+        search_fields=(
+            real_estate_projects.c.project_code,
+            real_estate_projects.c.name,
+            real_estate_projects.c.address,
+            real_estate_projects.c.district,
+            real_estate_projects.c.city,
+        ),
+        filters={
+            "status": FilterDefinition(
+                real_estate_projects.c.status,
+                FilterKind.CHOICE,
+                _choice(ProjectStatus),
+            ),
+            "sales_approval_status": FilterDefinition(
+                real_estate_projects.c.sales_approval_status,
+                FilterKind.CHOICE,
+                _choice(SalesApprovalStatus),
+            ),
+            "legal_entity_code": FilterDefinition(
+                real_estate_projects.c.legal_entity_code
+            ),
+            "city": FilterDefinition(real_estate_projects.c.city),
+        },
+        order_by=(
+            real_estate_projects.c.updated_at.desc(),
+            real_estate_projects.c.name.asc(),
+        ),
+    ),
+    "units": ResourceDefinition(
+        fields=(
+            real_estate_units.c.id,
+            real_estate_units.c.project_id,
+            real_estate_units.c.unit_code,
+            real_estate_units.c.block_code,
+            real_estate_units.c.floor_number,
+            real_estate_units.c.unit_type,
+            real_estate_units.c.bedroom_count,
+            real_estate_units.c.bathroom_count,
+            real_estate_units.c.net_area_m2,
+            real_estate_units.c.gross_area_m2,
+            real_estate_units.c.orientation,
+            real_estate_units.c.view_description,
+            real_estate_units.c.list_price,
+            real_estate_units.c.currency,
+            real_estate_units.c.price_version,
+            real_estate_units.c.inventory_status,
+            real_estate_units.c.status_as_of,
+            real_estate_units.c.is_public,
+            real_estate_units.c.source_updated_at,
+            real_estate_units.c.version,
+            real_estate_units.c.updated_at,
+        ),
+        search_fields=(
+            real_estate_units.c.unit_code,
+            real_estate_units.c.block_code,
+            real_estate_units.c.unit_type,
+            real_estate_units.c.orientation,
+        ),
+        filters={
+            "project_id": FilterDefinition(
+                real_estate_units.c.project_id, FilterKind.UUID
+            ),
+            "inventory_status": FilterDefinition(
+                real_estate_units.c.inventory_status,
+                FilterKind.CHOICE,
+                _choice(UnitInventoryStatus),
+            ),
+            "is_public": FilterDefinition(
+                real_estate_units.c.is_public, FilterKind.BOOLEAN
+            ),
+        },
+        order_by=(
+            real_estate_units.c.project_id.asc(),
+            real_estate_units.c.unit_code.asc(),
+        ),
+    ),
+    "opportunities": ResourceDefinition(
+        fields=(
+            investment_opportunities.c.id,
+            investment_opportunities.c.project_id,
+            investment_opportunities.c.opportunity_code,
+            investment_opportunities.c.legal_entity_code,
+            investment_opportunities.c.name,
+            investment_opportunities.c.address,
+            investment_opportunities.c.land_area_m2,
+            investment_opportunities.c.asking_price,
+            investment_opportunities.c.currency,
+            investment_opportunities.c.owner_subject,
+            investment_opportunities.c.owner_unit,
+            investment_opportunities.c.status,
+            investment_opportunities.c.verification_status,
+            investment_opportunities.c.source_system,
+            investment_opportunities.c.source_record_id,
+            investment_opportunities.c.attributes,
+            investment_opportunities.c.created_at,
+            investment_opportunities.c.updated_at,
+        ),
+        search_fields=(
+            investment_opportunities.c.opportunity_code,
+            investment_opportunities.c.name,
+            investment_opportunities.c.address,
+            investment_opportunities.c.owner_subject,
+        ),
+        filters={
+            "status": FilterDefinition(
+                investment_opportunities.c.status,
+                FilterKind.CHOICE,
+                _choice(OpportunityStatus),
+            ),
+            "verification_status": FilterDefinition(
+                investment_opportunities.c.verification_status,
+                FilterKind.CHOICE,
+                _choice(OpportunityVerificationStatus),
+            ),
+            "legal_entity_code": FilterDefinition(
+                investment_opportunities.c.legal_entity_code
+            ),
+            "project_id": FilterDefinition(
+                investment_opportunities.c.project_id, FilterKind.UUID
+            ),
+            "owner_subject": FilterDefinition(
+                investment_opportunities.c.owner_subject
+            ),
+        },
+        order_by=(
+            investment_opportunities.c.updated_at.desc(),
+            investment_opportunities.c.name.asc(),
+        ),
+    ),
+    "metrics": ResourceDefinition(
+        fields=(
+            business_metric_definitions.c.id,
+            business_metric_definitions.c.metric_code,
+            business_metric_definitions.c.name,
+            business_metric_definitions.c.category,
+            business_metric_definitions.c.unit,
+            business_metric_definitions.c.direction,
+            business_metric_definitions.c.aggregation_rule,
+            business_metric_definitions.c.freshness_sla_minutes,
+            business_metric_definitions.c.owner_unit,
+            business_metric_definitions.c.source_systems,
+            business_metric_definitions.c.status,
+            business_metric_definitions.c.version,
+            business_metric_definitions.c.created_at,
+            business_metric_definitions.c.updated_at,
+        ),
+        search_fields=(
+            business_metric_definitions.c.metric_code,
+            business_metric_definitions.c.name,
+            business_metric_definitions.c.category,
+            business_metric_definitions.c.owner_unit,
+        ),
+        filters={
+            "status": FilterDefinition(
+                business_metric_definitions.c.status,
+                FilterKind.CHOICE,
+                _choice(["draft", "active", "retired"]),
+            ),
+            "category": FilterDefinition(business_metric_definitions.c.category),
+        },
+        order_by=(
+            business_metric_definitions.c.name.asc(),
+            business_metric_definitions.c.version.desc(),
+        ),
+    ),
+    "knowledge-sources": ResourceDefinition(
+        fields=(
+            knowledge_sources.c.id,
+            knowledge_sources.c.user_id,
+            knowledge_sources.c.source_type,
+            knowledge_sources.c.name,
+            knowledge_sources.c.code_name,
+            knowledge_sources.c.uri,
+            knowledge_sources.c.status,
+            knowledge_sources.c.visibility_scope,
+            knowledge_sources.c.approval_status,
+            knowledge_sources.c.owner_unit,
+            knowledge_sources.c.content_version,
+            knowledge_sources.c.effective_from,
+            knowledge_sources.c.effective_until,
+            knowledge_sources.c.approved_by,
+            knowledge_sources.c.approved_at,
+            knowledge_sources.c.source_record_id,
+            knowledge_sources.c.legal_entity_code,
+            knowledge_sources.c.project_id,
+            knowledge_sources.c.opportunity_id,
+            knowledge_sources.c.checksum_sha256,
+            knowledge_sources.c.metadata,
+            knowledge_sources.c.created_at,
+            knowledge_sources.c.updated_at,
+        ),
+        search_fields=(
+            knowledge_sources.c.name,
+            knowledge_sources.c.code_name,
+            knowledge_sources.c.uri,
+            knowledge_sources.c.source_record_id,
+            knowledge_sources.c.owner_unit,
+        ),
+        filters={
+            "status": FilterDefinition(
+                knowledge_sources.c.status,
+                FilterKind.CHOICE,
+                _choice(["pending", "processing", "active", "failed", "archived"]),
+            ),
+            "approval_status": FilterDefinition(
+                knowledge_sources.c.approval_status,
+                FilterKind.CHOICE,
+                _choice([
+                    "draft", "pending_review", "approved", "rejected",
+                    "expired", "withdrawn",
+                ]),
+            ),
+            "visibility_scope": FilterDefinition(
+                knowledge_sources.c.visibility_scope,
+                FilterKind.CHOICE,
+                _choice(["internal", "partner", "public"]),
+            ),
+            "source_type": FilterDefinition(knowledge_sources.c.source_type),
+            "legal_entity_code": FilterDefinition(
+                knowledge_sources.c.legal_entity_code
+            ),
+            "project_id": FilterDefinition(
+                knowledge_sources.c.project_id, FilterKind.UUID
+            ),
+            "opportunity_id": FilterDefinition(
+                knowledge_sources.c.opportunity_id, FilterKind.UUID
+            ),
+            "owner_unit": FilterDefinition(knowledge_sources.c.owner_unit),
+            "quality": FilterDefinition(
+                kind=FilterKind.CHOICE,
+                predicates={
+                    "versioning": and_(
+                        knowledge_sources.c.source_record_id.is_not(None),
+                        knowledge_sources.c.content_version > 0,
+                    ),
+                    "effective-dated": or_(
+                        knowledge_sources.c.effective_from.is_not(None),
+                        knowledge_sources.c.effective_until.is_not(None),
+                    ),
+                    "citations": or_(
+                        knowledge_sources.c.metadata.has_key("citation_ids"),
+                        knowledge_sources.c.metadata.has_key("citations"),
+                    ),
+                    "audit": _audit_source_exists,
+                },
+            ),
+        },
+        order_by=(
+            knowledge_sources.c.updated_at.desc(),
+            knowledge_sources.c.name.asc(),
+        ),
+        extra_select=(_chunk_count(),),
+    ),
+    "audit-events": ResourceDefinition(
+        fields=(
+            domain_audit_events.c.id,
+            domain_audit_events.c.actor_subject,
+            domain_audit_events.c.action,
+            domain_audit_events.c.entity_type,
+            domain_audit_events.c.entity_id,
+            domain_audit_events.c.request_id,
+            domain_audit_events.c.work_run_id,
+            domain_audit_events.c.detail,
+            domain_audit_events.c.occurred_at,
+        ),
+        search_fields=(
+            domain_audit_events.c.action,
+            domain_audit_events.c.entity_type,
+            domain_audit_events.c.actor_subject,
+        ),
+        filters={
+            "entity_type": FilterDefinition(domain_audit_events.c.entity_type),
+            "action": FilterDefinition(domain_audit_events.c.action),
+        },
+        order_by=(domain_audit_events.c.occurred_at.desc(),),
+    ),
+    "work-runs": ResourceDefinition(
+        fields=(
+            ai_work_runs.c.id,
+            ai_work_runs.c.work_type,
+            ai_work_runs.c.resource_type,
+            ai_work_runs.c.resource_id,
+            ai_work_runs.c.external_run_id,
+            ai_work_runs.c.requested_by,
+            ai_work_runs.c.status,
+            ai_work_runs.c.progress,
+            ai_work_runs.c.error_code,
+            ai_work_runs.c.error_detail,
+            ai_work_runs.c.started_at,
+            ai_work_runs.c.completed_at,
+            ai_work_runs.c.created_at,
+            ai_work_runs.c.updated_at,
+        ),
+        search_fields=(
+            ai_work_runs.c.work_type,
+            ai_work_runs.c.resource_type,
+            ai_work_runs.c.requested_by,
+            ai_work_runs.c.error_code,
+        ),
+        filters={
+            "work_type": FilterDefinition(ai_work_runs.c.work_type),
+            "resource_type": FilterDefinition(ai_work_runs.c.resource_type),
+            "resource_id": FilterDefinition(
+                ai_work_runs.c.resource_id, FilterKind.UUID
+            ),
+            "status": FilterDefinition(
+                ai_work_runs.c.status,
+                FilterKind.CHOICE,
+                _choice([
+                    "queued", "running", "needs_input", "ready_for_review",
+                    "failed", "cancelled", "completed", "superseded",
+                ]),
+            ),
+        },
+        order_by=(ai_work_runs.c.updated_at.desc(),),
+    ),
+}
+
+
+class ResourceQueryBuilder:
+    def definition(self, resource: str) -> ResourceDefinition:
+        definition = RESOURCE_CATALOG.get(resource)
+        if definition is None:
+            raise TenantKnowledgeValidationError(
+                f"Unsupported resource '{resource}'."
+            )
+        return definition
+
+    def build_list_query(
+        self,
+        resource: str,
+        tenant_id: str,
+        *,
+        page: int,
+        page_size: int,
+        search: str | None,
+        filters: Mapping[str, str] | None,
+    ) -> ListQuery:
+        definition = self.definition(resource)
+        raw_filters = dict(filters or {})
+        if len(raw_filters) > MAX_FILTERS:
+            raise TenantKnowledgeValidationError("Too many resource filters.")
+        unknown = sorted(set(raw_filters) - set(definition.filters))
+        if unknown:
+            raise TenantKnowledgeValidationError(
+                f"Unsupported filter '{unknown[0]}'."
+            )
+
+        clauses: list[ColumnElement[bool]] = [
+            definition.table.c.tenant_id == tenant_id
+        ]
+        normalized: dict[str, str] = {}
+        for name, filter_definition in definition.filters.items():
+            raw_value = raw_filters.get(name)
+            if raw_value is None or not raw_value.strip():
+                continue
+            value = self._validate_text(name, raw_value)
+            normalized[name] = value
+            if filter_definition.predicates:
+                predicate = filter_definition.predicates.get(value)
+                if predicate is None:
+                    raise TenantKnowledgeValidationError(
+                        f"Unsupported value '{value}' for filter '{name}'."
+                    )
+                clauses.append(predicate)
+                continue
+            parsed = self._parse_filter_value(name, filter_definition, value)
+            clauses.append(filter_definition.column == parsed)
+
+        if search and search.strip():
+            pattern = f"%{self._escape_like(self._validate_text('search', search))}%"
+            clauses.append(
+                or_(*[
+                    cast(column, String).ilike(pattern, escape="\\")
+                    for column in definition.search_fields
+                ])
+            )
+
+        where_clause = and_(*clauses)
+        return ListQuery(
+            count_statement=select(func.count()).select_from(definition.table).where(
+                where_clause
+            ),
+            rows_statement=(
+                select(*definition.selected_fields)
+                .where(where_clause)
+                .order_by(*definition.order_by)
+                .limit(page_size)
+                .offset((page - 1) * page_size)
+            ),
+            filters=normalized,
+            page=page,
+            page_size=page_size,
+        )
+
+    @staticmethod
+    def _validate_text(name: str, raw: str) -> str:
+        value = raw.strip()
+        if not value or len(value) > MAX_FILTER_LENGTH or "\x00" in value:
+            raise TenantKnowledgeValidationError(
+                f"Filter '{name}' must be 1-{MAX_FILTER_LENGTH} characters."
+            )
+        return value
+
+    @staticmethod
+    def _escape_like(value: str) -> str:
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    @staticmethod
+    def _parse_filter_value(
+        name: str, definition: FilterDefinition, value: str
+    ) -> Any:
+        if definition.kind == FilterKind.UUID:
+            try:
+                return UUID(value)
+            except ValueError as exc:
+                raise TenantKnowledgeValidationError(
+                    f"Filter '{name}' must be a UUID."
+                ) from exc
+        if definition.kind == FilterKind.BOOLEAN:
+            lowered = value.casefold()
+            if lowered not in {"true", "false"}:
+                raise TenantKnowledgeValidationError(
+                    f"Filter '{name}' must be true or false."
+                )
+            return lowered == "true"
+        if definition.kind == FilterKind.CHOICE:
+            canonical = definition.choices.get(value)
+            if canonical is None:
+                raise TenantKnowledgeValidationError(
+                    f"Unsupported value '{value}' for filter '{name}'."
+                )
+            return canonical
+        return value
+
+
+def async_database_url(database_url: str = DATABASE_URL) -> str:
+    value = database_url.strip().strip('"').strip("'")
+    url: URL = make_url(value)
+    if not url.drivername.startswith("postgresql"):
+        raise ValueError(
+            "Tenant Knowledge requires a PostgreSQL SQLAlchemy database URL."
+        )
+    return url.set(drivername="postgresql+asyncpg").render_as_string(
+        hide_password=False
+    )
+
+
+class TenantKnowledgeUnitOfWork:
+    def __init__(self, session: AsyncSession, tenant_id: str):
+        self.session = session
+        self.tenant_id = tenant_id
+
+    async def lock_source(self, source_id: UUID) -> Mapping[str, Any] | None:
+        result = await self.session.execute(
+            select(
+                knowledge_sources.c.id,
+                knowledge_sources.c.user_id,
+                knowledge_sources.c.name,
+                knowledge_sources.c.status,
+                knowledge_sources.c.approval_status,
+                knowledge_sources.c.visibility_scope,
+                knowledge_sources.c.approved_by,
+                knowledge_sources.c.approved_at,
+                knowledge_sources.c.updated_at,
+            )
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+            .with_for_update()
+        )
+        row = result.mappings().one_or_none()
+        return dict(row) if row else None
+
+    async def update_source(
+        self,
+        source_id: UUID,
+        *,
+        approval_status: str,
+        visibility_scope: str,
+        approved_by: str | None,
+        approved_at: datetime | None,
+        updated_at: datetime,
+    ) -> Mapping[str, Any]:
+        result = await self.session.execute(
+            update(knowledge_sources)
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+            .values(
+                approval_status=approval_status,
+                visibility_scope=visibility_scope,
+                approved_by=approved_by,
+                approved_at=approved_at,
+                updated_at=updated_at,
+            )
+            .returning(
+                knowledge_sources.c.id,
+                knowledge_sources.c.approval_status,
+                knowledge_sources.c.visibility_scope,
+                knowledge_sources.c.status,
+                knowledge_sources.c.approved_by,
+                knowledge_sources.c.approved_at,
+                knowledge_sources.c.updated_at,
+            )
+        )
+        return dict(result.mappings().one())
+
+    async def mark_source_pending(
+        self, source_id: UUID, *, updated_at: datetime
+    ) -> None:
+        await self.session.execute(
+            update(knowledge_sources)
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+            .values(status="pending", updated_at=updated_at)
+        )
+
+    async def create_work_run(
+        self,
+        *,
+        run_id: UUID,
+        source_id: UUID,
+        subject: str,
+        idempotency_key: str,
+        input_hash: str,
+    ) -> Mapping[str, Any]:
+        result = await self.session.execute(
+            insert(ai_work_runs)
+            .values(
+                id=run_id,
+                tenant_id=self.tenant_id,
+                work_type="knowledge_ingestion",
+                resource_type="knowledge_sources",
+                resource_id=source_id,
+                requested_by=subject,
+                idempotency_key=idempotency_key,
+                input_snapshot_hash=input_hash,
+                status="queued",
+                progress=0,
+            )
+            .returning(
+                ai_work_runs.c.id,
+                ai_work_runs.c.status,
+                ai_work_runs.c.work_type,
+                ai_work_runs.c.resource_type,
+                ai_work_runs.c.resource_id,
+                ai_work_runs.c.created_at,
+            )
+        )
+        return dict(result.mappings().one())
+
+    async def append_audit_event(
+        self,
+        *,
+        subject: str,
+        action: str,
+        entity_id: UUID,
+        detail: Mapping[str, Any],
+        before_hash: str | None = None,
+        after_hash: str | None = None,
+        work_run_id: UUID | None = None,
+    ) -> None:
+        await self.session.execute(
+            insert(domain_audit_events).values(
+                id=uuid7(),
+                tenant_id=self.tenant_id,
+                actor_subject=subject,
+                action=action,
+                entity_type="knowledge_sources",
+                entity_id=entity_id,
+                work_run_id=work_run_id,
+                before_hash=before_hash,
+                after_hash=after_hash,
+                detail=dict(detail),
+            )
+        )
+
+
+class TenantKnowledgeRepository:
+    def __init__(
+        self,
+        engine: AsyncEngine | None = None,
+        session_factory: Callable[[], Any] | None = None,
+        query_builder: ResourceQueryBuilder | None = None,
+    ):
+        if engine is not None and session_factory is not None:
+            raise ValueError("Provide either engine or session_factory, not both.")
+        self.engine = engine
+        if session_factory is None:
+            self.engine = engine or create_async_engine(
+                async_database_url(), pool_pre_ping=True
+            )
+            session_factory = async_sessionmaker(
+                self.engine, expire_on_commit=False
+            )
+        self.session_factory = session_factory
+        self.query_builder = query_builder or ResourceQueryBuilder()
+
+    @asynccontextmanager
+    async def transaction(
+        self, tenant_id: str
+    ) -> AsyncGenerator[TenantKnowledgeUnitOfWork, None]:
+        async with self.session_factory() as session:
+            async with session.begin():
+                await session.execute(
+                    select(func.set_config("app.tenant_id", tenant_id, True))
+                )
+                yield TenantKnowledgeUnitOfWork(session, tenant_id)
+
+    async def overview(self, tenant_id: str) -> OverviewRows:
+        async with self.transaction(tenant_id) as unit:
+            session = unit.session
+            counts_statement = select(
+                select(func.count())
+                .select_from(legal_entities)
+                .where(legal_entities.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("legal_entities"),
+                select(func.count())
+                .select_from(real_estate_projects)
+                .where(real_estate_projects.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("projects"),
+                select(func.count())
+                .select_from(real_estate_units)
+                .where(real_estate_units.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("units"),
+                select(func.count())
+                .select_from(real_estate_units)
+                .where(
+                    real_estate_units.c.tenant_id == tenant_id,
+                    real_estate_units.c.inventory_status.in_(["available", "hold"]),
+                )
+                .scalar_subquery()
+                .label("active_units"),
+                select(func.count())
+                .select_from(investment_opportunities)
+                .where(investment_opportunities.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("investment_opportunities"),
+                select(func.count())
+                .select_from(knowledge_sources)
+                .where(knowledge_sources.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("knowledge_sources"),
+                select(func.count())
+                .select_from(knowledge_chunks)
+                .where(knowledge_chunks.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("knowledge_chunks"),
+            )
+            counts = dict((await session.execute(counts_statement)).mappings().one())
+
+            governance: list[dict[str, Any]] = []
+            for target, column in (
+                ("approval_status", knowledge_sources.c.approval_status),
+                ("visibility_scope", knowledge_sources.c.visibility_scope),
+                ("status", knowledge_sources.c.status),
+            ):
+                result = await session.execute(
+                    select(column.label(target), func.count().label("count"))
+                    .where(knowledge_sources.c.tenant_id == tenant_id)
+                    .group_by(column)
+                )
+                for row in result.mappings():
+                    governance.append(
+                        {
+                            "approval_status": row[target]
+                            if target == "approval_status"
+                            else None,
+                            "visibility_scope": row[target]
+                            if target == "visibility_scope"
+                            else None,
+                            "status": row[target] if target == "status" else None,
+                            "count": row["count"],
+                        }
+                    )
+
+            audit_exists = exists(
+                select(domain_audit_events.c.id).where(
+                    domain_audit_events.c.tenant_id == knowledge_sources.c.tenant_id,
+                    domain_audit_events.c.entity_type == "knowledge_sources",
+                    domain_audit_events.c.entity_id == knowledge_sources.c.id,
+                )
+            )
+            quality_statement = select(
+                func.count(
+                    distinct(knowledge_sources.c.id)
+                )
+                .filter(
+                    knowledge_sources.c.source_record_id.is_not(None),
+                    knowledge_sources.c.content_version > 0,
+                )
+                .label("versioned"),
+                func.count(
+                    distinct(knowledge_sources.c.id)
+                )
+                .filter(
+                    or_(
+                        knowledge_sources.c.effective_from.is_not(None),
+                        knowledge_sources.c.effective_until.is_not(None),
+                    )
+                )
+                .label("effective_dated"),
+                func.count(
+                    distinct(knowledge_sources.c.id)
+                )
+                .filter(
+                    or_(
+                        knowledge_sources.c.metadata.has_key("citation_ids"),
+                        knowledge_sources.c.metadata.has_key("citations"),
+                    )
+                )
+                .label("with_citations"),
+                func.count(
+                    distinct(knowledge_sources.c.id)
+                )
+                .filter(audit_exists)
+                .label("with_audit"),
+            ).where(knowledge_sources.c.tenant_id == tenant_id)
+            quality = dict(
+                (await session.execute(quality_statement)).mappings().one()
+            )
+
+            activity_result = await session.execute(
+                select(
+                    domain_audit_events.c.id,
+                    domain_audit_events.c.actor_subject,
+                    domain_audit_events.c.action,
+                    domain_audit_events.c.entity_type,
+                    domain_audit_events.c.entity_id,
+                    domain_audit_events.c.detail,
+                    domain_audit_events.c.occurred_at,
+                )
+                .where(
+                    domain_audit_events.c.tenant_id == tenant_id,
+                    domain_audit_events.c.entity_type.in_([
+                        "legal_entities",
+                        "real_estate_projects",
+                        "real_estate_units",
+                        "investment_opportunities",
+                        "knowledge_sources",
+                        "business_metric_definitions",
+                    ]),
+                )
+                .order_by(domain_audit_events.c.occurred_at.desc())
+                .limit(8)
+            )
+            activity = [dict(row) for row in activity_result.mappings()]
+        return OverviewRows(counts, governance, quality, activity)
+
+    async def list_records(
+        self,
+        tenant_id: str,
+        resource: str,
+        *,
+        page: int,
+        page_size: int,
+        search: str | None,
+        filters: Mapping[str, str] | None,
+    ) -> tuple[list[dict[str, Any]], int, dict[str, str]]:
+        query = self.query_builder.build_list_query(
+            resource,
+            tenant_id,
+            page=page,
+            page_size=page_size,
+            search=search,
+            filters=filters,
+        )
+        async with self.transaction(tenant_id) as unit:
+            count_result = await unit.session.execute(query.count_statement)
+            total = type_cast(int | None, count_result.scalar_one_or_none()) or 0
+            result = await unit.session.execute(query.rows_statement)
+            rows = [dict(row) for row in result.mappings()]
+        return rows, int(total), query.filters
+
+    async def get_record(
+        self, tenant_id: str, resource: str, record_id: UUID
+    ) -> Mapping[str, Any] | None:
+        definition = self.query_builder.definition(resource)
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(*definition.selected_fields).where(
+                    definition.table.c.tenant_id == tenant_id,
+                    definition.table.c.id == record_id,
+                )
+            )
+            row = result.mappings().one_or_none()
+        return dict(row) if row else None
+
+    async def close(self) -> None:
+        if self.engine is not None:
+            await self.engine.dispose()

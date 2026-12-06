@@ -1,221 +1,355 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <title>LEO BOT - AI Assistant Key Metrics</title>
-
-  <style>
-    body {
-      background: #f8f9fa;
-      font-family: "Inter", sans-serif;
-    }
-
-    .dashboard-title {
-      font-weight: 700;
-      color: #1e293b;
-    }
-
-    .custom-card {
-      min-height: 150px;
-      border: none;
-      border-radius: 12px;
-      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.05);
-      cursor: pointer;
-      transition: transform 0.2s ease-in-out;
-    }
-
-    .custom-card:hover {
-      transform: translateY(-4px);
-    }
-
-    .metric-value {
-      font-size: 1.4rem;
-      font-weight: 700;
-    }
-
-    #chartModal .modal-body {
-      height: 400px;
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Real Estate Data &amp; Knowledge · LEO</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/resources/css/dashboard.css?_={{ timestamp }}" rel="stylesheet">
 </head>
-
-<body>
-  <div class="container mt-5">
-    <div class="text-center mb-5">
-      <h1 class="dashboard-title">🤖 LEO BOT — AI Assistant Key Metrics</h1>
-      <p class="text-muted">Click any metric below to view detailed time-series insights</p>
-    </div>
-
-    <div class="row g-4">
-      <!-- Active Users -->
-      <div class="col-md-4">
-        <div class="card text-white custom-card"
-          style="background: linear-gradient(135deg, #007bff, #00c6ff);"
-          data-metric="Active Users" data-unit="users">
-          <div class="card-body">
-            <h5><i class="bi bi-people-fill me-2"></i>Active Users</h5>
-            <p class="metric-value">1,240</p>
-            <p class="mb-0 text-light small">↑ 8% vs last week</p>
+<body data-session-id="{{ session_id }}">
+  <a class="skip-link visually-hidden-focusable" href="#main-content" data-i18n="skipToContent">Skip to main content</a>
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar" aria-label="CEO and sales workspace navigation" data-i18n-aria-label="ceoNavigation">
+      <div class="brand">
+        <a class="brand-link text-dark" href="/dashboard?sid={{ session_id }}" data-i18n-aria-label="dashboardHome">
+          <span class="brand-mark"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+          <span>
+            <span class="d-block fw-bold" data-i18n="chatPlatform">Real Estate Intelligence</span>
+            <small class="text-secondary" data-i18n="realEstateWorkspace">LEO Real Estate Command Center</small>
+          </span>
+        </a>
+        <button id="sidebar-close" class="btn btn-light btn-sm sidebar-close" type="button"
+          aria-label="Close navigation" data-i18n-aria-label="closeNavigation">
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="tenant-card rounded-3 p-3">
+        <div class="d-flex align-items-start gap-2">
+          <i class="bi bi-buildings text-primary fs-5" aria-hidden="true"></i>
+          <div class="min-w-0">
+            <strong id="tenant-name-sidebar" class="d-block text-truncate">{{ tenant_id or "Tenant" }}</strong>
+            <small class="text-secondary d-block" data-i18n="realEstateGroup">Real Estate Group</small>
           </div>
+        </div>
+        <div class="badge text-bg-light text-primary-emphasis mt-2 fw-normal">
+          <i class="bi bi-shield-check me-1" aria-hidden="true"></i><span data-i18n="tenantIsolated">Organization data protected</span>
         </div>
       </div>
 
-      <!-- Conversations -->
-      <div class="col-md-4">
-        <div class="card text-white custom-card"
-          style="background: linear-gradient(135deg, #20c997, #4ade80);"
-          data-metric="Conversations Processed" data-unit="conversations">
-          <div class="card-body">
-            <h5><i class="bi bi-chat-dots-fill me-2"></i>Conversations Processed</h5>
-            <p class="metric-value">58,920</p>
-            <p class="mb-0 text-light small">+12% MoM growth</p>
+      <div class="nav-label" data-i18n="ceoWorkspace">CEO &amp; SALES WORKSPACE</div>
+      <nav class="workspace-nav">
+        <a href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-nav-exclude="true">
+          <i class="bi bi-house" aria-hidden="true"></i><span data-i18n="dashboard">Dashboard</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=executive-brief" data-view-link="executive-brief">
+          <i class="bi bi-journal-richtext" aria-hidden="true"></i><span data-i18n="executiveBrief">Executive Overview</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=investment-pipeline" data-view-link="investment-pipeline">
+          <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span data-i18n="investmentPipeline">Deal Pipeline</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=project-performance" data-view-link="project-performance">
+          <i class="bi bi-speedometer2" aria-hidden="true"></i><span data-i18n="projectPerformance">Sales &amp; Project Performance</span>
+        </a>
+      </nav>
+
+      <div class="nav-label" data-i18n="dataKnowledge">PORTFOLIO &amp; KNOWLEDGE</div>
+      <nav class="workspace-nav">
+        <button id="tenant-nav-toggle" class="workspace-nav-group active" type="button"
+          aria-expanded="true" aria-controls="tenant-nav-children">
+          <i class="bi bi-layers" aria-hidden="true"></i><span data-i18n="tenantKnowledge">Business Knowledge</span>
+          <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
+        </button>
+        <div id="tenant-nav-children" class="workspace-subnav">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-i18n="overview">Overview</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=legal-entities" data-view-link="legal-entities" data-i18n="legalEntities">Legal Entities</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=projects" data-view-link="projects" data-i18n="projectsUnits">Projects &amp; Inventory</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=opportunities" data-view-link="opportunities" data-i18n="investmentOpportunities">Land &amp; Investment Deals</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=metrics" data-view-link="metrics" data-i18n="kpiCatalog">Business KPIs</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources" data-i18n="knowledgeSources">Approved Sources</a>
+        </div>
+      </nav>
+
+      <div class="nav-label" data-i18n="platform">PLATFORM</div>
+      <nav class="workspace-nav">
+        <a href="/_leoai" target="_blank" rel="noopener">
+          <i class="bi bi-robot" aria-hidden="true"></i><span data-i18n="aiAgents">LEO AI</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=work-runs" data-view-link="work-runs">
+          <i class="bi bi-diagram-3" aria-hidden="true"></i><span data-i18n="workflows">Processing Jobs</span>
+        </a>
+      </nav>
+      <div class="nav-label" data-i18n="administration">ADMINISTRATION</div>
+      <nav class="workspace-nav">
+        <a href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events">
+          <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
+        </a>
+        <a href="/_leoai/sso/me?sid={{ session_id }}" target="_blank" rel="noopener">
+          <i class="bi bi-person-lock" aria-hidden="true"></i><span data-i18n="currentUser">Account</span>
+        </a>
+      </nav>
+    </aside>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop d-none position-fixed"></div>
+    <main id="main-content" class="main" tabindex="-1">
+      <header class="topbar d-flex align-items-center justify-content-between px-3 px-lg-4">
+        <div class="d-flex align-items-center gap-2">
+          <button id="sidebar-toggle" class="btn btn-light mobile-toggle" type="button"
+            aria-label="Open navigation" data-i18n-aria-label="openNavigation" aria-controls="sidebar" aria-expanded="false">
+            <i class="bi bi-list" aria-hidden="true"></i>
+          </button>
+          <span class="topbar-workspace-title d-inline-flex align-items-center gap-2 fw-semibold">
+            <i class="bi bi-compass text-primary" aria-hidden="true"></i>
+            <span id="topbar-title" class="text-truncate" data-i18n="tenantKnowledge">Business Knowledge</span>
+          </span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <div class="input-group input-group-sm dashboard-language-control">
+            <label class="visually-hidden" for="dashboard-language" data-i18n="language">Language</label>
+            <span class="input-group-text bg-white"><i class="bi bi-translate" aria-hidden="true"></i></span>
+            <select id="dashboard-language" class="form-select form-select-sm"
+              aria-label="Language" data-i18n-aria-label="language">
+              <option value="en">English</option>
+              <option value="vi">Tiếng Việt</option>
+            </select>
+          </div>
+          <span id="connection-state" class="badge rounded-pill text-bg-light" role="status" aria-live="polite">
+            <i class="bi bi-circle-fill text-success me-1" aria-hidden="true"></i><span class="connection-label" data-i18n="online">Connected</span>
+          </span>
+          <span class="vr d-none d-sm-block"></span>
+          <div class="dropdown">
+            <button class="btn btn-sm btn-light border dropdown-toggle" data-bs-toggle="dropdown"
+              type="button" aria-label="Open account menu" data-i18n-aria-label="openUserMenu">
+              <i class="bi bi-person-circle me-1" aria-hidden="true"></i>
+              <span class="user-menu-label">{{ user.name or user.preferred_username or "Admin" }}</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="/_leoai/sso/me?sid={{ session_id }}" data-i18n="identityTenant">Account &amp; organization</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item text-danger" href="/_leoai/sso/logout?sid={{ session_id }}" data-i18n="signOut">Sign out</a></li>
+            </ul>
           </div>
         </div>
-      </div>
+      </header>
 
-      <!-- AI Accuracy -->
-      <div class="col-md-4">
-        <div class="card text-white custom-card"
-          style="background: linear-gradient(135deg, #17a2b8, #00bcd4);"
-          data-metric="AI Response Accuracy" data-unit="%">
-          <div class="card-body">
-            <h5><i class="bi bi-graph-up-arrow me-2"></i>AI Response Accuracy</h5>
-            <p class="metric-value">92%</p>
-            <p class="mb-0 text-light small">Target: 95%</p>
+      <div class="content">
+        <section class="hero p-4 p-lg-5 mb-4" aria-labelledby="page-title">
+          <div class="position-relative hero-content">
+            <span class="badge hero-badge rounded-pill fw-normal mb-3">
+              <i class="bi bi-layers me-1" aria-hidden="true"></i><span data-i18n="tenantKnowledge">Business Knowledge</span>
+            </span>
+            <h1 id="page-title" class="display-6 fw-bold mb-2" data-i18n="tenantKnowledgeManagement">Real Estate Data &amp; Knowledge</h1>
+            <p id="page-description" class="mb-0 opacity-75" data-i18n="tenantKnowledgeDescription">
+              One trusted view of portfolio, sales, investment and approved market knowledge.
+            </p>
+            <small id="overview-updated" class="d-block mt-2 opacity-75"></small>
           </div>
-        </div>
-      </div>
-    </div>
+        </section>
 
-    <footer class="text-center mt-5 mb-4 text-muted">
-      <small>© 2025 LEO BOT — AI Assistant Metrics Dashboard for LEO CDP</small>
-    </footer>
+        <div id="page-error" class="alert alert-danger d-none" role="alert"></div>
+        <nav class="module-tabs nav nav-underline flex-nowrap overflow-auto mb-4" role="tablist"
+          aria-label="Business knowledge modules" data-i18n-aria-label="tenantKnowledgeModules">
+          <button class="nav-link active" type="button" role="tab" aria-selected="true" data-view="overview">
+            <i class="bi bi-grid me-1" aria-hidden="true"></i><span data-i18n="overview">Overview</span>
+          </button>
+          <button class="nav-link" type="button" role="tab" aria-selected="false" data-view="legal-entities">
+            <i class="bi bi-buildings me-1" aria-hidden="true"></i><span data-i18n="legalEntities">Legal Entities</span>
+          </button>
+          <button class="nav-link" type="button" role="tab" aria-selected="false" data-view="projects">
+            <i class="bi bi-layers me-1" aria-hidden="true"></i><span data-i18n="projectsUnits">Projects &amp; Inventory</span>
+          </button>
+          <button class="nav-link" type="button" role="tab" aria-selected="false" data-view="opportunities">
+            <i class="bi bi-bullseye me-1" aria-hidden="true"></i><span data-i18n="investmentOpportunities">Land &amp; Investment Deals</span>
+          </button>
+          <button class="nav-link" type="button" role="tab" aria-selected="false" data-view="metrics">
+            <i class="bi bi-bar-chart me-1" aria-hidden="true"></i><span data-i18n="kpiCatalog">Business KPIs</span>
+          </button>
+          <button class="nav-link" type="button" role="tab" aria-selected="false" data-view="knowledge-sources">
+            <i class="bi bi-book me-1" aria-hidden="true"></i><span data-i18n="knowledgeSources">Approved Sources</span>
+          </button>
+        </nav>
+
+        <section id="overview-view">
+          <div id="overview-loading" class="loading-placeholder d-flex align-items-center justify-content-center">
+            <div class="text-center text-secondary" role="status">
+              <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+              <div data-i18n="loadingOverview">Preparing the executive overview…</div>
+            </div>
+          </div>
+          <div id="overview-content" class="d-none">
+            <div id="stat-cards" class="row g-3 mb-4"></div>
+            <div class="row g-4 mb-4">
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="core-data-title">
+                  <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                      <span class="stat-icon"><i class="bi bi-layers" aria-hidden="true"></i></span>
+                      <div>
+                        <h2 id="core-data-title" class="h5 mb-1" data-i18n="coreDataManagement">Portfolio Data</h2>
+                        <small class="text-secondary" data-i18n="coreDataDescription">Manage the verified business data that supports decisions across the real estate group.</small>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm btn-link" type="button" data-go-view="projects" data-i18n="manageMasterData">Manage portfolio</button>
+                  </div>
+                  <div id="core-data-cards" class="panel-body row g-3"></div>
+                </section>
+              </div>
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="governance-title">
+                  <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                      <span class="stat-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+                      <div>
+                        <h2 id="governance-title" class="h5 mb-1" data-i18n="knowledgeGovernance">Source Governance</h2>
+                        <small class="text-secondary" data-i18n="governanceDescription">Review, approve and control access to the knowledge used by LEO.</small>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm btn-link" type="button" data-go-view="knowledge-sources" data-i18n="manageGovernance">Manage sources</button>
+                  </div>
+                  <div class="panel-body">
+                    <div id="governance-totals" class="row g-2 mb-2"></div>
+                    <div id="governance-rows"></div>
+                  </div>
+                </section>
+              </div>
+            </div>
+            <div class="row g-4">
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="recent-activity-title">
+                  <div class="panel-header d-flex align-items-center justify-content-between">
+                    <div class="d-flex align-items-center gap-3">
+                      <span class="stat-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
+                      <div>
+                        <h2 id="recent-activity-title" class="h5 mb-1" data-i18n="recentActivity">Recent Activity</h2>
+                        <small class="text-secondary" data-i18n="recentActivityDescription">Latest authorized portfolio and governance actions.</small>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm btn-link" type="button" data-go-view="audit-events" data-i18n="viewAll">View all</button>
+                  </div>
+                  <div id="recent-activity" class="panel-body activity-list"></div>
+                </section>
+              </div>
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="ai-workspace-title">
+                  <div class="panel-header d-flex align-items-center gap-3">
+                    <span class="stat-icon"><i class="bi bi-stars" aria-hidden="true"></i></span>
+                    <div>
+                      <h2 id="ai-workspace-title" class="h5 mb-1" data-i18n="aiWorkspace">Ask LEO</h2>
+                      <small class="text-secondary" data-i18n="aiWorkspaceDescription">Explore portfolio records and approved evidence with the LEO AI workspace.</small>
+                    </div>
+                  </div>
+                  <div class="panel-body">
+                    <p class="text-secondary" data-i18n="aiWorkspaceHint">Ask about project availability, unit inventory, land deals, investment scenarios, sales performance or approved documents.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                      <a class="btn btn-primary" href="/_leoai" target="_blank" rel="noopener">
+                        <i class="bi bi-chat-dots me-1" aria-hidden="true"></i><span data-i18n="askAi">Ask LEO</span>
+                      </a>
+                      <button class="btn btn-outline-primary" type="button" data-go-view="work-runs">
+                        <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><span data-i18n="openWorkflows">View processing jobs</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="list-view" class="d-none">
+          <div class="panel">
+            <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
+              <div>
+                <h2 id="list-title" class="h4 mb-1" data-i18n="records">Records</h2>
+                <p id="list-description" class="text-secondary small mb-0"></p>
+              </div>
+              <button id="refresh-list" class="btn btn-outline-secondary btn-sm" type="button">
+                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
+              </button>
+            </div>
+            <div class="panel-body">
+              <form id="list-filter-form" class="row g-2 mb-3">
+                <div class="col-12 col-md">
+                  <label class="visually-hidden" for="list-search" data-i18n="searchRecords">Search records</label>
+                  <div class="input-group">
+                    <span class="input-group-text bg-white"><i class="bi bi-search" aria-hidden="true"></i></span>
+                    <input id="list-search" class="form-control" type="search" placeholder="Search projects, units or deals…"
+                      data-i18n-placeholder="searchRecordsPlaceholder">
+                  </div>
+                </div>
+                <div id="list-filter-controls" class="col-12 col-md-auto d-flex flex-wrap gap-2"></div>
+                <div class="col-12 col-md-auto">
+                    <button class="btn btn-primary w-100" type="submit">
+                      <i class="bi bi-funnel me-1" aria-hidden="true"></i><span data-i18n="apply">Apply filters</span>
+                    </button>
+                </div>
+              </form>
+              <div id="list-state" class="py-5 text-center text-secondary" role="status" aria-live="polite">
+                <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+                <div data-i18n="loadingRecords">Loading records…</div>
+              </div>
+              <div id="list-table-wrap" class="table-responsive d-none">
+                <table class="table table-hover align-middle workspace-table mb-0">
+                  <caption id="list-caption" class="visually-hidden" data-i18n="tenantResourceRecords">Organization records</caption>
+                  <thead id="list-head" class="table-light"></thead>
+                  <tbody id="list-body"></tbody>
+                </table>
+              </div>
+              <div id="list-pagination" class="d-flex justify-content-between align-items-center mt-3 d-none">
+                <small id="list-count" class="text-secondary"></small>
+                <div class="btn-group">
+                  <button id="list-previous" class="btn btn-sm btn-outline-secondary" type="button"
+                    aria-label="Previous page" data-i18n-aria-label="previousPage">
+                    <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                  </button>
+                  <button id="list-next" class="btn btn-sm btn-outline-secondary" type="button"
+                    aria-label="Next page" data-i18n-aria-label="nextPage">
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section id="linked-view" class="d-none">
+          <div class="panel p-5 text-center">
+            <i class="bi bi-link-45deg fs-1 text-primary" aria-hidden="true"></i>
+            <h2 id="linked-view-title" class="h4 mt-3"></h2>
+            <p id="linked-view-description" class="text-secondary mb-0"></p>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
 
-  <!-- Modal for charts -->
-  <div class="modal fade" id="chartModal" tabindex="-1" aria-labelledby="chartModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-      <div class="modal-content">
+  <div class="modal fade" id="record-modal" tabindex="-1" aria-labelledby="record-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content border-0 shadow">
         <div class="modal-header">
-          <h5 class="modal-title" id="chartModalLabel">Metric Report</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          <div>
+            <h2 id="record-modal-title" class="modal-title h5" data-i18n="recordDetail">Record detail</h2>
+            <small id="record-modal-subtitle" class="text-secondary"></small>
+          </div>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close" data-i18n-aria-label="close"></button>
         </div>
-        <div class="modal-body">
-          <canvas id="metricChart"></canvas>
-        </div>
+        <div id="record-modal-body" class="modal-body"></div>
+        <div id="record-modal-actions" class="modal-footer"></div>
       </div>
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <div class="position-fixed bottom-0 end-0 p-3 toast-container-security">
+    <div id="app-toast" class="toast align-items-center border-0" role="status" aria-live="polite">
+      <div class="d-flex">
+        <div id="app-toast-body" class="toast-body"></div>
+        <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="Close" data-i18n-aria-label="close"></button>
+      </div>
+    </div>
+  </div>
 
-<script>
-        const HOSTNAME = '{{ HOSTNAME }}';
-        const LEOBOT_DEV_MODE = '{{ LEOBOT_DEV_MODE }}' === "True";
-        const BASE_URL_LEOBOT = location.protocol + '//' + HOSTNAME + '/_leoai/ask';    
-        const NAME = '{{ user }}';
-    </script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/resources/js/dashboard.i18n.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/dashboard.js?_={{ timestamp }}" defer></script>
 
-  <script>
-    let chartInstance = null;
-
-    // --- Sample demo data for testing ---
-    const sampleData = {
-      "Active Users": [
-        { date: "2025-10-25", value: 980 },
-        { date: "2025-10-26", value: 1010 },
-        { date: "2025-10-27", value: 1080 },
-        { date: "2025-10-28", value: 1120 },
-        { date: "2025-10-29", value: 1180 },
-        { date: "2025-10-30", value: 1240 },
-        { date: "2025-10-31", value: 1280 }
-      ],
-      "Conversations Processed": [
-        { date: "2025-10-25", value: 48000 },
-        { date: "2025-10-26", value: 49000 },
-        { date: "2025-10-27", value: 51000 },
-        { date: "2025-10-28", value: 53000 },
-        { date: "2025-10-29", value: 54500 },
-        { date: "2025-10-30", value: 56800 },
-        { date: "2025-10-31", value: 58920 }
-      ],
-      "AI Response Accuracy": [
-        { date: "2025-10-25", value: 90 },
-        { date: "2025-10-26", value: 91 },
-        { date: "2025-10-27", value: 92 },
-        { date: "2025-10-28", value: 91 },
-        { date: "2025-10-29", value: 93 },
-        { date: "2025-10-30", value: 92 },
-        { date: "2025-10-31", value: 92 }
-      ]
-    };
-
-    // --- Render chart function ---
-    function renderChart(metricName, unit) {
-      const ctx = document.getElementById("metricChart").getContext("2d");
-      const dataPoints = sampleData[metricName] || [];
-
-      const labels = dataPoints.map(item => item.date);
-      const values = dataPoints.map(item => item.value);
-
-      if (chartInstance) chartInstance.destroy();
-
-      chartInstance = new Chart(ctx, {
-        type: "line",
-        data: {
-          labels: labels,
-          datasets: [{
-            label: `${metricName} (${unit})`,
-            data: values,
-            borderColor: "#007bff",
-            backgroundColor: "rgba(0,123,255,0.15)",
-            fill: true,
-            tension: 0.3,
-            pointRadius: 4
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: true, position: "bottom" },
-            tooltip: {
-              callbacks: {
-                label: context => `${context.parsed.y} ${unit}`
-              }
-            }
-          },
-          scales: {
-            x: {
-              title: { display: true, text: "Date" },
-              grid: { display: false }
-            },
-            y: {
-              title: { display: true, text: unit },
-              beginAtZero: false
-            }
-          }
-        }
-      });
-    }
-
-    // --- Attach click handlers ---
-    document.querySelectorAll(".custom-card").forEach(card => {
-      card.addEventListener("click", () => {
-        const metricName = card.dataset.metric;
-        const unit = card.dataset.unit || "value";
-        document.getElementById("chartModalLabel").textContent = `${metricName} — Time Series Report`;
-        const modal = new bootstrap.Modal(document.getElementById("chartModal"));
-        modal.show();
-        renderChart(metricName, unit);
-      });
-    });
-  </script>
 </body>
-
 </html>

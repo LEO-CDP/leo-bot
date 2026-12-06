@@ -209,8 +209,8 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-002 — Resolve authenticated tenant and principal [P0]
 
-- [ ] Add a shared identity dependency that resolves tenant, principal subject, authentication provider and effective role/grants from the authenticated session/SSO context.
-- [ ] Never trust `tenant_id`, principal subject, role or access scope supplied by the browser as authority.
+- [X] Add a shared identity dependency that resolves tenant, principal subject, authentication provider and effective role/grants from the authenticated session/SSO context.
+- [X] Never trust `tenant_id`, principal subject, role or access scope supplied by the browser as authority.
 - [ ] Preserve `system_users` as the existing identity record while avoiding reliance on legacy numeric `role` as the complete RBAC model.
 
 **Acceptance criteria**
@@ -265,7 +265,7 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 - [ ] Enforce append-only metric snapshots; corrections/restatements create a new snapshot/version rather than overwrite the referenced row.
 - [ ] Enforce approved investment report immutability; edits create a new report version.
 - [ ] Make `domain_audit_events` append-only through DB privileges and/or triggers, not only UI convention.
-- [ ] Add/update the `knowledge_sources.updated_at` behavior consistently.
+- [X] Add/update the `knowledge_sources.updated_at` behavior consistently.
 
 **Acceptance criteria**
 - API and direct application-role writes cannot mutate approved artifacts or delete audit history.
@@ -289,9 +289,9 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 ### TKM-008 — Implement tenant-aware repository and service layer [P1]
 
 - [ ] Add repositories/services for legal entities, projects, units, opportunities, KPI definitions/values, knowledge sources and audit activity.
-- [ ] Keep SQL and transaction management out of FastAPI routers.
+- [X] Keep SQL and transaction management out of FastAPI routers.
 - [ ] Use composite tenant joins and repository-level authorization for every access path.
-- [ ] Add pagination, deterministic sorting, filtering and bounded result sizes.
+- [X] Add pagination, deterministic sorting, filtering and bounded result sizes.
 - [ ] Keep CRM/ERP/accounting/project-control systems authoritative; this platform stores a serving/analytics copy.
 
 **Acceptance criteria**
@@ -303,8 +303,8 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 - [ ] Register routers for overview, legal entities, projects, units, opportunities, KPI definitions/values, knowledge sources, governance actions and audit activity.
 - [ ] Standardize list/detail/create/update/archive response shapes, pagination, filters, sorting, validation errors and permission errors.
-- [ ] Provide count/summary endpoints for dashboard cards and governance counters.
-- [ ] Provide knowledge-ingestion run status via `ai_work_runs`.
+- [X] Provide count/summary endpoints for dashboard cards and governance counters.
+- [X] Provide knowledge-ingestion run status via `ai_work_runs`.
 
 **Acceptance criteria**
 - Routers are registered in application startup and visible in OpenAPI.
@@ -315,10 +315,10 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-010 — Implement CEO-oriented sidebar/navigation [P1]
 
-- [ ] Implement the exact navigation hierarchy in section 2.1.
+- [X] Implement the exact navigation hierarchy in section 2.1.
 - [ ] Make Dashboard, Executive Brief, Investment Pipeline and Project Performance executive-level destinations.
-- [ ] Make Tenant Knowledge the parent group for Overview, Legal Entities, Projects & Units, Investment Opportunities, KPI Catalog and Knowledge Sources.
-- [ ] Keep Platform and Administration groups below the business workspaces.
+- [X] Make Tenant Knowledge the parent group for Overview, Legal Entities, Projects & Units, Investment Opportunities, KPI Catalog and Knowledge Sources.
+- [X] Keep Platform and Administration groups below the business workspaces.
 - [ ] Preserve active, expanded, collapsed, permission-hidden and responsive mobile states.
 
 **Acceptance criteria**
@@ -328,11 +328,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-011 — Standardize Bootstrap 5 + Bootstrap Icons implementation [P1]
 
-- [ ] Reuse existing LEO header, tenant card, sidebar, light theme, typography and button language.
-- [ ] Use Bootstrap 5 components/utilities for the grid, cards, navs, forms, tables, filters, badges, alerts, dropdowns and modals/offcanvas.
-- [ ] Use official Bootstrap Icons classes (`bi bi-*`) only on all newly implemented management pages.
-- [ ] Remove any new Lucide, Font Awesome, emoji or custom SVG icon dependency from this feature.
-- [ ] Limit custom CSS to gaps not covered by existing LEO styles/Bootstrap utilities.
+- [X] Reuse existing LEO header, tenant card, sidebar, light theme, typography and button language.
+- [X] Use Bootstrap 5 components/utilities for the grid, cards, navs, forms, tables, filters, badges, alerts, dropdowns and modals/offcanvas.
+- [X] Use official Bootstrap Icons classes (`bi bi-*`) only on all newly implemented management pages.
+- [X] Remove any new Lucide, Font Awesome, emoji or custom SVG icon dependency from this feature.
+- [X] Limit custom CSS to gaps not covered by existing LEO styles/Bootstrap utilities.
 
 **Acceptance criteria**
 - The screens look native to the existing LEO Chat Platform.
@@ -341,11 +341,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-012 — Build shared management-page components [P1]
 
-- [ ] Create reusable page header/breadcrumb/primary-action pattern.
+- [X] Create reusable page header/breadcrumb/primary-action pattern.
 - [ ] Create reusable search/filter toolbar, status filter, visibility filter and date filter controls.
-- [ ] Create reusable paginated table, empty state, loading state, error state, permission-denied state and optimistic-conflict state.
+- [X] Create reusable paginated table, empty state, loading state, error state, permission-denied state and optimistic-conflict state.
 - [ ] Create consistent detail header, metadata panel, tabs and audit-history section.
-- [ ] Keep spacing, card header height, label sizes and action alignment consistent.
+- [X] Keep spacing, card header height, label sizes and action alignment consistent.
 
 **Acceptance criteria**
 - Legal Entities, Projects & Units, Investment Opportunities, KPI Catalog and Knowledge Sources share the same page grammar.
@@ -353,11 +353,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-013 — Build tenant overview summary API [P1]
 
-- [ ] Return authorized counts for legal entities, projects, units, investment opportunities and knowledge sources.
-- [ ] Return active/eligible unit count separately from total unit count; document the predicate.
-- [ ] Return knowledge source count, chunk count and approval/ingestion counts as separate dimensions.
-- [ ] Return `as_of`/freshness context for aggregates where source data can be stale.
-- [ ] Do not substitute `customer_metrics` for real-estate KPI data.
+- [X] Return authorized counts for legal entities, projects, units, investment opportunities and knowledge sources.
+- [X] Return active/eligible unit count separately from total unit count; document the predicate.
+- [X] Return knowledge source count, chunk count and approval/ingestion counts as separate dimensions.
+- [X] Return `as_of`/freshness context for aggregates where source data can be stale.
+- [X] Do not substitute `customer_metrics` for real-estate KPI data.
 
 **Acceptance criteria**
 - All counts are derived from current database rows and tenant/resource permissions.
@@ -366,11 +366,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-014 — Implement Overview hero and executive count cards [P1]
 
-- [ ] Show current tenant name and tenant-isolation state from authenticated context.
-- [ ] Build the hero title/subtitle for Tenant Knowledge Management.
-- [ ] Build consistent count cards for Legal Entities, Projects, Units, Investment Opportunities and Knowledge Sources.
-- [ ] Make each card navigate to the corresponding filtered workspace.
-- [ ] Show last-updated information where meaningful.
+- [X] Show current tenant name and tenant-isolation state from authenticated context.
+- [X] Build the hero title/subtitle for Tenant Knowledge Management.
+- [X] Build consistent count cards for Legal Entities, Projects, Units, Investment Opportunities and Knowledge Sources.
+- [X] Make each card navigate to the corresponding filtered workspace.
+- [X] Show last-updated information where meaningful.
 
 **Acceptance criteria**
 - Count cards use the overview API; no hardcoded figures or decorative fake trends.
@@ -378,11 +378,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-015 — Implement Core Data Management panel [P1]
 
-- [ ] Use one shared Bootstrap card shell with header icon, title, description and “Manage master data” action.
-- [ ] Render a responsive 2-column grid of four equal module cards: Legal Entities, Projects & Units, Investment Opportunities and KPI Catalog.
-- [ ] Each card uses a consistent icon slot, title, concise description, live record/count metadata and aligned “Manage” action.
-- [ ] Route Investment Analysis/scenarios/reports through Investment Pipeline; do not add a duplicate Core Data Management card.
-- [ ] Do not add a generic Reference Data CRUD card; the reviewed schema has no separate owned real-estate reference-data domain.
+- [X] Use one shared Bootstrap card shell with header icon, title, description and “Manage master data” action.
+- [X] Render a responsive 2-column grid of four equal module cards: Legal Entities, Projects & Units, Investment Opportunities and KPI Catalog.
+- [X] Each card uses a consistent icon slot, title, concise description, live record/count metadata and aligned “Manage” action.
+- [X] Route Investment Analysis/scenarios/reports through Investment Pipeline; do not add a duplicate Core Data Management card.
+- [X] Do not add a generic Reference Data CRUD card; the reviewed schema has no separate owned real-estate reference-data domain.
 
 **Acceptance criteria**
 - Cards have equal height/alignment at desktop and stack cleanly on narrow screens.
@@ -391,13 +391,13 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-016 — Implement Knowledge Governance panel [P1]
 
-- [ ] Use the same panel shell, title hierarchy, card spacing and border treatment as Core Data Management.
-- [ ] Build source summary counters: Sources, Chunks, Approved, Pending Review and Rejected (plus other states in drill-down lists).
-- [ ] Build a Visibility row: Internal / Partner / Public.
-- [ ] Build a Content Approval row: Draft / Pending Review / Approved / Rejected / Expired / Withdrawn.
-- [ ] Build an Ingestion row: Pending / Processing / Active / Failed / Archived.
-- [ ] Build a Quality & Compliance row for Versioning, Effective Dates, Citations and Audit Trail.
-- [ ] Make every counter and status chip navigate to its exact server-filtered source list/queue.
+- [X] Use the same panel shell, title hierarchy, card spacing and border treatment as Core Data Management.
+- [X] Build source summary counters: Sources, Chunks, Approved, Pending Review and Rejected (plus other states in drill-down lists).
+- [X] Build a Visibility row: Internal / Partner / Public.
+- [X] Build a Content Approval row: Draft / Pending Review / Approved / Rejected / Expired / Withdrawn.
+- [X] Build an Ingestion row: Pending / Processing / Active / Failed / Archived.
+- [X] Build a Quality & Compliance row for Versioning, Effective Dates, Citations and Audit Trail.
+- [X] Make every counter and status chip navigate to its exact server-filtered source list/queue.
 
 **Acceptance criteria**
 - Source status, approval status and visibility are independent in both API and UI.
@@ -406,9 +406,9 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-017 — Add Recent Activity and AI Workspace entry points [P1]
 
-- [ ] Show recent authorized `domain_audit_events` for legal entities, projects, inventory, opportunities and knowledge governance.
+- [X] Show recent authorized `domain_audit_events` for legal entities, projects, inventory, opportunities and knowledge governance.
 - [ ] Link events to the affected record only when the current principal can access it.
-- [ ] Provide “Ask AI” and existing agent/workflow links as navigation actions, not as a new orchestration implementation.
+- [X] Provide “Ask AI” and existing agent/workflow links as navigation actions, not as a new orchestration implementation.
 
 **Acceptance criteria**
 - No fabricated events, timestamps or actor names.
@@ -508,11 +508,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-024 — Knowledge Sources list and detail [P1]
 
-- [ ] Build tenant-wide source list and detail using `knowledge_sources`.
+- [X] Build tenant-wide source list and detail using `knowledge_sources`.
 - [ ] Filter by source type, ingestion status, visibility, approval state, legal entity, project, opportunity, owner unit and effective dates.
-- [ ] Display source name/type, version, linked entity/project/opportunity, uploader/creator, owner unit, visibility, approval, ingestion, effective dates and timestamps.
+- [X] Display source name/type, version, linked entity/project/opportunity, uploader/creator, owner unit, visibility, approval, ingestion, effective dates and timestamps.
 - [ ] Show extraction/job history, chunk count, checksum, metadata, citation preview and audit events.
-- [ ] Treat `knowledge_chunks` as derived retrieval records; do not expose arbitrary chunk CRUD as normal document management.
+- [X] Treat `knowledge_chunks` as derived retrieval records; do not expose arbitrary chunk CRUD as normal document management.
 
 **Acceptance criteria**
 - List/detail are tenant- and resource-authorized.
@@ -563,11 +563,11 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-028 — Approval workflow and review queue [P1]
 
-- [ ] Implement Draft → Pending Review → Approved / Rejected transitions.
-- [ ] Support Expired and Withdrawn terminal/non-retrievable states according to policy.
-- [ ] Record `approved_by` and `approved_at` for approval; record rejection/withdrawal actor and reason in audit detail.
-- [ ] Define whether self-approval is permitted; default to separation of duties for public-facing material.
-- [ ] Add a reviewer queue and source detail review panel.
+- [X] Implement Draft → Pending Review → Approved / Rejected transitions.
+- [X] Support Expired and Withdrawn terminal/non-retrievable states according to policy.
+- [X] Record `approved_by` and `approved_at` for approval; record rejection/withdrawal actor and reason in audit detail.
+- [X] Define whether self-approval is permitted; default to separation of duties for public-facing material.
+- [X] Add a reviewer queue and source detail review panel.
 
 **Acceptance criteria**
 - Every transition is validated against role/grant and current state.
@@ -592,8 +592,8 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-030 — Governance counters, drill-downs and remediation queues [P1]
 
-- [ ] Implement live counts for source/chunk totals and each approval/ingestion state.
-- [ ] Add filtered queues for pending review, failed ingestion, expired and withdrawn sources.
+- [X] Implement live counts for source/chunk totals and each approval/ingestion state.
+- [X] Add filtered queues for pending review, failed ingestion, expired and withdrawn sources.
 - [ ] Add reviewer/retry/replace actions based on permission.
 - [ ] Link each Governance chip to the exact server-side filter.
 

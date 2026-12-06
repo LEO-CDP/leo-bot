@@ -227,20 +227,31 @@ apply_sql_file "$SEED_FILE"
 echo "✅ Seed data applied successfully."
 
 if [[ "$DEMO_REAL_ESTATE" == true ]]; then
+  REAL_ESTATE_TENANT_ID="${LEO_DEFAULT_TENANT_ID:-enterprise_demo}"
+  if [[ ! "$REAL_ESTATE_TENANT_ID" =~ ^[A-Za-z0-9_-]{1,50}$ ]]; then
+    echo "❌ Invalid LEO_DEFAULT_TENANT_ID for real-estate seed: $REAL_ESTATE_TENANT_ID" >&2
+    exit 1
+  fi
+  GENERATED_TENANT_ID="$(sed -n 's/^-- Tenant: //p' "$REAL_ESTATE_SEED_FILE" | head -n 1)"
+  if [[ "$GENERATED_TENANT_ID" != "$REAL_ESTATE_TENANT_ID" ]]; then
+    echo "❌ Real-estate seed file tenant '$GENERATED_TENANT_ID' does not match LEO_DEFAULT_TENANT_ID '$REAL_ESTATE_TENANT_ID'." >&2
+    echo "Regenerate with: LEO_DEFAULT_TENANT_ID=$REAL_ESTATE_TENANT_ID env/bin/python data_seeding/gen_real_estate.py" >&2
+    exit 1
+  fi
   echo "🏙️  Seeding real-estate Demo 1–3 data from $REAL_ESTATE_SEED_FILE..."
   apply_sql_file "$REAL_ESTATE_SEED_FILE"
 
   REAL_ESTATE_READY="$(run_query -Atc "
-    SET app.tenant_id = 'enterprise_demo';
+    SET app.tenant_id = '$REAL_ESTATE_TENANT_ID';
     SELECT
-      (SELECT count(*) FROM legal_entities WHERE tenant_id = 'enterprise_demo') >= 1
-      AND (SELECT count(*) FROM investment_opportunities WHERE tenant_id = 'enterprise_demo') >= 1
-      AND (SELECT count(*) FROM executive_briefs WHERE tenant_id = 'enterprise_demo') >= 1
-      AND (SELECT count(*) FROM public_real_estate_projects WHERE tenant_id = 'enterprise_demo') >= 1
-      AND (SELECT count(*) FROM sales_leads WHERE tenant_id = 'enterprise_demo') >= 1;
+      (SELECT count(*) FROM legal_entities WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM investment_opportunities WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM executive_briefs WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM public_real_estate_projects WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM sales_leads WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1;
   " | tail -n 1)"
   if [[ "$REAL_ESTATE_READY" != "t" ]]; then
-    echo "❌ Real-estate seed validation failed for tenant 'enterprise_demo'." >&2
+    echo "❌ Real-estate seed validation failed for tenant '$REAL_ESTATE_TENANT_ID'." >&2
     exit 1
   fi
   echo "✅ Real-estate demo seed applied and validated."
