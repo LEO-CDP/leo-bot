@@ -89,7 +89,25 @@
       recentChats: "Trò chuyện gần đây",
       noRecentChats: "Các cuộc trò chuyện gần đây sẽ xuất hiện tại đây.",
       untitledChat: "Cuộc trò chuyện mới",
-      chatJustNow: "Vừa xong"
+      chatJustNow: "Vừa xong",
+      chatsAndTasks: "Trò chuyện và nhiệm vụ",
+      pinnedChats: "Đã ghim",
+      pinChat: "Ghim cuộc trò chuyện",
+      unpinChat: "Bỏ ghim",
+      renameChat: "Đổi tên",
+      moveToGroup: "Chuyển vào nhóm",
+      removeFromGroup: "Xóa khỏi nhóm",
+      deleteChat: "Xóa cuộc trò chuyện",
+      chatActions: "Tùy chọn cuộc trò chuyện",
+      chatTitle: "Tên cuộc trò chuyện",
+      groupName: "Tên nhóm",
+      renameChatDescription: "Đặt tên ngắn, dễ nhận biết cho cuộc trò chuyện.",
+      groupChatDescription: "Nhóm các cuộc trò chuyện liên quan lại với nhau.",
+      deleteChatDescription: "Cuộc trò chuyện này sẽ bị ẩn khỏi lịch sử. Bạn không thể hoàn tác từ menu này.",
+      cancel: "Hủy",
+      save: "Lưu",
+      delete: "Xóa",
+      chatUpdateError: "Không thể cập nhật cuộc trò chuyện. Vui lòng thử lại."
     },
     en: {
       help: "Help",
@@ -178,7 +196,25 @@
       recentChats: "Recent chats",
       noRecentChats: "Your recent chats will appear here.",
       untitledChat: "New chat",
-      chatJustNow: "Just now"
+      chatJustNow: "Just now",
+      chatsAndTasks: "Chats and tasks",
+      pinnedChats: "Pinned",
+      pinChat: "Pin chat",
+      unpinChat: "Unpin chat",
+      renameChat: "Rename",
+      moveToGroup: "Move to group",
+      removeFromGroup: "Remove from group",
+      deleteChat: "Delete chat",
+      chatActions: "Chat options",
+      chatTitle: "Chat title",
+      groupName: "Group name",
+      renameChatDescription: "Use a short title that is easy to recognize.",
+      groupChatDescription: "Keep related conversations together in one group.",
+      deleteChatDescription: "This chat will be removed from your recent history. It cannot be restored from this menu.",
+      cancel: "Cancel",
+      save: "Save",
+      delete: "Delete",
+      chatUpdateError: "Unable to update this chat. Please try again."
     }
   };
 
@@ -195,6 +231,7 @@
   var qrScannerRunning = false;
   var qrTouchpointLoading = false;
   var pendingQrTouchpoint = null;
+  var pendingChatAction = null;
 
   function setQrStatus(key, className) {
     var $status = $("#leobot_qr_status");
@@ -857,7 +894,7 @@
       return;
     }
 
-    sessions.forEach(function (session) {
+    function createChatItem(session) {
       var $text = $("<span>", { class: "leobot-recent-chat-text flex-grow-1" })
         .append($("<span>", {
           class: "leobot-recent-chat-title",
@@ -869,9 +906,9 @@
           text: formatRecentChatTime(session.updatedAt),
         }));
 
-      $("<button>", {
+      var $openButton = $("<button>", {
         type: "button",
-        class: "leobot-recent-chat-item" +
+        class: "leobot-recent-chat-item flex-grow-1" +
           (session.id === activeId ? " is-active" : ""),
         "data-chat-session-id": session.id,
         "aria-current": session.id === activeId ? "page" : null,
@@ -880,9 +917,156 @@
           class: "bi bi-chat-left-text",
           "aria-hidden": "true",
         }))
-        .append($text)
-        .appendTo($container);
+        .append($text);
+
+      function menuItem(action, labelKey, iconClass, danger) {
+        return $("<li>").append($("<button>", {
+          type: "button",
+          class: "dropdown-item d-flex align-items-center gap-2" +
+            (danger ? " text-danger" : ""),
+          "data-chat-action": action,
+          "data-chat-session-id": session.id,
+        })
+          .append($("<i>", {
+            class: "bi " + iconClass,
+            "aria-hidden": "true",
+          }))
+          .append($("<span>", { text: window.leoUiText(labelKey) })));
+      }
+
+      var $menu = $("<ul>", {
+        class: "dropdown-menu dropdown-menu-end shadow-sm leobot-recent-chat-menu",
+      })
+        .append(menuItem("rename", "renameChat", "bi-pencil-square"))
+        .append(menuItem(
+          "pin",
+          session.pinned ? "unpinChat" : "pinChat",
+          session.pinned ? "bi-pin-angle-fill" : "bi-pin-angle"
+        ))
+        .append(menuItem("group", "moveToGroup", "bi-folder-symlink"))
+        .append(session.group
+          ? menuItem("ungroup", "removeFromGroup", "bi-folder-minus")
+          : null)
+        .append($("<li>").append($("<hr>", { class: "dropdown-divider" })))
+        .append(menuItem("delete", "deleteChat", "bi-trash3", true));
+
+      return $("<div>", {
+        class: "leobot-recent-chat-row d-flex align-items-center gap-1",
+      })
+        .append($openButton)
+        .append($("<div>", { class: "dropdown" })
+          .append($("<button>", {
+            type: "button",
+            class: "btn leobot-recent-chat-menu-button",
+            "data-bs-toggle": "dropdown",
+            "aria-expanded": "false",
+            "aria-label": window.leoUiText("chatActions"),
+          }).append($("<i>", {
+            class: "bi bi-three-dots",
+            "aria-hidden": "true",
+          })))
+          .append($menu));
+    }
+
+    function appendGroup(key, title, groupSessions, iconClass) {
+      if (!groupSessions.length) return;
+      var $group = $("<section>", {
+        class: "leobot-recent-chat-group",
+        "data-chat-group": key,
+      });
+      var $heading = $("<div>", {
+        class: "leobot-recent-chat-group-heading",
+      });
+      if (iconClass) {
+        $heading.append($("<i>", {
+          class: "bi " + iconClass,
+          "aria-hidden": "true",
+        }));
+      }
+      $heading.append($("<span>", { text: title }));
+      $group.append($heading);
+      groupSessions.forEach(function (session) {
+        $group.append(createChatItem(session));
+      });
+      $container.append($group);
+    }
+
+    var pinned = sessions.filter(function (session) {
+      return session.pinned === true;
     });
+    var unpinned = sessions.filter(function (session) {
+      return session.pinned !== true;
+    });
+    var grouped = {};
+    var ungrouped = [];
+    unpinned.forEach(function (session) {
+      var group = typeof session.group === "string" ? session.group.trim() : "";
+      if (group) {
+        if (!grouped[group]) grouped[group] = [];
+        grouped[group].push(session);
+      } else {
+        ungrouped.push(session);
+      }
+    });
+
+    appendGroup("pinned", window.leoUiText("pinnedChats"), pinned, "bi-pin-angle-fill");
+    Object.keys(grouped).sort(function (left, right) {
+      return left.localeCompare(right);
+    }).forEach(function (groupName) {
+      appendGroup("group-" + groupName, groupName, grouped[groupName], "bi-folder");
+    });
+    appendGroup("recent", window.leoUiText("recentChats"), ungrouped, "bi-clock-history");
+  }
+
+  function openChatActionModal(action, sessionId) {
+    var sessions = typeof window.getLeoRecentChats === "function"
+      ? window.getLeoRecentChats()
+      : [];
+    var session = sessions.find(function (item) {
+      return item.id === sessionId;
+    });
+    if (!session) return;
+
+    pendingChatAction = { action: action, sessionId: sessionId };
+    var isDelete = action === "delete";
+    var isGroup = action === "group";
+    var titleKey = isDelete
+      ? "deleteChat"
+      : (isGroup ? "moveToGroup" : "renameChat");
+    var descriptionKey = isDelete
+      ? "deleteChatDescription"
+      : (isGroup ? "groupChatDescription" : "renameChatDescription");
+
+    $("#leobotChatActionTitle").text(window.leoUiText(titleKey));
+    $("#leobot_chat_action_description").text(window.leoUiText(descriptionKey));
+    $("#leobot_chat_action_input_wrap").toggleClass("d-none", isDelete);
+    $("#leobot_chat_action_label").text(
+      window.leoUiText(isGroup ? "groupName" : "chatTitle")
+    );
+    $("#leobot_chat_action_input")
+      .attr("maxlength", isGroup ? "80" : "128")
+      .attr("required", isDelete ? null : "required")
+      .val(isGroup ? (session.group || "") : (session.title || ""));
+    $("#leobot_chat_action_submit")
+      .removeClass("btn-primary btn-danger")
+      .addClass(isDelete ? "btn-danger" : "btn-primary")
+      .text(window.leoUiText(isDelete ? "delete" : "save"))
+      .prop("disabled", false);
+
+    if (window.bootstrap && window.bootstrap.Modal) {
+      var modal = window.bootstrap.Modal.getOrCreateInstance(
+        document.getElementById("leobot_chat_action_modal")
+      );
+      modal.show();
+      window.setTimeout(function () {
+        if (!isDelete) $("#leobot_chat_action_input").trigger("focus").trigger("select");
+      }, 150);
+    }
+  }
+
+  function reportChatActionError(error) {
+    console.warn("LEO chat action failed.", error);
+    window.alert(window.leoUiText("chatUpdateError"));
   }
 
   function updateMobileChatViewport() {
@@ -1023,7 +1207,10 @@
       }
       window.setTimeout(renderRecentChats, 100);
     });
-    $("#leobot_recent_chats").on("click", "[data-chat-session-id]", function () {
+    $("#leobot_recent_chats").on(
+      "click",
+      ".leobot-recent-chat-item[data-chat-session-id]",
+      function () {
       var sessionId = $(this).attr("data-chat-session-id");
       if (typeof window.loadLeoChatSession === "function") {
         window.loadLeoChatSession(sessionId);
@@ -1035,6 +1222,91 @@
           window.bootstrap.Offcanvas) {
         window.bootstrap.Offcanvas.getOrCreateInstance(offcanvasElement).hide();
       }
+    });
+    $("#leobot_recent_chats").on(
+      "click",
+      "[data-chat-action][data-chat-session-id]",
+      function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        var action = $(this).attr("data-chat-action");
+        var sessionId = $(this).attr("data-chat-session-id");
+        var dropdownToggle = $(this)
+          .closest(".dropdown")
+          .find("[data-bs-toggle='dropdown']")[0];
+        if (dropdownToggle && window.bootstrap &&
+            window.bootstrap.Dropdown) {
+          window.bootstrap.Dropdown.getOrCreateInstance(dropdownToggle).hide();
+        }
+        var session = (window.getLeoRecentChats ? window.getLeoRecentChats() : [])
+          .find(function (item) { return item.id === sessionId; });
+        if (action === "pin" && session &&
+            typeof window.updateLeoChatSession === "function") {
+          Promise.resolve(window.updateLeoChatSession(sessionId, {
+            pinned: session.pinned !== true,
+          })).catch(reportChatActionError);
+          return;
+        }
+        if (action === "ungroup" &&
+            typeof window.updateLeoChatSession === "function") {
+          Promise.resolve(window.updateLeoChatSession(sessionId, { group: "" }))
+            .catch(reportChatActionError);
+          return;
+        }
+        openChatActionModal(action, sessionId);
+      }
+    );
+    $("#leobot_chat_action_form").on("submit", function (event) {
+      event.preventDefault();
+      if (!pendingChatAction) return;
+      var action = pendingChatAction.action;
+      var sessionId = pendingChatAction.sessionId;
+      var wasActive = action === "delete" &&
+        typeof window.getActiveLeoChatSessionId === "function" &&
+        window.getActiveLeoChatSessionId() === sessionId;
+      var input = $("#leobot_chat_action_input");
+      var value = input.val().trim();
+      if (action !== "delete" && !value) {
+        input[0].setCustomValidity(window.leoUiText(
+          action === "group" ? "groupName" : "chatTitle"
+        ));
+        input[0].reportValidity();
+        return;
+      }
+
+      $("#leobot_chat_action_submit").prop("disabled", true);
+      var operation;
+      if (action === "delete" &&
+          typeof window.archiveLeoChatSession === "function") {
+        operation = window.archiveLeoChatSession(sessionId);
+      } else if (typeof window.updateLeoChatSession === "function") {
+        operation = window.updateLeoChatSession(
+          sessionId,
+          action === "group" ? { group: value } : { title: value }
+        );
+      }
+
+      Promise.resolve(operation).then(function (result) {
+        if (result === false) throw new Error("Chat session was not archived.");
+        if (wasActive && typeof window.startNewLeoChat === "function") {
+          window.startNewLeoChat();
+        }
+        var modalElement = document.getElementById("leobot_chat_action_modal");
+        if (window.bootstrap && window.bootstrap.Modal && modalElement) {
+          window.bootstrap.Modal.getOrCreateInstance(modalElement).hide();
+        }
+        pendingChatAction = null;
+      }).catch(function (error) {
+        $("#leobot_chat_action_submit").prop("disabled", false);
+        reportChatActionError(error);
+      });
+    });
+    $("#leobot_chat_action_input").on("input", function () {
+      this.setCustomValidity("");
+    });
+    $("#leobot_chat_action_modal").on("hidden.bs.modal", function () {
+      pendingChatAction = null;
+      $("#leobot_chat_action_submit").prop("disabled", false);
     });
     $(document).on("click", "#leobot_google_signout_button", function (event) {
       event.preventDefault();

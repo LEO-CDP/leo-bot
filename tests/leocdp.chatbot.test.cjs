@@ -133,6 +133,63 @@ for (const [language, expected] of [
   });
 }
 
+test("recent chat updates persist pin, group, and custom title locally", async () => {
+  const chat = setupChat();
+  const storage = new Map();
+  const requestPayloads = [];
+  chat.context.window.localStorage = {
+    getItem(key) {
+      return storage.has(key) ? storage.get(key) : null;
+    },
+    setItem(key, value) {
+      storage.set(key, value);
+    },
+  };
+  chat.context.$.ajax = options => {
+    requestPayloads.push(JSON.parse(options.data));
+    return Promise.resolve({ session: requestPayloads.at(-1) });
+  };
+  chat.context.BASE_URL_CHAT_SESSIONS =
+    "https://leobot.test/_leoai/chat-sessions";
+  chat.context.recentChatSessionStore.visitorId = "visitor";
+  chat.context.recentChatSessionStore.write([{
+    id: "chat_test",
+    title: "Original title",
+    createdAt: 1,
+    updatedAt: 1,
+    messages: [],
+  }]);
+
+  await chat.context.recentChatSessionStore.update("chat_test", {
+    title: "A useful title",
+    pinned: true,
+    group: "AI campaign",
+  });
+
+  const saved = JSON.parse(storage.get("leobot_recent_chats_visitor"))[0];
+  assert.equal(saved.title, "A useful title");
+  assert.equal(saved.pinned, true);
+  assert.equal(saved.group, "AI campaign");
+  assert.equal(saved.titleCustomized, true);
+  assert.deepEqual(requestPayloads, [{
+    visitor_id: "visitor",
+    title: "A useful title",
+    pinned: true,
+    group: "AI campaign",
+  }]);
+
+  chat.context.recentChatSessionStore.captureMessages = () => [{
+    human: true,
+    text: "A different automatic title",
+  }];
+  chat.context.recentChatSessionStore.activeSessionId = "chat_test";
+  chat.context.recentChatSessionStore.saveCurrent();
+  assert.equal(
+    JSON.parse(storage.get("leobot_recent_chats_visitor"))[0].title,
+    "A useful title"
+  );
+});
+
 test("QR greeting includes the touchpoint name and full_url", () => {
   const chat = setupChat();
   const greeting = chat.context.getGreetingMessage(

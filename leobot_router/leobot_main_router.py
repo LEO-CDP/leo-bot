@@ -23,6 +23,7 @@ from leoai.geo_place_events import wait_for_geo_places_ready
 from leoai.chat_response_cache import ChatResponseCache
 from leoai.ai_intent_detection import IntentDetector, IntentType, RequestContext
 from leoai.leo_datamodel import (
+    ChatSessionUpdateRequest,
     GeolocationTouchpointRequest,
     GooglePopupCallbackRequest,
     GoogleSignOutRequest,
@@ -91,6 +92,19 @@ def _validate_visitor_id(visitor_id: str) -> str:
     ):
         raise ValueError("Invalid visitor_id.")
     return visitor_id
+
+
+def _validate_chat_session_id(chat_session_id: str) -> str:
+    if (
+        not chat_session_id
+        or len(chat_session_id) > 64
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in chat_session_id
+        )
+    ):
+        raise ValueError("Invalid chat session.")
+    return chat_session_id
 
 
 def _google_redirect_details() -> tuple[str, str]:
@@ -357,13 +371,7 @@ async def get_chat_session(
     """Return one transcript after constraining it to the requested visitor."""
     try:
         visitor_id = _validate_visitor_id(visitor_id)
-        if (
-            not chat_session_id
-            or len(chat_session_id) > 64
-            or not all(character.isalnum() or character in "-_"
-                       for character in chat_session_id)
-        ):
-            raise ValueError("Invalid chat_session_id.")
+        chat_session_id = _validate_chat_session_id(chat_session_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid chat session.")
     messages = await rag_agent.db.get_chat_session_messages(
@@ -376,6 +384,63 @@ async def get_chat_session(
         "id": chat_session_id,
         "messages": messages,
     }
+
+
+@router.patch("/_leoai/chat-sessions/{chat_session_id}")
+async def update_chat_session(
+    chat_session_id: str,
+    payload: ChatSessionUpdateRequest,
+):
+    """Rename, pin, or group a chat session owned by the requested visitor."""
+    try:
+        visitor_id = _validate_visitor_id(payload.visitor_id)
+        chat_session_id = _validate_chat_session_id(chat_session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    fields = set(payload.model_fields_set)
+    if not fields.intersection({"title", "pinned", "group"}):
+        raise HTTPException(status_code=400, detail="No chat session update supplied.")
+
+    title = payload.title.strip() if payload.title is not None else None
+    if "title" in fields and not title:
+        raise HTTPException(status_code=400, detail="Chat title cannot be empty.")
+    if "pinned" in fields and payload.pinned is None:
+        raise HTTPException(status_code=400, detail="Pinned must be a boolean.")
+
+    group = payload.group.strip() if payload.group is not None else None
+    clear_group = "group" in fields and not group
+    updated = await rag_agent.db.update_chat_session(
+        visitor_id,
+        chat_session_id,
+        title=title,
+        pinned=payload.pinned if "pinned" in fields else None,
+        group=group if not clear_group else None,
+        clear_group=clear_group,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return {"visitor_id": visitor_id, "session": updated}
+
+
+@router.delete("/_leoai/chat-sessions/{chat_session_id}")
+async def archive_chat_session(
+    chat_session_id: str,
+    visitor_id: str = Query(..., min_length=1, max_length=255),
+):
+    """Archive a visitor's chat session so it disappears from recent history."""
+    try:
+        visitor_id = _validate_visitor_id(visitor_id)
+        chat_session_id = _validate_chat_session_id(chat_session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    archived = await rag_agent.db.archive_chat_session(
+        visitor_id, chat_session_id
+    )
+    if not archived:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return {"visitor_id": visitor_id, "id": chat_session_id, "archived": True}
 
 
 @router.get(

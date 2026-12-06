@@ -371,13 +371,18 @@
                 </button>
             </nav>
             <section class="leobot-recent-chats mt-4" aria-labelledby="leobotRecentChatsTitle">
-                <div class="d-flex align-items-center justify-content-between gap-2 px-2 mb-2">
+                <button class="leobot-recent-chats-heading d-flex align-items-center gap-2 w-100 px-2 mb-2"
+                    type="button" data-bs-toggle="collapse" data-bs-target="#leobotRecentChatsPanel"
+                    aria-expanded="true" aria-controls="leobotRecentChatsPanel">
                     <h3 id="leobotRecentChatsTitle" class="leobot-recent-chats-title mb-0"
-                        data-i18n="recentChats">Recent chats</h3>
+                        data-i18n="chatsAndTasks">Chats and tasks</h3>
                     <span class="leobot-recent-chats-count badge rounded-pill text-bg-light">0/20</span>
+                    <i class="bi bi-chevron-down ms-auto leobot-recent-chats-chevron" aria-hidden="true"></i>
+                </button>
+                <div id="leobotRecentChatsPanel" class="collapse show">
+                    <div id="leobot_recent_chats" class="d-flex flex-column"
+                        aria-live="polite"></div>
                 </div>
-                <div id="leobot_recent_chats" class="d-flex flex-column gap-1"
-                    aria-live="polite"></div>
             </section>
             <div class="leobot-navigation-footer mt-auto pt-4">
                 <div class="d-flex align-items-start gap-2 small text-secondary">
@@ -385,6 +390,35 @@
                     <span data-i18n="locationOptional">Location services are optional.</span>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="leobot_chat_action_modal" tabindex="-1"
+        aria-labelledby="leobotChatActionTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <form id="leobot_chat_action_form" class="modal-content border-0 rounded-4 shadow">
+                <div class="modal-header border-0 pb-1">
+                    <h2 id="leobotChatActionTitle" class="modal-title h6 mb-0"></h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"
+                        aria-label="Close"></button>
+                </div>
+                <div class="modal-body pt-2">
+                    <p id="leobot_chat_action_description"
+                        class="small text-secondary mb-3"></p>
+                    <div id="leobot_chat_action_input_wrap">
+                        <label id="leobot_chat_action_label" class="form-label small fw-semibold"
+                            for="leobot_chat_action_input"></label>
+                        <input id="leobot_chat_action_input" class="form-control" type="text"
+                            maxlength="128" autocomplete="off">
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-sm btn-light border"
+                        data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>
+                    <button id="leobot_chat_action_submit" type="submit"
+                        class="btn btn-sm btn-primary" data-i18n="save">Save</button>
+                </div>
+            </form>
         </div>
     </div>
 

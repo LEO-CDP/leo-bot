@@ -154,9 +154,11 @@ class RecentChatSessionStore {
       this.activeSessionId = session.id;
     }
 
-    session.title = titleMessage.text.length > 64
-      ? titleMessage.text.slice(0, 61) + "…"
-      : titleMessage.text;
+    if (!session.titleCustomized) {
+      session.title = titleMessage.text.length > 64
+        ? titleMessage.text.slice(0, 61) + "…"
+        : titleMessage.text;
+    }
     session.updatedAt = now;
     session.messages = messages;
     sessions.sort(function (left, right) {
@@ -183,6 +185,74 @@ class RecentChatSessionStore {
     $(document).trigger("leo:recent-chats");
   }
 
+  update(sessionId, changes) {
+    var sessions = this.read();
+    var session = sessions.find(function (item) {
+      return item.id === sessionId;
+    });
+    if (!session) return Promise.resolve(null);
+
+    if (typeof changes.title === "string" && changes.title.trim()) {
+      session.title = changes.title.trim().slice(0, 128);
+      session.titleCustomized = true;
+    }
+    if (typeof changes.pinned === "boolean") {
+      session.pinned = changes.pinned;
+    }
+    if (Object.prototype.hasOwnProperty.call(changes, "group")) {
+      var group = typeof changes.group === "string"
+        ? changes.group.trim().slice(0, 80)
+        : "";
+      if (group) {
+        session.group = group;
+      } else {
+        delete session.group;
+      }
+    }
+    this.write(sessions);
+
+    if (!this.visitorId ||
+        typeof BASE_URL_CHAT_SESSIONS === "undefined") {
+      return Promise.resolve(session);
+    }
+    var payload = Object.assign({ visitor_id: this.visitorId }, changes);
+    return Promise.resolve($.ajax({
+      type: "PATCH",
+      url: BASE_URL_CHAT_SESSIONS + "/" + encodeURIComponent(sessionId),
+      contentType: "application/json",
+      dataType: "json",
+      data: JSON.stringify(payload),
+    })).then(function (data) {
+      return data.session;
+    }).catch(function (error) {
+      console.warn("Unable to update recent LEO chat on the server.", error);
+      throw error;
+    });
+  }
+
+  archive(sessionId) {
+    var sessions = this.read().filter(function (session) {
+      return session.id !== sessionId;
+    });
+    this.write(sessions);
+    if (this.activeSessionId === sessionId) this.activeSessionId = "";
+
+    if (!this.visitorId ||
+        typeof BASE_URL_CHAT_SESSIONS === "undefined") {
+      return Promise.resolve(true);
+    }
+    return Promise.resolve($.ajax({
+      type: "DELETE",
+      url: BASE_URL_CHAT_SESSIONS + "/" + encodeURIComponent(sessionId),
+      data: { visitor_id: this.visitorId },
+    })).then(function () {
+      return true;
+    }).catch(function (error) {
+      console.warn("Unable to archive recent LEO chat on the server.", error);
+      return false;
+    });
+  }
+
   syncFromServer() {
     if (!this.visitorId ||
         typeof BASE_URL_CHAT_SESSIONS === "undefined") {
@@ -205,6 +275,9 @@ class RecentChatSessionStore {
           createdAt: Date.parse(session.created_at),
           updatedAt: Date.parse(session.updated_at),
           touchpointId: session.touchpoint_id,
+          pinned: session.pinned === true,
+          group: session.group || undefined,
+          titleCustomized: session.renamed === true,
           messages: existing.messages || [],
         };
       });
@@ -314,6 +387,12 @@ window.loadLeoChatSession = function (sessionId) {
     console.error("Unable to restore LEO chat session.", error);
     return false;
   });
+};
+window.updateLeoChatSession = function (sessionId, changes) {
+  return recentChatSessionStore.update(sessionId, changes);
+};
+window.archiveLeoChatSession = function (sessionId) {
+  return recentChatSessionStore.archive(sessionId);
 };
 
 // Track a successful Google sign-in only after the server verifies its token.

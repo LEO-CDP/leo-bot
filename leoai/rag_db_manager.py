@@ -823,27 +823,116 @@ class ChatDBManager:
             rows = await conn.fetch(
                 """
                 SELECT chat_session_id, touchpoint_id, title,
-                       created_at, updated_at
+                       metadata, created_at, updated_at
                 FROM chat_sessions
                 WHERE tenant_id = $1 AND user_id = $2
                   AND status = 'active'
-                ORDER BY updated_at DESC
+                ORDER BY
+                    CASE WHEN metadata ->> 'pinned' = 'true' THEN 1 ELSE 0 END DESC,
+                    updated_at DESC
                 LIMIT $3
                 """,
                 tenant_id,
                 user_id,
                 limit,
             )
-        return [
-            {
+        sessions = []
+        for row in rows:
+            metadata = row["metadata"] or {}
+            if isinstance(metadata, str):
+                metadata = json.loads(metadata)
+            sessions.append({
                 "id": row["chat_session_id"],
                 "title": (row["title"] or "New chat")[:128],
                 "touchpoint_id": row["touchpoint_id"],
+                "pinned": metadata.get("pinned") is True,
+                "group": metadata.get("group"),
+                "renamed": metadata.get("renamed") is True,
                 "created_at": row["created_at"].isoformat(),
                 "updated_at": row["updated_at"].isoformat(),
-            }
-            for row in rows
-        ]
+            })
+        return sessions
+
+    async def update_chat_session(
+        self,
+        user_id: str,
+        chat_session_id: str,
+        *,
+        tenant_id: str = "default",
+        title: str | None = None,
+        pinned: bool | None = None,
+        group: str | None = None,
+        clear_group: bool = False,
+    ) -> dict | None:
+        """Update visitor-owned presentation metadata for one chat session."""
+        metadata_patch: dict[str, object] = {}
+        if pinned is not None:
+            metadata_patch["pinned"] = pinned
+        if group is not None:
+            metadata_patch["group"] = group
+        if title is not None:
+            metadata_patch["renamed"] = True
+
+        async with get_async_pg_conn(tenant_id) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE chat_sessions
+                SET title = COALESCE($4, title),
+                    metadata = CASE
+                        WHEN $6
+                            THEN (metadata || $5::jsonb) - 'group'
+                        ELSE metadata || $5::jsonb
+                    END
+                WHERE tenant_id = $1 AND user_id = $2
+                  AND chat_session_id = $3 AND status = 'active'
+                RETURNING chat_session_id, touchpoint_id, title, metadata,
+                          created_at, updated_at
+                """,
+                tenant_id,
+                user_id,
+                chat_session_id,
+                title,
+                json.dumps(metadata_patch),
+                clear_group,
+            )
+        if not row:
+            return None
+        metadata = row["metadata"] or {}
+        if isinstance(metadata, str):
+            metadata = json.loads(metadata)
+        return {
+            "id": row["chat_session_id"],
+            "title": (row["title"] or "New chat")[:128],
+            "touchpoint_id": row["touchpoint_id"],
+            "pinned": metadata.get("pinned") is True,
+            "group": metadata.get("group"),
+            "renamed": metadata.get("renamed") is True,
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
+
+    async def archive_chat_session(
+        self,
+        user_id: str,
+        chat_session_id: str,
+        *,
+        tenant_id: str = "default",
+    ) -> bool:
+        """Archive one visitor's session while retaining its transcript."""
+        async with get_async_pg_conn(tenant_id) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE chat_sessions
+                SET status = 'archived', updated_at = NOW()
+                WHERE tenant_id = $1 AND user_id = $2
+                  AND chat_session_id = $3 AND status = 'active'
+                RETURNING chat_session_id
+                """,
+                tenant_id,
+                user_id,
+                chat_session_id,
+            )
+        return row is not None
 
     async def get_chat_session_messages(
         self,

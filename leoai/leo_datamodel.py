@@ -72,6 +72,13 @@ class WebQrTouchpointRequest(BaseModel):
 class ResetTouchpointRequest(BaseModel):
     visitor_id: str = Field(..., min_length=1, max_length=255)
 
+
+class ChatSessionUpdateRequest(BaseModel):
+    visitor_id: str = Field(..., min_length=1, max_length=255)
+    title: Optional[str] = Field(None, min_length=1, max_length=128)
+    pinned: Optional[bool] = None
+    group: Optional[str] = Field(None, max_length=80)
+
     
     
 # Data models

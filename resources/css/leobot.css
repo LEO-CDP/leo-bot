@@ -272,12 +272,86 @@ body {
   font-weight: 600;
 }
 
+.leobot-recent-chats-heading {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+
+.leobot-recent-chats-heading:focus-visible {
+  border-radius: 0.6rem;
+  outline: 3px solid rgba(49, 94, 251, 0.18);
+  outline-offset: 2px;
+}
+
+.leobot-recent-chats-chevron {
+  color: var(--leobot-muted);
+  font-size: 0.72rem;
+  transition: transform 0.18s ease;
+}
+
+.leobot-recent-chats-heading[aria-expanded="false"] .leobot-recent-chats-chevron {
+  transform: rotate(-90deg);
+}
+
 #leobot_recent_chats {
-  max-height: min(42vh, 23rem);
-  overflow-y: auto;
   padding-right: 0.2rem;
   scrollbar-color: #cbd5ef transparent;
   scrollbar-width: thin;
+}
+
+.leobot-recent-chat-group + .leobot-recent-chat-group {
+  margin-top: 0.55rem;
+}
+
+.leobot-recent-chat-group {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(31, 49, 89, 0.07);
+  border-radius: 0.8rem;
+  box-shadow: 0 0.2rem 0.8rem rgba(29, 48, 92, 0.035);
+  padding: 0.35rem 0.35rem 0.25rem;
+}
+
+.leobot-recent-chat-group[data-chat-group="pinned"] {
+  background: rgba(49, 94, 251, 0.055);
+  border-color: rgba(49, 94, 251, 0.14);
+}
+
+.leobot-recent-chat-group[data-chat-group^="group-"] {
+  background: rgba(248, 250, 252, 0.92);
+  border-left: 3px solid #94a3b8;
+}
+
+.leobot-recent-chat-group[data-chat-group="recent"] {
+  background: #fff;
+  border-color: rgba(31, 49, 89, 0.09);
+}
+
+.leobot-recent-chat-group-heading {
+  align-items: center;
+  color: #475467;
+  display: flex;
+  font-size: 0.65rem;
+  font-weight: 800;
+  gap: 0.45rem;
+  letter-spacing: 0.075em;
+  padding: 0.35rem 0.45rem 0.4rem;
+  text-transform: uppercase;
+}
+
+.leobot-recent-chat-group[data-chat-group="pinned"] .leobot-recent-chat-group-heading {
+  color: var(--leobot-primary-dark);
+}
+
+.leobot-recent-chat-row {
+  border-radius: 0.8rem;
+  position: relative;
+}
+
+.leobot-recent-chat-row:hover,
+.leobot-recent-chat-row:focus-within {
+  background: rgba(49, 94, 251, 0.045);
 }
 
 .leobot-recent-chat-item {
@@ -320,6 +394,53 @@ body {
   min-width: 0;
 }
 
+.leobot-recent-chat-menu-button {
+  align-items: center;
+  border: 0;
+  border-radius: 0.65rem;
+  color: #7c879c;
+  display: inline-flex;
+  height: 2rem;
+  justify-content: center;
+  opacity: 0.55;
+  padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  width: 2rem;
+}
+
+.leobot-recent-chat-row:hover .leobot-recent-chat-menu-button,
+.leobot-recent-chat-row:focus-within .leobot-recent-chat-menu-button,
+.leobot-recent-chat-menu-button:focus-visible,
+.leobot-recent-chat-menu-button[aria-expanded="true"] {
+  background: #eef2ff;
+  color: var(--leobot-primary);
+  opacity: 1;
+}
+
+.leobot-recent-chat-menu {
+  border: 1px solid rgba(31, 49, 89, 0.08);
+  border-radius: 0.8rem;
+  min-width: 13rem;
+  padding: 0.35rem;
+  z-index: 1060;
+}
+
+.leobot-recent-chat-menu .dropdown-item {
+  border-radius: 0.55rem;
+  font-size: 0.82rem;
+  min-height: 2.25rem;
+  padding: 0.45rem 0.65rem;
+}
+
+.leobot-recent-chat-menu .dropdown-item .bi {
+  color: #7c879c;
+  font-size: 0.9rem;
+}
+
+.leobot-recent-chat-menu .dropdown-item.text-danger .bi {
+  color: currentColor;
+}
+
 .leobot-recent-chat-title {
   display: block;
   font-size: 0.84rem;
@@ -348,17 +469,18 @@ body {
 .leobot-mobile-nav-item {
   align-items: center;
   border: 1px solid transparent;
-  border-radius: 0.85rem;
+  border-radius: 0.75rem;
   color: var(--leobot-ink);
   display: flex;
   font-weight: 600;
-  min-height: 3.5rem;
-  padding: 0.85rem 1rem;
+  font-size: 0.9rem;
+  min-height: 2.9rem;
+  padding: 0.55rem 0.75rem;
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease;
-    gap: 0.85rem;
+  gap: 0.7rem;
 }
 
 .leobot-mobile-nav-item:hover,
@@ -378,16 +500,16 @@ body {
 .leobot-navigation-icon {
   align-items: center;
   background: rgba(49, 94, 251, 0.08);
-  border-radius: 0.7rem;
+  border-radius: 0.6rem;
   display: inline-flex;
-  flex: 0 0 2.25rem;
-  height: 2.25rem;
+  flex: 0 0 2rem;
+  height: 2rem;
   justify-content: center;
-  width: 2.25rem;
+  width: 2rem;
 }
 
 .leobot-navigation-icon .bi {
-  font-size: 1.05rem;
+  font-size: 0.95rem;
 }
 
 .leobot-navigation-arrow {
