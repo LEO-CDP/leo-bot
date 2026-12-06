@@ -134,6 +134,26 @@
       const formatDate = (value) => value
         ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
         : "—";
+      const formatDateOnly = (value) => value
+        ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(value))
+        : "—";
+      const formatDecimal = (value, maximumFractionDigits = 2) => value == null
+        ? "—"
+        : new Intl.NumberFormat(locale(), { maximumFractionDigits }).format(Number(value));
+      const formatArea = (value) => value == null ? "—" : `${formatDecimal(value)} m²`;
+      const isMonetaryKey = (key) => /(price|cost|value|revenue|receivable|cash|margin|budget)/i.test(key)
+        && !/(pct|percent|percentage|version|id)/i.test(key);
+      const isPercentKey = (key) => /(pct|percent|percentage|rate|ratio)/i.test(key);
+      const structuredIcon = (key) => {
+        if (/date|time|at$/.test(key)) return "bi-calendar-event";
+        if (isMonetaryKey(key)) return "bi-cash-coin";
+        if (isPercentKey(key)) return "bi-percent";
+        if (/area|m2/.test(key)) return "bi-bounding-box";
+        if (/source|citation|record/.test(key)) return "bi-link-45deg";
+        if (/owner|review|actor|approved/.test(key)) return "bi-person-check";
+        if (/status|quality/.test(key)) return "bi-patch-check";
+        return "bi-info-circle";
+      };
       function applyStaticTranslations() {
         document.documentElement.lang = state.language;
         document.title = `${t("tenantKnowledgeManagement")} · LEO`;
@@ -329,7 +349,11 @@
         if (key.includes("status") || key === "status") return chip(value);
         if (typeof value === "boolean") return escapeHtml(humanize(String(value)));
         if (typeof value === "number" || ["value","asking_price"].includes(key)) return escapeHtml(compactNumber(value));
-        if (value && typeof value === "object") return `<code class="small">${escapeHtml(JSON.stringify(value))}</code>`;
+        if (Array.isArray(value)) return `<span class="badge text-bg-light border"><i class="bi bi-list-ul me-1" aria-hidden="true"></i>${compactNumber(value.length)} ${escapeHtml(t("items"))}</span>`;
+        if (value && typeof value === "object") {
+          const count = Object.keys(value).length;
+          return `<span class="badge text-bg-light border"><i class="bi bi-layout-text-window-reverse me-1" aria-hidden="true"></i>${compactNumber(count)} ${escapeHtml(t("fields"))}</span>`;
+        }
         return escapeHtml(value == null || value === "" ? "—" : value);
       }
       async function loadList() {
@@ -400,22 +424,62 @@
         }
       }
 
-      function renderJsonList(value) {
+      function structuredValue(value, key = "") {
+        if (value == null || value === "") return "—";
+        if (key.endsWith("_at") || key.endsWith("_date")) return formatDate(value);
+        if (key === "period_start" || key === "period_end") return formatDateOnly(value);
+        if (isMonetaryKey(key)) {
+          return formatMoney(value, "VND");
+        }
+        if (isPercentKey(key)) return `${formatDecimal(value)}%`;
+        if (key.endsWith("_m2")) return formatArea(value);
+        if (typeof value === "boolean") return humanize(String(value));
+        if (["status", "approval_status", "visibility_scope", "inventory_status", "verification_status", "quality_status", "data_status"].includes(key)) {
+          return humanize(value);
+        }
+        if (Array.isArray(value)) return value.map(item => humanize(item)).join(" · ");
+        if (typeof value === "object") {
+          return Object.entries(value)
+            .map(([nestedKey, nestedValue]) => `${humanize(nestedKey)}: ${structuredValue(nestedValue, nestedKey)}`)
+            .join(" · ");
+        }
+        return String(value);
+      }
+
+      function renderStructuredData(value) {
+        if (!value || (typeof value === "object" && !Object.keys(value).length)) {
+          return `<span class="text-secondary">—</span>`;
+        }
         if (Array.isArray(value)) {
-          return value.length
-            ? `<ul class="mb-0 ps-3">${value.map(item => `<li>${escapeHtml(
-                typeof item === "object" ? JSON.stringify(item) : item
-              )}</li>`).join("")}</ul>`
-            : `<span class="text-secondary">—</span>`;
+          return `<ul class="insight-list">${value.map((item, index) => `
+            <li>
+              <i class="bi bi-dot text-primary fs-4" aria-hidden="true"></i>
+              <div>${typeof item === "object"
+                ? renderStructuredData(item)
+                : escapeHtml(structuredValue(item))
+              }</div>
+            </li>`).join("")}</ul>`;
         }
-        if (value && typeof value === "object") {
-          return `<dl class="row g-2 mb-0">${Object.entries(value).map(([key, item]) => `
-            <dt class="col-sm-4 text-secondary small">${escapeHtml(humanize(key))}</dt>
-            <dd class="col-sm-8 mb-0">${escapeHtml(
-              typeof item === "object" ? JSON.stringify(item) : item ?? "—"
-            )}</dd>`).join("")}</dl>`;
-        }
-        return `<span>${escapeHtml(value ?? "—")}</span>`;
+        if (typeof value !== "object") return escapeHtml(structuredValue(value));
+        return `<div class="structured-grid">${Object.entries(value).map(([key, item]) => `
+          <div class="structured-item">
+            <div class="structured-item-label"><i class="bi ${structuredIcon(key)}" aria-hidden="true"></i>${escapeHtml(humanize(key))}</div>
+            <div class="structured-item-value">${escapeHtml(structuredValue(item, key))}</div>
+          </div>`).join("")}</div>`;
+      }
+
+      function detailItem(label, value, icon = "bi-info-circle") {
+        return `<div class="detail-item">
+          <span class="detail-item-label"><i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}</span>
+          <div class="detail-item-value">${escapeHtml(value ?? "—")}</div>
+        </div>`;
+      }
+
+      function detailSection(title, icon, content, columns = "") {
+        return `<section class="detail-section ${columns}">
+          <div class="detail-section-header"><i class="bi ${icon} text-primary" aria-hidden="true"></i><h3 class="h6 mb-0">${escapeHtml(title)}</h3></div>
+          <div class="detail-section-body">${content}</div>
+        </section>`;
       }
 
       function renderExecutiveBrief(data) {
@@ -458,17 +522,22 @@
               </section>
             </div>
             ${[
-              ["materialChanges", "bi-graph-up-arrow", content.material_changes],
-              ["keyRisks", "bi-exclamation-triangle", content.risks],
-              ["decisionsRequired", "bi-check2-square", content.decisions_required]
-            ].map(([titleKey, icon, value]) => `
+              ["materialChanges", "bi-graph-up-arrow", "material"],
+              ["keyRisks", "bi-exclamation-triangle", "risk"],
+              ["decisionsRequired", "bi-check2-square", "list"]
+            ].map(([titleKey, icon, kind]) => `
               <div class="col-12 col-xl-4">
                 <section class="panel h-100">
                   <div class="panel-header d-flex align-items-center gap-2">
                     <i class="bi ${icon} text-primary fs-5" aria-hidden="true"></i>
                     <h3 class="h6 mb-0">${escapeHtml(t(titleKey))}</h3>
                   </div>
-                  <div class="panel-body executive-json-list">${renderJsonList(value || [])}</div>
+                  <div class="panel-body executive-json-list">${renderExecutiveInsights(
+                    titleKey === "materialChanges" ? content.material_changes
+                      : titleKey === "keyRisks" ? content.risks
+                      : content.decisions_required,
+                    kind
+                  )}</div>
                 </section>
               </div>`).join("")}
             <div class="col-12">
@@ -481,6 +550,42 @@
               </section>
             </div>
           </div>`;
+      }
+
+      function renderExecutiveInsights(items, kind) {
+        if (!Array.isArray(items) || !items.length) {
+          return `<span class="text-secondary">—</span>`;
+        }
+        if (kind === "list") {
+          return `<ul class="insight-list">${items.map(item => `
+            <li><i class="bi bi-check2-circle text-primary mt-1" aria-hidden="true"></i><span>${escapeHtml(item)}</span></li>
+          `).join("")}</ul>`;
+        }
+        return `<div class="d-flex flex-column gap-2">${items.map(item => {
+          const isRisk = kind === "risk";
+          const metricFormatter = (value) => {
+            if (value == null) return t("missingValue");
+            if (Math.abs(Number(value)) >= 1_000_000) return formatMoney(value, "VND");
+            if (String(item.title || "").includes("%")) return `${formatDecimal(value)}%`;
+            return compactNumber(value);
+          };
+          return `<div class="insight-card">
+            <div class="d-flex align-items-start gap-2">
+              <span class="insight-card-icon"><i class="bi ${isRisk ? "bi-shield-exclamation" : "bi-graph-up-arrow"}" aria-hidden="true"></i></span>
+              <div class="min-w-0">
+                <strong class="d-block">${escapeHtml(item.title)}</strong>
+                ${isRisk
+                  ? `<div class="mt-1">${chip(item.severity)}</div><div class="small text-secondary mt-2">${escapeHtml(t("ownerUnit"))}: ${escapeHtml(item.owner || "—")}</div>`
+                  : `<div class="d-flex flex-wrap gap-2 mt-2">
+                      <span class="badge text-bg-light border">${escapeHtml(t("actualValue"))}: ${escapeHtml(metricFormatter(item.value))}</span>
+                      <span class="badge text-bg-light border">${escapeHtml(t("targetValue"))}: ${escapeHtml(metricFormatter(item.target))}</span>
+                      <span class="badge ${Number(item.variance) >= 0 ? "text-bg-success" : "text-bg-danger"}">${Number(item.variance) >= 0 ? "+" : ""}${escapeHtml(metricFormatter(item.variance))}</span>
+                    </div>`
+                }
+              </div>
+            </div>
+          </div>`;
+        }).join("")}</div>`;
       }
 
       function renderInvestmentPipeline(data) {
@@ -535,6 +640,12 @@
               <div class="col-12">
                 <div class="d-flex flex-wrap gap-2">${chip(opportunity.status)}${chip(opportunity.verification_status)}</div>
                 <p class="text-secondary mt-3 mb-0">${escapeHtml(opportunity.address)}</p>
+                <div class="detail-grid mt-3">
+                  ${detailItem(t("askingPrice"), formatMoney(opportunity.asking_price, opportunity.currency), "bi-cash-coin")}
+                  ${detailItem(t("landArea"), formatArea(opportunity.land_area_m2), "bi-bounding-box")}
+                  ${detailItem(t("legalEntity"), opportunity.legal_entity_code, "bi-buildings")}
+                  ${detailItem(t("ownerUnit"), opportunity.owner_unit, "bi-people")}
+                </div>
               </div>
               <div class="col-12">
                 <ul class="nav nav-pills gap-2 mb-3" role="tablist">
@@ -560,8 +671,8 @@
                             · ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(scenario.calculated_at))}
                           </div>
                           <div class="row g-3">
-                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("assumptions"))}</h4>${renderJsonList(scenario.assumptions)}</div>
-                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("results"))}</h4>${renderJsonList(scenario.results)}</div>
+                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("assumptions"))}</h4>${renderStructuredData(scenario.assumptions)}</div>
+                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("results"))}</h4>${renderStructuredData(scenario.results)}</div>
                           </div>
                         </div>
                       </div>`).join("") : `<p class="text-secondary">${escapeHtml(t("noScenarios"))}</p>`}
@@ -579,11 +690,20 @@
                             · ${escapeHtml(t("reviewer"))}: ${escapeHtml(report.reviewed_by || report.approved_by || report.submitted_by || "—")}
                           </div>
                           <h4 class="small fw-semibold">${escapeHtml(t("qualitySummary"))}</h4>
-                          <div class="executive-json-list mb-3">${renderJsonList(report.quality_summary)}</div>
+                          <div class="executive-json-list mb-3">${renderStructuredData(report.quality_summary)}</div>
                           <h4 class="small fw-semibold">${escapeHtml(t("sourceSnapshot"))}</h4>
-                          <div class="executive-json-list mb-3">${renderJsonList(report.source_snapshot)}</div>
+                          <div class="executive-json-list mb-3">${renderStructuredData(report.source_snapshot)}</div>
                           <h4 class="small fw-semibold">${escapeHtml(t("citations"))}</h4>
-                          <div class="small">${escapeHtml((report.citation_ids || []).join(", ") || "—")}</div>
+                          <div class="d-grid gap-2">${(report.citation_ids || []).length
+                            ? report.citation_ids.map((citation, index) => `
+                              <div class="citation-card">
+                                <i class="bi bi-link-45deg text-primary mt-1" aria-hidden="true"></i>
+                                <div>
+                                  <strong class="small d-block">${escapeHtml(t("sourceEvidence"))} ${index + 1}</strong>
+                                  <span class="small text-secondary">${escapeHtml(citation)}</span>
+                                </div>
+                              </div>`).join("")
+                            : `<span class="small text-secondary">—</span>`}</div>
                         </div>
                       </div>
                     `).join("") : `<p class="text-secondary">${escapeHtml(t("noReports"))}</p>`}
@@ -625,7 +745,12 @@
                     <div class="col-12 col-md-6">
                       <div class="metric-card h-100">
                         <div class="small text-secondary">${escapeHtml(metric.metric_name)}</div>
-                        <div class="metric-value">${metric.value == null ? escapeHtml(t("missingValue")) : escapeHtml(new Intl.NumberFormat(locale(), {maximumFractionDigits: 2}).format(Number(metric.value)))}</div>
+                        <div class="metric-value">${escapeHtml(formatMetricValue(metric))}</div>
+                        ${metric.previous_value != null || metric.target_value != null ? `
+                          <div class="d-flex flex-wrap gap-1 mb-2">
+                            ${metric.target_value != null ? `<span class="badge text-bg-light border">${escapeHtml(t("targetValue"))}: ${escapeHtml(formatMetricValue(metric, "target_value"))}</span>` : ""}
+                            ${metric.previous_value != null ? `<span class="badge text-bg-light border">${escapeHtml(t("previousValue"))}: ${escapeHtml(formatMetricValue(metric, "previous_value"))}</span>` : ""}
+                          </div>` : ""}
                         <div class="small">
                           ${escapeHtml(t("asOf"))}: ${escapeHtml(formatDate(metric.as_of))}<br>
                           ${escapeHtml(t("source"))}: ${escapeHtml(metric.source_system)} · ${chip(metric.quality_status)}
@@ -636,6 +761,14 @@
               </section>
             </div>`;
         }).join("")}</div>`;
+      }
+
+      function formatMetricValue(metric, field = "value") {
+        const value = metric[field];
+        if (value == null) return t("missingValue");
+        if (metric.unit === "percent") return `${formatDecimal(value)}%`;
+        if (metric.currency) return formatMoney(value, metric.currency);
+        return `${formatDecimal(value)}${metric.unit && metric.unit !== "count" ? ` ${metric.unit}` : ""}`;
       }
 
       async function loadExecutiveWorkspace() {
@@ -720,15 +853,221 @@
         setSidebarOpen(false);
       }
 
+      function detailHero(record, icon, title, subtitle, badges = []) {
+        return `<div class="detail-hero mb-4">
+          <div class="d-flex align-items-start gap-3">
+            <span class="detail-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+            <div class="min-w-0 flex-grow-1">
+              <h2 class="h4 mb-1">${escapeHtml(title)}</h2>
+              <p class="text-secondary mb-2">${escapeHtml(subtitle || "")}</p>
+              <div class="d-flex flex-wrap gap-2">${badges.map(value => chip(value)).join("")}</div>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function detailTabs(tabs) {
+        const tabId = `detail-${Math.random().toString(36).slice(2)}`;
+        return `<ul class="nav nav-pills record-nav-tabs flex-wrap gap-2 mb-3" role="tablist">
+          ${tabs.map((tab, index) => `<li class="nav-item" role="presentation">
+            <button class="nav-link ${index === 0 ? "active" : ""}" type="button" role="tab"
+              data-bs-toggle="tab" data-bs-target="#${tabId}-${index}" aria-selected="${index === 0}">
+              <i class="bi ${tab.icon}" aria-hidden="true"></i>${escapeHtml(tab.label)}
+            </button>
+          </li>`).join("")}
+        </ul>
+        <div class="tab-content">
+          ${tabs.map((tab, index) => `<div id="${tabId}-${index}" class="tab-pane fade ${index === 0 ? "show active" : ""}" role="tabpanel">${tab.content}</div>`).join("")}
+        </div>`;
+      }
+
+      function renderLegalEntityDetail(record) {
+        return detailHero(
+          record,
+          "bi-buildings",
+          record.legal_name,
+          [record.trading_name, record.legal_entity_code].filter(Boolean).join(" · "),
+          [record.status]
+        ) + detailTabs([
+          {
+            label: t("overview"),
+            icon: "bi-grid",
+            content: `<div class="detail-grid">
+              ${detailItem(t("registrationNumber"), record.registration_number, "bi-card-text")}
+              ${detailItem(t("taxId"), record.tax_code, "bi-receipt")}
+              ${detailItem(t("currency"), record.default_currency, "bi-cash-coin")}
+              ${detailItem(t("timezone"), record.timezone, "bi-clock")}
+              ${detailItem(t("country"), record.country, "bi-globe2")}
+              ${detailItem(t("parent"), record.parent_legal_entity_code || "—", "bi-diagram-3")}
+            </div>`
+          },
+          {
+            label: t("metadata"),
+            icon: "bi-braces-asterisk",
+            content: renderStructuredData(record.metadata)
+          },
+          {
+            label: t("timeline"),
+            icon: "bi-clock-history",
+            content: `<div class="detail-grid">
+              ${detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus")}
+              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
+            </div>`
+          }
+        ]);
+      }
+
+      function renderProjectDetail(record) {
+        return detailHero(
+          record,
+          "bi-building-check",
+          record.name,
+          [record.project_code, record.city, record.project_type].filter(Boolean).join(" · "),
+          [record.status, record.sales_approval_status]
+        ) + detailTabs([
+          {
+            label: t("projectOverview"),
+            icon: "bi-building",
+            content: `<div class="row g-3">
+              <div class="col-lg-7">${detailSection(t("location"), "bi-geo-alt", `
+                <div class="detail-grid">
+                  ${detailItem(t("address"), record.address, "bi-pin-map")}
+                  ${detailItem(t("district"), record.district, "bi-map")}
+                  ${detailItem(t("city"), record.city, "bi-buildings")}
+                  ${detailItem(t("region"), record.region_id, "bi-globe-asia-australia")}
+                </div>`)}
+              </div>
+              <div class="col-lg-5">${detailSection(t("ownership"), "bi-shield-check", `
+                <div class="detail-grid">
+                  ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
+                  ${detailItem(t("publishedAt"), formatDate(record.published_at), "bi-calendar-check")}
+                </div>`)}
+              </div>
+              <div class="col-12">${detailSection(t("description"), "bi-card-text", `<p class="mb-0">${escapeHtml(record.description || "—")}</p>`)}</div>
+            </div>`
+          },
+          {
+            label: t("attributes"),
+            icon: "bi-sliders",
+            content: renderStructuredData(record.attributes)
+          },
+          {
+            label: t("sourceLineage"),
+            icon: "bi-diagram-3",
+            content: `<div class="detail-grid">
+              ${detailItem(t("source"), record.source_system, "bi-database")}
+              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text")}
+              ${detailItem(t("sourceUpdated"), formatDate(record.source_updated_at), "bi-arrow-clockwise")}
+            </div>`
+          }
+        ]);
+      }
+
+      function renderOpportunityDetail(record) {
+        return detailHero(
+          record,
+          "bi-bullseye",
+          record.name,
+          [record.opportunity_code, record.address].filter(Boolean).join(" · "),
+          [record.status, record.verification_status]
+        ) + detailTabs([
+          {
+            label: t("investmentSnapshot"),
+            icon: "bi-cash-stack",
+            content: `<div class="detail-grid">
+              ${detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin")}
+              ${detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box")}
+              ${detailItem(t("ownerUnit"), record.owner_unit, "bi-people")}
+              ${detailItem(t("owner"), record.owner_subject, "bi-person-badge")}
+              ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
+              ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg")}
+            </div>`
+          },
+          {
+            label: t("verificationDetails"),
+            icon: "bi-patch-check",
+            content: renderStructuredData(record.attributes)
+          },
+          {
+            label: t("sourceLineage"),
+            icon: "bi-diagram-3",
+            content: `<div class="detail-grid">
+              ${detailItem(t("source"), record.source_system, "bi-database")}
+              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text")}
+              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
+            </div>`
+          }
+        ]);
+      }
+
+      function renderKnowledgeSourceDetail(record) {
+        return detailHero(
+          record,
+          "bi-file-earmark-richtext",
+          record.name,
+          record.code_name || record.uri || "",
+          [record.status, record.approval_status, record.visibility_scope]
+        ) + detailTabs([
+          {
+            label: t("governance"),
+            icon: "bi-shield-check",
+            content: `<div class="detail-grid">
+              ${detailItem(t("approval"), humanize(record.approval_status), "bi-patch-check")}
+              ${detailItem(t("visibility"), humanize(record.visibility_scope), "bi-eye")}
+              ${detailItem(t("ingestion"), humanize(record.status), "bi-arrow-repeat")}
+              ${detailItem(t("ownerUnit"), record.owner_unit, "bi-people")}
+              ${detailItem(t("approvedBy"), record.approved_by, "bi-person-check")}
+              ${detailItem(t("approvedAt"), formatDate(record.approved_at), "bi-calendar-check")}
+              ${detailItem(t("effectiveFrom"), formatDate(record.effective_from), "bi-calendar-event")}
+              ${detailItem(t("effectiveUntil"), formatDate(record.effective_until), "bi-calendar-x")}
+            </div>`
+          },
+          {
+            label: t("contentDetails"),
+            icon: "bi-file-text",
+            content: `<div class="detail-grid">
+              ${detailItem(t("sourceType"), humanize(record.source_type), "bi-file-earmark")}
+              ${detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history")}
+              ${detailItem(t("chunks"), compactNumber(record.chunk_count), "bi-columns-gap")}
+              ${detailItem(t("uploader"), record.user_id, "bi-person")}
+              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-lock")}
+              ${detailItem(t("checksum"), record.checksum_sha256 ? `${record.checksum_sha256.slice(0, 12)}…` : "—", "bi-fingerprint")}
+            </div>`
+          },
+          {
+            label: t("relationships"),
+            icon: "bi-link-45deg",
+            content: `<div class="detail-grid">
+              ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
+              ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-building")}
+              ${detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye")}
+            </div>`
+          },
+          {
+            label: t("metadata"),
+            icon: "bi-layout-text-window-reverse",
+            content: renderStructuredData(record.metadata)
+          }
+        ]);
+      }
+
+      function renderGenericDetail(record) {
+        const title = record.name || record.metric_name || record.metric_code || humanize(record.action) || t("recordDetail");
+        return detailHero(record, "bi-file-earmark-text", title, "", [record.status].filter(Boolean)) +
+          renderStructuredData(record);
+      }
+
       async function openRecord(record) {
         const config = moduleConfig[state.view];
+        const renderers = {
+          "legal-entities": renderLegalEntityDetail,
+          "projects": renderProjectDetail,
+          "opportunities": renderOpportunityDetail,
+          "knowledge-sources": renderKnowledgeSourceDetail
+        };
         $("record-modal-title").textContent = record.name || record.legal_name || record.metric_code || humanize(record.action) || t("recordDetail");
-        $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.id || ""}`;
-        $("record-modal-body").innerHTML = `<div class="row g-3">${Object.entries(record).map(([key,value]) => `
-          <div class="col-12 col-md-6">
-            <dt class="small text-secondary">${escapeHtml(humanize(key))}</dt>
-            <dd class="mb-0">${cellValue(key,value)}</dd>
-          </div>`).join("")}</div>`;
+        $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || ""}`;
+        $("record-modal-body").innerHTML = (renderers[state.view] || renderGenericDetail)(record);
         const actions = $("record-modal-actions");
         actions.innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
         if (state.view === "knowledge-sources") {
