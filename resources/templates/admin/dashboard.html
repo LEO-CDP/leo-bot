@@ -85,9 +85,10 @@
         <a href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events">
           <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
         </a>
-        <a href="/_leoai/sso/me?sid={{ session_id }}" target="_blank" rel="noopener">
+        <button id="sidebar-account-details" class="workspace-nav-link" type="button"
+          data-bs-toggle="modal" data-bs-target="#identity-modal">
           <i class="bi bi-person-lock" aria-hidden="true"></i><span data-i18n="currentUser">Account</span>
-        </a>
+        </button>
       </nav>
     </aside>
 
@@ -125,7 +126,8 @@
               <span class="user-menu-label">{{ user.name or user.preferred_username or "Admin" }}</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
-              <li><a class="dropdown-item" href="/_leoai/sso/me?sid={{ session_id }}" data-i18n="identityTenant">Account &amp; organization</a></li>
+              <li><button class="dropdown-item" type="button" data-bs-toggle="modal"
+                data-bs-target="#identity-modal" data-i18n="identityTenant">Account &amp; organization</button></li>
               <li><hr class="dropdown-divider"></li>
               <li><a class="dropdown-item text-danger" href="/_leoai/sso/logout?sid={{ session_id }}" data-i18n="signOut">Sign out</a></li>
             </ul>
@@ -509,6 +511,54 @@
     </div>
   </div>
 
+  <div class="modal fade" id="identity-modal" tabindex="-1"
+      aria-labelledby="identity-modal-title" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content identity-modal-content border-0 shadow-lg">
+          <div class="modal-header">
+            <div>
+              <div class="d-flex align-items-center gap-2">
+                <h2 id="identity-modal-title" class="modal-title h5 mb-0" data-i18n="accountOrganization">Account &amp; organization</h2>
+                <span class="badge text-bg-secondary" data-i18n="demoData">Demo</span>
+              </div>
+              <small class="text-secondary" data-i18n="demoIdentityDescription">Basic identity information for this demo workspace.</small>
+            </div>
+            <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close" data-i18n-aria-label="close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="identity-profile d-flex align-items-center gap-3 mb-3">
+              <div class="identity-avatar"><i class="bi bi-person-fill" aria-hidden="true"></i></div>
+              <div class="min-w-0">
+                <strong id="identity-display-name" class="d-block text-truncate">{{ user.name or user.preferred_username or "LEO Development Admin" }}</strong>
+                <small id="identity-email" class="text-secondary d-block text-truncate">{{ user.email or "leo-admin@example.com" }}</small>
+              </div>
+            </div>
+            <dl class="identity-details mb-0">
+              <div>
+                <dt data-i18n="identityUsername">Username</dt>
+                <dd id="identity-username">{{ user.preferred_username or user.username or "leo-dev-admin" }}</dd>
+              </div>
+              <div>
+                <dt data-i18n="identityOrganization">Organization</dt>
+                <dd id="identity-organization">{{ tenant_id or "enterprise_demo" }}</dd>
+              </div>
+              <div>
+                <dt data-i18n="identityRole">Role</dt>
+                <dd id="identity-role" data-i18n="demoAdministrator">Administrator (demo)</dd>
+              </div>
+              <div>
+                <dt data-i18n="identityStatus">Status</dt>
+                <dd><span class="identity-status-dot" aria-hidden="true"></span><span data-i18n="identityActive">Active</span></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>
+          </div>
+        </div>
+      </div>
+  </div>
+
   <div class="position-fixed bottom-0 end-0 p-3 toast-container-security">
     <div id="app-toast" class="toast align-items-center border-0" role="status" aria-live="polite">
       <div class="d-flex">
@@ -521,6 +571,7 @@
   <!-- All scripts -->
   <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
   <script src="/resources/js/dashboard.i18n.js?_={{ timestamp }}" defer></script>
   <script src="/resources/js/dashboard.js?_={{ timestamp }}" defer></script>
 

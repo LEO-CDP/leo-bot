@@ -34,7 +34,7 @@ def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
     csp = (
         "default-src 'self'; "
         "base-uri 'self'; "
-        "connect-src 'self'; "
+        "connect-src 'self' https://cdn.jsdelivr.net; "
         "frame-ancestors 'none'; "
         "form-action 'self'; "
         "img-src 'self' data: https:; "

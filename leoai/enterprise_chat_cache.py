@@ -12,7 +12,7 @@ from redis import Redis
 from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 
 ENTERPRISE_CHAT_CACHE_TTL_SECONDS = 300
-ENTERPRISE_CHAT_CACHE_VERSION = "v1"
+ENTERPRISE_CHAT_CACHE_VERSION = "v2"
 
 STORE_SCRIPT = """
 if (redis.call('GET', KEYS[1]) or '0') ~= ARGV[1] then

@@ -1417,6 +1417,9 @@
       $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
       $("sidebar-close").addEventListener("click", () => setSidebarOpen(false));
       $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
+      jQuery("#identity-modal").on("shown.bs.modal", function () {
+        jQuery(this).find(".btn-close").trigger("focus");
+      });
       $("tenant-nav-toggle").addEventListener("click", () => {
         const button = $("tenant-nav-toggle");
         const collapsed = button.getAttribute("aria-expanded") === "true";

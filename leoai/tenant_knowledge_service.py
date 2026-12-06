@@ -391,8 +391,10 @@ Act as the Projects & Inventory analyst. Quantify inventory by project and
 status, compare available/hold/reserved/sold positions, identify sales-approval
 or lifecycle blockers, and highlight missing or stale project data. Use a
 compact Markdown table for project-level comparisons when at least two projects
-are relevant. Organize the answer into: portfolio position, material risks or
-blockers, and prioritized next actions. Do not discuss unrelated land deals.
+are relevant. Limit the table to the 8 highest-priority projects and then state
+the total record count separately. Organize the answer into: portfolio position,
+material risks or blockers, and at most 3 prioritized next actions. Never emit a
+partial record to continue on another line. Do not discuss unrelated land deals.
 """,
     },
     "investment_deals": {
@@ -408,8 +410,10 @@ Act as the Land & Investment Deals analyst. Compare opportunity stage,
 verification, asking price, land area, scenarios, and report quality. Separate
 verified facts from assumptions and unresolved diligence. Organize the answer
 into: pipeline summary, economics and assumptions, risks and missing evidence,
-then investment decisions needed. Never imply a valuation or legal approval
-when the supplied facts do not establish one.
+then at most 3 investment decisions needed. Limit any deal table to 8
+prioritized opportunities and state the omitted count separately. Never emit a
+partial record, and never imply a valuation or legal approval when the supplied
+facts do not establish one.
 """,
     },
     "legal_entities": {
@@ -425,7 +429,9 @@ structure, status, registrations, currencies, ownership links, and projects or
 deals tied to each legal entity when those links are supplied. Highlight
 ambiguous parent references, inactive entities, and missing registration or tax
 data. Organize the answer into: entity structure, material observations, and
-governance follow-ups. Do not provide legal advice or infer corporate control.
+at most 3 governance follow-ups. Limit detailed entity lists to 12 records and
+summarize the remainder by status. Never emit a partial record. Do not provide
+legal advice or infer corporate control.
 """,
     },
     "business_kpis": {
@@ -440,8 +446,11 @@ governance follow-ups. Do not provide legal advice or infer corporate control.
 Act as the Business KPI analyst. Compare actual, target, prior period, quality,
 freshness, and direction. Calculate only supported variances and trends, show
 their inputs, and prioritize KPIs by material deviation and data quality. Prefer
-a compact Markdown scorecard table. Organize the answer into: KPI scorecard,
-material variances and trends, data-quality caveats, and accountable actions.
+a compact Markdown scorecard table with no more than 8 rows. If more evidence
+exists, aggregate or mention the omitted count; do not list every KPI. Organize
+the answer into: KPI scorecard, the 3 most material deviations, concise data-
+quality caveats, and at most 3 accountable actions. Every table row and bullet
+must be complete; never stop mid-row or mid-sentence.
 """,
     },
 }
@@ -566,7 +575,7 @@ class EnterpriseChatService:
             method = client.generate_content
             generation_kwargs = {
                 "temperature": 0.2,
-                "max_output_tokens": 1800,
+                "max_output_tokens": 3200,
                 "on_error": "",
                 "system_instruction": system_instruction,
             }
@@ -575,6 +584,24 @@ class EnterpriseChatService:
                 if asyncio.iscoroutinefunction(method)
                 else await asyncio.to_thread(method, prompt, **generation_kwargs)
             )
+            if self._looks_incomplete(str(generated or "").strip()):
+                recovery_prompt = (
+                    prompt
+                    + "\n\nThe previous answer was too long and ended mid-record. "
+                    "Regenerate a much shorter answer with at most 8 table rows, "
+                    "at most 3 actions, and no incomplete final line."
+                )
+                recovery_kwargs = {
+                    **generation_kwargs,
+                    "max_output_tokens": 1600,
+                }
+                generated = (
+                    await method(recovery_prompt, **recovery_kwargs)
+                    if asyncio.iscoroutinefunction(method)
+                    else await asyncio.to_thread(
+                        method, recovery_prompt, **recovery_kwargs
+                    )
+                )
         except Exception as exc:
             logger.exception(
                 "Enterprise answer generation failed for tenant %s.", tenant_id
@@ -583,9 +610,9 @@ class EnterpriseChatService:
                 "Enterprise AI is temporarily unavailable."
             ) from exc
         answer = str(generated or "").strip()
-        if not answer:
+        if not answer or self._looks_incomplete(answer):
             raise TenantKnowledgeUnavailableError(
-                "Enterprise AI did not produce an answer."
+                "Enterprise AI did not produce a complete answer."
             )
         response = EnterpriseChatResponse(
             tenant_id=tenant_id,
@@ -661,6 +688,24 @@ class EnterpriseChatService:
         await self.cache.invalidate_tenant(tenant_id)
 
     @staticmethod
+    def _looks_incomplete(answer: str) -> bool:
+        if not answer.strip():
+            return False
+        final_line = answer.rstrip().splitlines()[-1].strip()
+        if not final_line:
+            return False
+        if final_line.count("**") % 2:
+            return True
+        if final_line.count("`") % 2:
+            return True
+        if final_line.count("[") != final_line.count("]"):
+            return True
+        return bool(
+            re.search(r"(?:^|\s)[A-Z][A-Z0-9_./-]*-$", final_line)
+            or re.search(r"\b(?:https?://\S+|DEMO-\S*)$", final_line)
+        )
+
+    @staticmethod
     def _search_terms(question: str) -> list[str]:
         tokens = re.findall(r"[A-Za-zÀ-ỹ0-9][A-Za-zÀ-ỹ0-9_-]{1,}", question)
         return sorted(
@@ -719,7 +764,8 @@ Selected specialist agent: {agent_type}
 Use concise Markdown. Answer from the Internal Facts only. Cite every factual
 claim with the relevant [E#] reference. If no relevant fact exists, say so and
 identify the data needed. Lead directly with the substantive answer and do not
-use generic or bilingual headings.
+use generic or bilingual headings. Finish every paragraph, bullet, and table row.
+Prefer a bounded executive summary over enumerating every retrieved record.
 """
 
     @staticmethod

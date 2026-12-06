@@ -340,6 +340,11 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
     assert any(item.kind == "record" for item in result.evidence)
     assert {call[1] for call in captured["record_calls"]} == {"projects", "units"}
     assert captured["cache_store"][2]["agent_type"] == "projects_inventory"
+    assert captured["generation_kwargs"]["max_output_tokens"] == 3200
+    normalized_instruction = " ".join(
+        captured["generation_kwargs"]["system_instruction"].lower().split()
+    )
+    assert "never emit a partial record" in normalized_instruction
     assert not all(
         item.snippet.lstrip().startswith(("{", "["))
         for item in result.evidence
@@ -357,6 +362,14 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
 )
 def test_enterprise_chat_classifies_specialist_agent(question, expected):
     assert EnterpriseChatService._resolve_agent_type(question, "auto") == expected
+
+
+def test_enterprise_chat_detects_truncated_last_line():
+    assert EnterpriseChatService._looks_incomplete("* DEMO-")
+    assert EnterpriseChatService._looks_incomplete("- Item ends [E")
+    assert not EnterpriseChatService._looks_incomplete(
+        "- River Park: 12 units available [E4]."
+    )
 
 
 @pytest.mark.asyncio
