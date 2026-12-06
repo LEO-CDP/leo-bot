@@ -122,6 +122,8 @@ def test_real_estate_seed_contains_required_domain_rows_and_public_contract():
     assert "'public'" in sql
     assert "'internal'" in sql
     assert "payment_simulation" in sql
+    assert '"embedding_seed": "deterministic"' in sql
+    assert '"embedding_status": "pending_semantic"' in sql
 
 
 def test_seed_has_more_than_ten_rows_in_each_generated_table(monkeypatch):

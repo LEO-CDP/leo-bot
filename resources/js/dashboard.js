@@ -221,6 +221,154 @@
         box.classList.remove("d-none");
       }
       function clearError() { $("page-error").classList.add("d-none"); }
+      function renderEnterpriseMarkdown(markdown) {
+        const source = typeof markdown === "string" ? markdown : String(markdown ?? "");
+        if (!window.marked?.parse) return source;
+        const parser = new DOMParser();
+        const documentFragment = parser.parseFromString(
+          marked.parse(source, {gfm: true, breaks: true}),
+          "text/html"
+        );
+        documentFragment.querySelectorAll(
+          "script, iframe, object, embed, style, form, input, button"
+        ).forEach(node => node.remove());
+        documentFragment.querySelectorAll("*").forEach(node => {
+          [...node.attributes].forEach(attribute => {
+            const name = attribute.name.toLowerCase();
+            const value = attribute.value.trim().toLowerCase();
+            if (
+              name.startsWith("on")
+              || name === "srcdoc"
+              || name === "style"
+              || (["href", "src"].includes(name)
+                && value.startsWith("javascript:"))
+            ) {
+              node.removeAttribute(attribute.name);
+            }
+          });
+        });
+        documentFragment.querySelectorAll("a").forEach(link => {
+          const href = link.getAttribute("href");
+          if (!href) return;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        });
+        return documentFragment.body;
+      }
+      function appendEnterpriseMessage(role, text, evidence = []) {
+        const article = document.createElement("article");
+        article.className = `enterprise-message enterprise-message-${role}`;
+        const meta = document.createElement("div");
+        meta.className = "enterprise-message-meta";
+        const author = document.createElement("span");
+        author.textContent = role === "user" ? t("you") : "LEO";
+        const channel = document.createElement("span");
+        channel.textContent = role === "user"
+          ? t("ceoWorkspaceLabel")
+          : t("internalDataAgent");
+        meta.append(author, channel);
+        const body = document.createElement("div");
+        body.className = "enterprise-message-body";
+        if (role === "assistant") {
+          const rendered = renderEnterpriseMarkdown(text);
+          if (typeof rendered === "string") {
+            body.textContent = rendered;
+          } else {
+            while (rendered.firstChild) body.appendChild(rendered.firstChild);
+          }
+        } else {
+          body.textContent = text;
+        }
+        article.append(meta, body);
+        if (role === "assistant" && evidence.length) {
+          const details = document.createElement("details");
+          details.className = "enterprise-evidence";
+          const summary = document.createElement("summary");
+          summary.textContent = t("evidenceReferences", {count: evidence.length});
+          const list = document.createElement("ul");
+          list.className = "enterprise-evidence-list";
+          evidence.forEach(item => {
+            const row = document.createElement("li");
+            row.className = "enterprise-evidence-item card border-0";
+            const cardBody = document.createElement("div");
+            cardBody.className = "card-body p-2 d-flex align-items-start gap-2";
+            const reference = document.createElement("span");
+            reference.className = "enterprise-evidence-reference";
+            reference.textContent = item.reference;
+            const content = document.createElement("div");
+            content.className = "min-w-0 flex-grow-1";
+            const label = document.createElement("strong");
+            label.textContent = item.title;
+            const source = document.createElement("span");
+            source.className = "enterprise-evidence-source badge text-bg-light border";
+            source.textContent = item.resource ? humanize(item.resource) : humanize(item.kind);
+            const snippet = document.createElement("p");
+            snippet.textContent = item.snippet || "";
+            content.append(label, source, snippet);
+            cardBody.append(reference, content);
+            row.appendChild(cardBody);
+            list.appendChild(row);
+          });
+          details.append(summary, list);
+          article.appendChild(details);
+        }
+        const messages = $("enterprise-chat-messages");
+        messages.classList.add("has-conversation");
+        messages.appendChild(article);
+        messages.scrollTop = messages.scrollHeight;
+        return article;
+      }
+      function appendEnterpriseLoading() {
+        const article = appendEnterpriseMessage("assistant", "");
+        article.setAttribute("aria-busy", "true");
+        const body = article.querySelector(".enterprise-message-body");
+        body.classList.add("enterprise-message-loading");
+        const spinner = document.createElement("span");
+        spinner.className = "spinner-border spinner-border-sm text-primary";
+        spinner.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = t("consultingInternalData");
+        body.append(spinner, label);
+        return article;
+      }
+      async function sendEnterpriseQuestion() {
+        const input = $("enterprise-chat-input");
+        const button = $("enterprise-chat-send");
+        const question = input.value.trim();
+        if (!question || button.disabled) return;
+        clearError();
+        appendEnterpriseMessage("user", question);
+        input.value = "";
+        button.disabled = true;
+        $("enterprise-chat-form").setAttribute("aria-busy", "true");
+        const loading = appendEnterpriseLoading();
+        try {
+          const result = await api(`${apiBase}/enterprise-chat`, {
+            method: "POST",
+            body: JSON.stringify({question, language: state.language})
+          });
+          loading.remove();
+          appendEnterpriseMessage("assistant", result.answer, result.evidence || []);
+        } catch (error) {
+          loading.remove();
+          const message = t("enterpriseChatFailed", {message: error.message});
+          const article = appendEnterpriseMessage("assistant", message);
+          article.classList.add("enterprise-message-error");
+          showError(message);
+        } finally {
+          button.disabled = false;
+          $("enterprise-chat-form").removeAttribute("aria-busy");
+          input.focus();
+        }
+      }
+      function startNewEnterpriseChat() {
+        const messages = $("enterprise-chat-messages");
+        messages.querySelectorAll(".enterprise-message").forEach(message => message.remove());
+        messages.classList.remove("has-conversation");
+        $("enterprise-chat-input").value = "";
+        clearError();
+        $("enterprise-chat-input").focus();
+      }
       function toast(message, tone = "success") {
         const element = $("app-toast");
         element.classList.toggle("text-bg-danger", tone === "danger");
@@ -797,7 +945,13 @@
       }
 
       function showView(view) {
-        state.view = moduleConfig[view] || executiveConfig[view] || view === "overview" ? view : "overview";
+        state.view = (
+          moduleConfig[view]
+          || executiveConfig[view]
+          || ["overview", "enterprise-chat"].includes(view)
+        )
+          ? view
+          : "overview";
         state.page = 1;
         state.filters = {};
         state.quickFilters = {};
@@ -815,12 +969,17 @@
         });
         const isList = Boolean(moduleConfig[state.view]);
         const isExecutive = Boolean(executiveConfig[state.view]);
+        const isEnterpriseChat = state.view === "enterprise-chat";
+        document.body.classList.toggle("enterprise-chat-active", isEnterpriseChat);
         $("overview-view").classList.toggle("d-none", state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
         $("executive-view").classList.toggle("d-none", !isExecutive);
-        $("linked-view").classList.toggle("d-none", state.view === "overview" || isList || isExecutive);
+        $("enterprise-chat-view").classList.toggle("d-none", !isEnterpriseChat);
+        $("linked-view").classList.toggle("d-none", state.view === "overview" || isList || isExecutive || isEnterpriseChat);
         const title = state.view === "overview"
           ? t("tenantKnowledge")
+          : isEnterpriseChat
+            ? t("aiAgents")
           : (moduleConfig[state.view]
             ? moduleTitle(moduleConfig[state.view])
             : executiveConfig[state.view]
@@ -830,6 +989,8 @@
         $("page-title").textContent = state.view === "overview" ? t("tenantKnowledgeManagement") : title;
         $("page-description").textContent = state.view === "overview"
           ? t("tenantKnowledgeDescription")
+          : isEnterpriseChat
+            ? t("enterpriseChatDescription")
           : (moduleConfig[state.view]
             ? moduleDescription(moduleConfig[state.view])
             : executiveConfig[state.view]
@@ -846,7 +1007,7 @@
           loadList();
         } else if (isExecutive) {
           loadExecutiveWorkspace();
-        } else {
+        } else if (!isEnterpriseChat) {
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
         }
@@ -1209,6 +1370,23 @@
       $("refresh-list").addEventListener("click", loadList);
       $("list-previous").addEventListener("click", () => { state.page = Math.max(1,state.page-1); loadList(); });
       $("list-next").addEventListener("click", () => { state.page += 1; loadList(); });
+      $("enterprise-chat-form").addEventListener("submit", event => {
+        event.preventDefault();
+        sendEnterpriseQuestion();
+      });
+      $("enterprise-chat-input").addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          $("enterprise-chat-form").requestSubmit();
+        }
+      });
+      $("enterprise-chat-new").addEventListener("click", startNewEnterpriseChat);
+      document.querySelectorAll("[data-enterprise-prompt-key]").forEach(button => {
+        button.addEventListener("click", () => {
+          $("enterprise-chat-input").value = t(button.dataset.enterprisePromptKey);
+          sendEnterpriseQuestion();
+        });
+      });
       $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
       $("sidebar-close").addEventListener("click", () => setSidebarOpen(false));
       $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));

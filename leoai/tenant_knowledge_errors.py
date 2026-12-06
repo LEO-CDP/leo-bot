@@ -12,3 +12,7 @@ class TenantKnowledgeConflictError(TenantKnowledgeError):
 
 class TenantKnowledgeValidationError(TenantKnowledgeError):
     """The request is outside the tenant knowledge contract."""
+
+
+class TenantKnowledgeUnavailableError(TenantKnowledgeError):
+    """The tenant knowledge retrieval or generation provider is unavailable."""

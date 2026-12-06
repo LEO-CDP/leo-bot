@@ -437,7 +437,11 @@ For development-only resets, the seeding helper also supports:
 before seeding. `--drop-db-and-start-new yes` drops and recreates `leo360`,
 applies `sql_scripts/leo360_schema.sql`, then seeds. `--demo-real-estate`
 additionally applies `data_seeding/real_estate_seed_all_tables.sql` and
-validates the Demo 1–3 records for tenant `enterprise_demo`. The synthetic
+replaces its deterministic placeholder vectors with provider embeddings before
+validating the Demo 1–3 records for tenant `enterprise_demo`. To backfill only
+the pending or legacy synthetic chunks without replaying the SQL seed, run
+`env/bin/python -m data_seeding.embed_real_estate_seed --tenant enterprise_demo`.
+The synthetic
 portfolio includes at least 11 records in each of the 25 seeded tables, with
 linked projects, investment cases, executive briefs and sales handoffs. Its
 snapshot and consent dates are fixed for the demo, not current market data.

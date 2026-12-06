@@ -7,6 +7,8 @@ from redis.exceptions import RedisError
 
 from leoai.chat_response_cache import ChatResponseCache
 from leoai.tenant_knowledge_models import (
+    EnterpriseChatRequest,
+    EnterpriseChatResponse,
     GovernanceTransitionRequest,
     GovernanceTransitionResult,
     ExecutiveBriefWorkspace,
@@ -21,9 +23,10 @@ from leoai.tenant_knowledge_errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
+    TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
 )
-from leoai.tenant_knowledge_service import TenantKnowledgeService
+from leoai.tenant_knowledge_service import EnterpriseChatService, TenantKnowledgeService
 from leobot_router.leobot_admin_router import require_authenticated_admin
 
 
@@ -32,6 +35,7 @@ router = APIRouter(
     tags=["tenant-knowledge"],
 )
 service = TenantKnowledgeService()
+enterprise_chat_service = EnterpriseChatService()
 chat_response_cache = ChatResponseCache()
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,8 @@ def _error(exc: TenantKnowledgeError) -> HTTPException:
         return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, TenantKnowledgeValidationError):
         return HTTPException(status_code=422, detail=str(exc))
+    if isinstance(exc, TenantKnowledgeUnavailableError):
+        return HTTPException(status_code=503, detail="Enterprise AI is temporarily unavailable.")
     raise HTTPException(status_code=500, detail="Tenant knowledge operation failed.")
 
 
@@ -189,5 +195,20 @@ async def retry_knowledge_ingestion(
                 "Knowledge retry cache invalidation failed after persistence."
             )
         return result
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/enterprise-chat", response_model=EnterpriseChatResponse)
+async def enterprise_chat(
+    payload: EnterpriseChatRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    try:
+        return await enterprise_chat_service.answer(
+            identity,
+            payload.question,
+            payload.language,
+        )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc

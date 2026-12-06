@@ -16,6 +16,7 @@ from sqlalchemy import (
     insert,
     or_,
     select,
+    text,
     update,
 )
 from sqlalchemy.engine import URL, make_url
@@ -27,7 +28,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from uuid6 import uuid7
 
-from leoai.db_utils import DATABASE_URL
+from leoai.db_utils import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
 from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
 from leoai.tenant_knowledge_models import (
     ai_work_runs,
@@ -987,6 +988,162 @@ class TenantKnowledgeRepository:
             )
             row = result.mappings().one_or_none()
         return dict(row) if row else None
+
+    async def retrieve_enterprise_chunks(
+        self,
+        tenant_id: str,
+        embedding: list[float],
+        query: str,
+        *,
+        limit: int = 6,
+    ) -> list[dict[str, Any]]:
+        if len(embedding) != DEFAULT_EMBED_DIM:
+            raise TenantKnowledgeValidationError(
+                f"Enterprise knowledge embeddings must have "
+                f"{DEFAULT_EMBED_DIM} dimensions."
+            )
+        clean_query = query.strip()
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                text(
+                    """
+                    SELECT
+                        kc.id,
+                        kc.source_id,
+                        kc.content,
+                        kc.chunk_sequence,
+                        kc.metadata,
+                        ks.name AS source_name,
+                        ks.uri,
+                        ks.updated_at,
+                        (kc.embedding <=> CAST(:query_vector AS vector)) AS distance,
+                        ts_rank_cd(
+                            to_tsvector(
+                                'simple',
+                                coalesce(ks.name, '') || ' ' || kc.content
+                            ),
+                            plainto_tsquery('simple', :search_text)
+                        ) AS lexical_score
+                    FROM knowledge_chunks AS kc
+                    JOIN knowledge_sources AS ks
+                      ON ks.tenant_id = kc.tenant_id
+                     AND ks.id = kc.source_id
+                    WHERE kc.tenant_id = :tenant_id
+                      AND ks.tenant_id = :tenant_id
+                      AND ks.status = 'active'
+                      AND ks.approval_status = 'approved'
+                      AND ks.visibility_scope IN ('internal', 'partner', 'public')
+                      AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+                      AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+                    ORDER BY
+                        (ts_rank_cd(
+                            to_tsvector(
+                                'simple',
+                                coalesce(ks.name, '') || ' ' || kc.content
+                            ),
+                            plainto_tsquery('simple', :search_text)
+                        ) > 0) DESC,
+                        CASE
+                            WHEN coalesce(kc.metadata->>'embedding_seed', '')
+                                = 'deterministic'
+                            THEN 1 ELSE 0
+                        END ASC,
+                        ts_rank_cd(
+                            to_tsvector(
+                                'simple',
+                                coalesce(ks.name, '') || ' ' || kc.content
+                            ),
+                            plainto_tsquery('simple', :search_text)
+                        ) DESC,
+                        kc.embedding <=> CAST(:query_vector AS vector)
+                    LIMIT :limit
+                    """
+                ),
+                {
+                    "tenant_id": tenant_id,
+                    "query_vector": to_pgvector(embedding),
+                    "search_text": clean_query,
+                    "limit": max(1, min(12, limit)),
+                },
+            )
+            return [dict(row) for row in result.mappings()]
+
+    async def search_enterprise_records(
+        self,
+        tenant_id: str,
+        resource: str,
+        terms: Sequence[str],
+        *,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        definition = self.query_builder.definition(resource)
+        normalized_terms = sorted(
+            {
+                term.strip()[:MAX_FILTER_LENGTH]
+                for term in terms
+                if isinstance(term, str) and term.strip()
+            },
+            key=lambda item: (-len(item), item),
+        )[:8]
+        clauses: list[ColumnElement[bool]] = [
+            definition.table.c.tenant_id == tenant_id
+        ]
+        if normalized_terms:
+            clauses.append(
+                or_(
+                    *[
+                        cast(column, String).ilike(
+                            f"%{self.query_builder._escape_like(term)}%",
+                            escape="\\",
+                        )
+                        for term in normalized_terms
+                        for column in definition.search_fields
+                    ]
+                )
+            )
+        statement = (
+            select(*definition.selected_fields)
+            .where(and_(*clauses))
+            .order_by(*definition.order_by)
+            .limit(max(1, min(10, limit)))
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(statement)
+            return [dict(row) for row in result.mappings()]
+
+    async def enterprise_metric_values(
+        self, tenant_id: str, *, limit: int = 30
+    ) -> list[dict[str, Any]]:
+        statement = (
+            select(
+                business_metric_values,
+                business_metric_definitions.c.metric_code,
+                business_metric_definitions.c.name.label("metric_name"),
+                business_metric_definitions.c.category,
+                business_metric_definitions.c.direction,
+                business_metric_definitions.c.freshness_sla_minutes,
+                business_metric_definitions.c.owner_unit,
+            )
+            .join(
+                business_metric_definitions,
+                and_(
+                    business_metric_definitions.c.tenant_id
+                    == business_metric_values.c.tenant_id,
+                    business_metric_definitions.c.id
+                    == business_metric_values.c.metric_definition_id,
+                ),
+            )
+            .where(business_metric_values.c.tenant_id == tenant_id)
+            .order_by(
+                business_metric_values.c.as_of.desc(),
+                business_metric_values.c.snapshot_version.desc(),
+                business_metric_definitions.c.metric_code.asc(),
+            )
+            .limit(max(1, min(100, limit)))
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(statement)
+            return [dict(row) for row in result.mappings()]
 
     async def executive_brief(
         self, tenant_id: str

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from leoai import rag_knowledge_manager as knowledge
 from leoai.ai_knowledge_models import KnowledgeSourceType
 from leoai.db_utils import DATABASE_URL
+from leoai.db_utils import to_pgvector, validate_embedding
 from leoai.rag_knowledge_manager import (
     KnowledgeCreator, KnowledgeFetchError, KnowledgeInputError,
     KnowledgeRetriever, KnowledgeUpdateResult, PublicWebPageFetcher, WebDocument,
@@ -40,6 +41,14 @@ class FakeEmbeddingModel:
         vectors = np.zeros((1 if single else len(sentences), self.dimensions), dtype=np.float32)
         vectors[:, 0] = 1
         return vectors[0] if single else vectors
+
+
+def test_embedding_database_contract_rejects_invalid_vectors():
+    assert len(to_pgvector([1.0] + [0.0] * 767)) > 768
+
+    for vector in ([0.0] * 768, [1.0] * 767, [float("nan")] * 768):
+        with pytest.raises(ValueError, match="Embedding"):
+            validate_embedding(vector)
 
 
 def mock_database(monkeypatch):

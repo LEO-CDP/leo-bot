@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -7,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
 
 from leoai.tenant_knowledge_models import (
     GovernanceAction,
@@ -19,7 +22,10 @@ from leoai.tenant_knowledge_repository import (
     TenantKnowledgeRepository,
     async_database_url,
 )
-from leoai.tenant_knowledge_service import TenantKnowledgeService
+from leoai.tenant_knowledge_service import (
+    EnterpriseChatService,
+    TenantKnowledgeService,
+)
 from leobot_router import leobot_admin_router as admin_routes
 from leobot_router.leobot_tenant_knowledge_router import router
 from leobot_router.leobot_admin_router import require_authenticated_admin
@@ -111,6 +117,61 @@ async def test_repository_sets_transaction_local_tenant_context():
 
 
 @pytest.mark.asyncio
+async def test_enterprise_vector_query_compiles_all_bind_parameters():
+    captured: dict[str, Any] = {}
+
+    class Rows:
+        def mappings(self):
+            return []
+
+    class Unit:
+        session = SimpleNamespace()
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def execute(self, statement, parameters):
+            captured["statement"] = statement
+            captured["parameters"] = parameters
+            return Rows()
+
+    class SessionTransaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    repository = TenantKnowledgeRepository(session_factory=lambda: Session())
+
+    @asynccontextmanager
+    async def transaction(_tenant_id):
+        session = Session()
+        session.begin = SessionTransaction
+        yield SimpleNamespace(session=session)
+
+    repository.transaction = transaction
+    result = await repository.retrieve_enterprise_chunks(
+        "enterprise",
+        [1.0] + [0.0] * 767,
+        "River Park inventory",
+    )
+
+    compiled = str(
+        captured["statement"].compile(dialect=PGDialect_asyncpg())
+    )
+    assert result == []
+    assert ":query_vector" not in compiled
+    assert ":search_text" not in compiled
+    assert "CAST($" in compiled
+    assert captured["parameters"]["search_text"] == "River Park inventory"
+
+
+@pytest.mark.asyncio
 async def test_tenant_list_uses_authenticated_tenant_and_server_filter():
     captured: dict[str, Any] = {}
     record_id = uuid4()
@@ -150,6 +211,161 @@ async def test_tenant_list_uses_authenticated_tenant_and_server_filter():
     assert captured["search"] == "Enterprise"
     assert captured["filters"] == {"status": "active"}
     assert result.total == 1
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_is_grounded_and_tenant_scoped():
+    captured: dict[str, Any] = {}
+    record_id = uuid4()
+
+    class Vector:
+        def tolist(self):
+            return [1.0] + [0.0] * 767
+
+    class Embedding:
+        def encode(self, question, *, normalize_embeddings):
+            captured["question"] = question
+            assert normalize_embeddings is True
+            return Vector()
+
+    class Repository:
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query
+        ):
+            captured["chunk_tenant"] = tenant_id
+            captured["retrieval_query"] = query
+            assert len(embedding) == 768
+            return [
+                {
+                    "id": uuid4(),
+                    "content": "Approved board paper: River Park has 12 units available.",
+                    "source_name": "Board inventory report",
+                    "uri": "internal://board-report",
+                }
+            ]
+
+        async def search_enterprise_records(self, tenant_id, resource, terms, *, limit):
+            captured.setdefault("record_calls", []).append(
+                (tenant_id, resource, terms, limit)
+            )
+            if resource == "projects":
+                return [
+                    {
+                        "id": record_id,
+                        "name": "River Park",
+                        "status": "selling",
+                    }
+                ]
+            return []
+
+        async def overview(self, tenant_id):
+            captured["overview_tenant"] = tenant_id
+            return SimpleNamespace(
+                counts={"projects": 1, "active_units": 12}
+            )
+
+        async def executive_brief(self, tenant_id):
+            return (None, [])
+
+        async def investment_pipeline(self, tenant_id):
+            return []
+
+        async def project_performance(self, tenant_id):
+            return [
+                {
+                    "id": record_id,
+                    "name": "River Park",
+                    "metrics": [],
+                }
+            ]
+
+        async def enterprise_metric_values(self, tenant_id):
+            return [
+                {
+                    "metric_code": "SALES_CONVERSION",
+                    "value": 18.5,
+                    "target_value": 20,
+                    "unit": "percent",
+                }
+            ]
+
+    class Client:
+        def generate_content(self, prompt, **kwargs):
+            captured["prompt"] = prompt
+            captured["generation_kwargs"] = kwargs
+            return "River Park has 12 available units [E1]."
+
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client()
+    ).answer(
+        tenant_identity(),
+        "How many units are available at River Park?",
+        "en",
+    )
+
+    assert result.tenant_id == "enterprise"
+    assert result.answer.endswith("[E1].")
+    assert captured["chunk_tenant"] == "enterprise"
+    assert captured["retrieval_query"].startswith("How many units")
+    assert captured["overview_tenant"] == "enterprise"
+    assert all(call[0] == "enterprise" for call in captured["record_calls"])
+    assert "River Park has 12 units available" in captured["prompt"]
+    assert "SALES_CONVERSION" in captured["prompt"]
+    assert "River Park" in captured["prompt"]
+    assert "Internal Facts only" in captured["prompt"]
+    assert "parenthetical translations" in captured["generation_kwargs"][
+        "system_instruction"
+    ].lower()
+    assert "never add generic headings" in captured["generation_kwargs"][
+        "system_instruction"
+    ].lower()
+    assert "using only the supplied Internal" in captured[
+        "generation_kwargs"
+    ]["system_instruction"]
+    assert any(item.kind == "knowledge" for item in result.evidence)
+    assert any(item.kind == "record" for item in result.evidence)
+    assert not all(
+        item.snippet.lstrip().startswith(("{", "["))
+        for item in result.evidence
+    )
+
+
+def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
+    async def fake_answer(identity, question, language):
+        assert identity.tenant_id == "enterprise"
+        assert identity.subject == "admin@example.test"
+        assert question == "Summarize inventory risk."
+        assert language == "en"
+        return {
+            "tenant_id": "enterprise",
+            "question": question,
+            "answer": "One project needs review [E1].",
+            "evidence": [
+                {
+                    "reference": "E1",
+                    "kind": "record",
+                    "title": "River Park",
+                    "resource": "projects",
+                    "record_id": str(uuid4()),
+                    "source_uri": None,
+                    "snippet": '{"status":"selling"}',
+                }
+            ],
+            "generated_at": datetime.now(timezone.utc),
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.enterprise_chat_service.answer",
+        fake_answer,
+    )
+    response = TestClient(make_app()).post(
+        "/api/v1/tenant-knowledge/enterprise-chat",
+        json={"question": "Summarize inventory risk.", "language": "en"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tenant_id"] == "enterprise"
+    assert response.json()["evidence"][0]["reference"] == "E1"
 
 
 @pytest.mark.asyncio
@@ -317,6 +533,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n="tenantKnowledgeManagement"' in response.text
     assert 'data-i18n-aria-label="language"' in response.text
     assert 'id="executive-view"' in response.text
+    assert 'id="enterprise-chat-view"' in response.text
+    assert 'id="enterprise-chat-form"' in response.text
+    assert 'data-view-link="enterprise-chat"' in response.text
+    assert '${apiBase}/enterprise-chat' in (
+        (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
+    )
     assert 'data-view-link="executive-brief"' in response.text
     assert 'data-view-link="investment-pipeline"' in response.text
     assert 'data-view-link="project-performance"' in response.text

@@ -542,3 +542,26 @@ class ProjectPerformanceWorkspace(BaseModel):
     tenant_id: str
     as_of: datetime
     projects: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class EnterpriseChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    language: Literal["en", "vi"] = "en"
+
+
+class EnterpriseChatEvidence(BaseModel):
+    reference: str
+    kind: Literal["knowledge", "record"]
+    title: str
+    resource: str | None = None
+    record_id: str | None = None
+    source_uri: str | None = None
+    snippet: str = Field(max_length=500)
+
+
+class EnterpriseChatResponse(BaseModel):
+    tenant_id: str
+    question: str
+    answer: str
+    evidence: list[EnterpriseChatEvidence] = Field(default_factory=list)
+    generated_at: datetime

@@ -240,6 +240,17 @@ if [[ "$DEMO_REAL_ESTATE" == true ]]; then
   fi
   echo "🏙️  Seeding real-estate Demo 1–3 data from $REAL_ESTATE_SEED_FILE..."
   apply_sql_file "$REAL_ESTATE_SEED_FILE"
+  EMBEDDING_SEED_SCRIPT="$PROJECT_ROOT/data_seeding/embed_real_estate_seed.py"
+  if [[ -f "$EMBEDDING_SEED_SCRIPT" ]]; then
+    if [[ -x "$PROJECT_ROOT/env/bin/python" ]]; then
+      SEED_PYTHON="$PROJECT_ROOT/env/bin/python"
+    else
+      SEED_PYTHON="python3"
+    fi
+    echo "🧠 Generating semantic embeddings for seeded knowledge..."
+    "$SEED_PYTHON" -m data_seeding.embed_real_estate_seed \
+      --tenant "$REAL_ESTATE_TENANT_ID"
+  fi
 
   REAL_ESTATE_READY="$(run_query -Atc "
     SET app.tenant_id = '$REAL_ESTATE_TENANT_ID';

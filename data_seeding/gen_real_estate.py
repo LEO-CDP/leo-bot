@@ -549,6 +549,7 @@ def knowledge_sql() -> str:
                 "source": SOURCE_SYSTEM,
                 "language": "vi",
                 "content_version": 1,
+                "embedding_status": "pending_semantic",
             }),
         ])
         chunk_id = stable_uuid(f"knowledge-chunk:{doc['record']}")
@@ -572,6 +573,7 @@ def knowledge_sql() -> str:
                 "visibility_scope": doc["scope"],
                 "content_hash": hashlib.sha256(str(doc["content"]).encode("utf-8")).hexdigest(),
                 "synthetic": True,
+                "embedding_seed": "deterministic",
             }),
         ])
 
@@ -1839,12 +1841,14 @@ def portfolio_sql() -> str:
             effective_until="2027-12-31T23:59:59+07:00", approved_by="demo-reviewer",
             approved_at=AS_OF, source_record_id=doc_code,
             legal_entity_code=entity, project_id=project, checksum_sha256=checksum,
-            metadata={"synthetic": True, "language": "vi"})
+            metadata={"synthetic": True, "language": "vi",
+                      "embedding_status": "pending_semantic"})
         add("knowledge_chunks", id=chunk, source_id=source, content=content,
             embedding=("embedding", f"portfolio-knowledge-{key}"), chunk_sequence=0,
             metadata={"project_id": str(project), "document_id": str(source),
                       "visibility_scope": "public", "approval_status": "approved",
-                      "source_url": f"demo://real-estate/{doc_code}", "synthetic": True})
+                      "source_url": f"demo://real-estate/{doc_code}", "synthetic": True,
+                      "embedding_seed": "deterministic"})
         add("business_metric_values", id=metric, metric_definition_id=stable_uuid("metric:available_units"),
             period_type="day", period_start="2026-12-04", period_end="2026-12-04",
             legal_entity_code=entity, project_id=project, value=1, target_value=1,
