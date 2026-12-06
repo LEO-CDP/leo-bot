@@ -4,13 +4,15 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, cast
 from uuid import UUID
 
+from redis.exceptions import RedisError
 from uuid6 import uuid7
 
 from leoai.ai_core import AIClient, get_embedding_model
 from leoai.db_utils import DEFAULT_EMBED_DIM, validate_embedding
+from leoai.enterprise_chat_cache import EnterpriseChatCache
 from leoai.tenant_knowledge_errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
@@ -22,6 +24,7 @@ from leoai.tenant_knowledge_models import (
     AuditEventSummary,
     EnterpriseChatEvidence,
     EnterpriseChatResponse,
+    EnterpriseAgentType,
     ExecutiveBriefWorkspace,
     GovernanceAction,
     InvestmentOpportunityDetail,
@@ -375,13 +378,73 @@ the CEO's question. Prefer short bullet points, clear priorities, and cited
 actions over report-style preambles.
 """
 
-ENTERPRISE_CHAT_RESOURCES = (
-    "legal-entities",
-    "projects",
-    "units",
-    "opportunities",
-    "metrics",
-)
+ENTERPRISE_AGENT_CONFIG: dict[str, dict[str, Any]] = {
+    "projects_inventory": {
+        "resources": ("projects", "units"),
+        "keywords": (
+            "project", "projects", "inventory", "unit", "units", "apartment",
+            "availability", "selling", "sellable", "sales", "dự án", "tồn kho",
+            "căn", "bảng hàng", "mở bán", "hiệu suất dự án",
+        ),
+        "instructions": """
+Act as the Projects & Inventory analyst. Quantify inventory by project and
+status, compare available/hold/reserved/sold positions, identify sales-approval
+or lifecycle blockers, and highlight missing or stale project data. Use a
+compact Markdown table for project-level comparisons when at least two projects
+are relevant. Organize the answer into: portfolio position, material risks or
+blockers, and prioritized next actions. Do not discuss unrelated land deals.
+""",
+    },
+    "investment_deals": {
+        "resources": ("opportunities",),
+        "keywords": (
+            "investment", "land", "deal", "deals", "opportunity", "opportunities",
+            "acquisition", "scenario", "pipeline", "valuation", "asking price",
+            "đất", "đầu tư", "quỹ đất", "giao dịch", "cơ hội", "kịch bản",
+            "giá chào", "thẩm định",
+        ),
+        "instructions": """
+Act as the Land & Investment Deals analyst. Compare opportunity stage,
+verification, asking price, land area, scenarios, and report quality. Separate
+verified facts from assumptions and unresolved diligence. Organize the answer
+into: pipeline summary, economics and assumptions, risks and missing evidence,
+then investment decisions needed. Never imply a valuation or legal approval
+when the supplied facts do not establish one.
+""",
+    },
+    "legal_entities": {
+        "resources": ("legal-entities", "projects", "opportunities"),
+        "keywords": (
+            "legal", "entity", "entities", "subsidiary", "ownership", "parent",
+            "tax", "registration", "company", "pháp nhân", "công ty", "sở hữu",
+            "đăng ký", "mã số thuế", "cơ cấu",
+        ),
+        "instructions": """
+Act as the Legal Entities analyst. Explain the organization and parent-child
+structure, status, registrations, currencies, ownership links, and projects or
+deals tied to each legal entity when those links are supplied. Highlight
+ambiguous parent references, inactive entities, and missing registration or tax
+data. Organize the answer into: entity structure, material observations, and
+governance follow-ups. Do not provide legal advice or infer corporate control.
+""",
+    },
+    "business_kpis": {
+        "resources": ("metrics",),
+        "keywords": (
+            "kpi", "kpis", "metric", "metrics", "target", "actual", "variance",
+            "trend", "revenue", "cash", "receivable", "progress", "performance",
+            "dashboard", "chỉ số", "kpi", "doanh thu", "mục tiêu", "công nợ",
+            "tiến độ", "hiệu suất", "biến động", "tiền thu",
+        ),
+        "instructions": """
+Act as the Business KPI analyst. Compare actual, target, prior period, quality,
+freshness, and direction. Calculate only supported variances and trends, show
+their inputs, and prioritize KPIs by material deviation and data quality. Prefer
+a compact Markdown scorecard table. Organize the answer into: KPI scorecard,
+material variances and trends, data-quality caveats, and accountable actions.
+""",
+    },
+}
 
 ENTERPRISE_SEARCH_STOP_WORDS = {
     "about", "all", "and", "are", "can", "could", "current", "deal", "deals",
@@ -402,18 +465,50 @@ class EnterpriseChatService:
         repository: TenantKnowledgeRepository | None = None,
         embedding_model: Any | None = None,
         ai_client: AIClient | None = None,
+        cache: EnterpriseChatCache | None = None,
     ):
         self.repository = repository or TenantKnowledgeRepository()
         self.embedding_model = embedding_model or get_embedding_model()
         self.ai_client = ai_client
+        self.cache = cache or EnterpriseChatCache()
 
     async def answer(
-        self, identity: TenantIdentity, question: str, language: str
+        self,
+        identity: TenantIdentity,
+        question: str,
+        language: str,
+        agent_type: EnterpriseAgentType | Literal["auto"] = "auto",
     ) -> EnterpriseChatResponse:
         tenant_id = _tenant(identity)
         clean_question = question.strip()
         if not clean_question:
             raise TenantKnowledgeValidationError("A question is required.")
+        selected_agent = self._resolve_agent_type(clean_question, agent_type)
+        normalized_question = " ".join(clean_question.split()).casefold()
+        cache_payload = {
+            "question": normalized_question,
+            "language": language,
+            "agent_type": selected_agent,
+            "roles": sorted(identity.roles),
+        }
+        try:
+            cached = await self.cache.get(tenant_id, cache_payload)
+        except (RedisError, ValueError, json.JSONDecodeError) as exc:
+            logger.warning(
+                "Enterprise chat cache lookup failed for tenant %s: %s",
+                tenant_id,
+                exc,
+            )
+        else:
+            if cached is not None:
+                try:
+                    return EnterpriseChatResponse.model_validate(cached)
+                except ValueError:
+                    logger.warning(
+                        "Invalid enterprise chat cache entry for tenant %s; "
+                        "processing a fresh response.",
+                        tenant_id,
+                    )
         terms = self._search_terms(clean_question)
         try:
             embedding = await asyncio.to_thread(
@@ -429,22 +524,10 @@ class EnterpriseChatService:
             chunks = await self.repository.retrieve_enterprise_chunks(
                 tenant_id, embedding_values, clean_question
             )
-            record_groups, overview, brief, pipeline, performance, metric_values = (
-                await asyncio.gather(
-                    asyncio.gather(
-                        *[
-                            self.repository.search_enterprise_records(
-                                tenant_id, resource, terms, limit=3
-                            )
-                            for resource in ENTERPRISE_CHAT_RESOURCES
-                        ]
-                    ),
-                    self.repository.overview(tenant_id),
-                    self.repository.executive_brief(tenant_id),
-                    self.repository.investment_pipeline(tenant_id),
-                    self.repository.project_performance(tenant_id),
-                    self.repository.enterprise_metric_values(tenant_id),
-                )
+            agent_data = await self._load_agent_data(
+                tenant_id,
+                selected_agent,
+                terms,
             )
         except Exception as exc:
             logger.exception(
@@ -455,15 +538,29 @@ class EnterpriseChatService:
             ) from exc
 
         facts, evidence = self._build_evidence(
-            overview.counts,
-            zip(ENTERPRISE_CHAT_RESOURCES, record_groups),
+            agent_data["overview"].counts,
+            zip(
+                ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                agent_data["record_groups"],
+            ),
             chunks,
-            executive_brief=brief,
-            investment_pipeline=pipeline,
-            project_performance=performance,
-            metric_values=metric_values,
+            executive_brief=agent_data.get("executive_brief", (None, [])),
+            investment_pipeline=agent_data.get("investment_pipeline", []),
+            project_performance=agent_data.get("project_performance", []),
+            metric_values=agent_data.get("metric_values", []),
         )
-        prompt = self._build_prompt(identity, clean_question, language, facts)
+        prompt = self._build_prompt(
+            identity,
+            clean_question,
+            language,
+            selected_agent,
+            facts,
+        )
+        system_instruction = (
+            ENTERPRISE_CHAT_SYSTEM_INSTRUCTION
+            + "\n\n"
+            + ENTERPRISE_AGENT_CONFIG[selected_agent]["instructions"]
+        )
         try:
             client = self.ai_client or self._client()
             method = client.generate_content
@@ -471,7 +568,7 @@ class EnterpriseChatService:
                 "temperature": 0.2,
                 "max_output_tokens": 1800,
                 "on_error": "",
-                "system_instruction": ENTERPRISE_CHAT_SYSTEM_INSTRUCTION,
+                "system_instruction": system_instruction,
             }
             generated = (
                 await method(prompt, **generation_kwargs)
@@ -490,13 +587,78 @@ class EnterpriseChatService:
             raise TenantKnowledgeUnavailableError(
                 "Enterprise AI did not produce an answer."
             )
-        return EnterpriseChatResponse(
+        response = EnterpriseChatResponse(
             tenant_id=tenant_id,
             question=clean_question,
+            agent_type=selected_agent,
             answer=answer,
             evidence=evidence,
             generated_at=datetime.now(timezone.utc),
         )
+        try:
+            await self.cache.set(
+                tenant_id,
+                cache_payload,
+                response.model_dump(mode="json"),
+            )
+        except (RedisError, ValueError) as exc:
+            logger.warning(
+                "Enterprise chat cache write failed for tenant %s: %s",
+                tenant_id,
+                exc,
+            )
+        return response
+
+    async def _load_agent_data(
+        self,
+        tenant_id: str,
+        agent_type: EnterpriseAgentType,
+        terms: list[str],
+    ) -> dict[str, Any]:
+        resources = ENTERPRISE_AGENT_CONFIG[agent_type]["resources"]
+        limits = {
+            "legal-entities": 25,
+            "projects": 10,
+            "units": 8,
+            "opportunities": 8,
+            "metrics": 12,
+        }
+        search_terms = [] if agent_type == "legal_entities" else terms
+        tasks: list[Any] = [
+            self.repository.overview(tenant_id),
+            asyncio.gather(
+                *[
+                    self.repository.search_enterprise_records(
+                        tenant_id,
+                        resource,
+                        search_terms,
+                        limit=limits.get(resource, 5),
+                    )
+                    for resource in resources
+                ]
+            ),
+        ]
+        names = ["overview", "record_groups"]
+        if agent_type in {"projects_inventory", "investment_deals", "business_kpis"}:
+            tasks.append(self.repository.executive_brief(tenant_id))
+            names.append("executive_brief")
+        if agent_type == "projects_inventory":
+            tasks.append(self.repository.project_performance(tenant_id))
+            names.append("project_performance")
+        elif agent_type == "investment_deals":
+            tasks.append(self.repository.investment_pipeline(tenant_id))
+            names.append("investment_pipeline")
+        elif agent_type == "business_kpis":
+            tasks.extend((
+                self.repository.project_performance(tenant_id),
+                self.repository.enterprise_metric_values(tenant_id),
+            ))
+            names.extend(("project_performance", "metric_values"))
+        values = await asyncio.gather(*tasks)
+        return dict(zip(names, values))
+
+    async def invalidate_tenant(self, tenant_id: str) -> None:
+        await self.cache.invalidate_tenant(tenant_id)
 
     @staticmethod
     def _search_terms(question: str) -> list[str]:
@@ -515,16 +677,38 @@ class EnterpriseChatService:
         return AIClient()
 
     @staticmethod
+    def _resolve_agent_type(
+        question: str,
+        requested: EnterpriseAgentType | Literal["auto"],
+    ) -> EnterpriseAgentType:
+        if requested != "auto":
+            return requested
+        normalized = question.casefold()
+        scores = {
+            agent_type: sum(
+                normalized.count(keyword.casefold())
+                for keyword in config["keywords"]
+            )
+            for agent_type, config in ENTERPRISE_AGENT_CONFIG.items()
+        }
+        highest = max(scores.values(), default=0)
+        if highest == 0:
+            return "projects_inventory"
+        return cast(EnterpriseAgentType, max(scores, key=lambda item: scores[item]))
+
+    @staticmethod
     def _build_prompt(
         identity: TenantIdentity,
         question: str,
         language: str,
+        agent_type: EnterpriseAgentType,
         facts: list[dict[str, Any]],
     ) -> str:
         target_language = "Vietnamese" if language == "vi" else "English"
         return f"""
 Authenticated executive role: {", ".join(identity.roles) or "authorized executive"}
 Requested language: {target_language}
+Selected specialist agent: {agent_type}
 
 ### Internal Facts
 {json.dumps(facts, ensure_ascii=False, indent=2, default=str)}

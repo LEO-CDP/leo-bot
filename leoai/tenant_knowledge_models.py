@@ -544,9 +544,18 @@ class ProjectPerformanceWorkspace(BaseModel):
     projects: list[dict[str, Any]] = Field(default_factory=list)
 
 
+EnterpriseAgentType = Literal[
+    "projects_inventory",
+    "investment_deals",
+    "legal_entities",
+    "business_kpis",
+]
+
+
 class EnterpriseChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     language: Literal["en", "vi"] = "en"
+    agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
 
 
 class EnterpriseChatEvidence(BaseModel):
@@ -562,6 +571,7 @@ class EnterpriseChatEvidence(BaseModel):
 class EnterpriseChatResponse(BaseModel):
     tenant_id: str
     question: str
+    agent_type: EnterpriseAgentType
     answer: str
     evidence: list[EnterpriseChatEvidence] = Field(default_factory=list)
     generated_at: datetime

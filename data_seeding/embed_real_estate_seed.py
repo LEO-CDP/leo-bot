@@ -14,6 +14,7 @@ from typing import Any, Sequence
 from uuid import UUID
 
 import numpy as np
+from redis.exceptions import RedisError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -24,6 +25,7 @@ from leoai.db_utils import (
     to_pgvector,
     validate_embedding,
 )
+from leoai.enterprise_chat_cache import EnterpriseChatCache
 
 DEFAULT_TENANT_ID = "enterprise_demo"
 DEFAULT_BATCH_SIZE = 16
@@ -129,6 +131,10 @@ async def embed_pending_chunks(
                         for source_id in sorted(source_ids)
                     ],
                 )
+        try:
+            await EnterpriseChatCache().invalidate_tenant(tenant_id)
+        except RedisError as exc:
+            print(f"Warning: enterprise chat cache invalidation failed: {exc}")
         return len(updates)
 
 

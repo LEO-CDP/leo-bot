@@ -176,6 +176,12 @@ async def transition_knowledge_source(
             logger.exception(
                 "Knowledge governance cache invalidation failed after persistence."
             )
+        try:
+            await enterprise_chat_service.invalidate_tenant(identity.tenant_id)
+        except RedisError:
+            logger.exception(
+                "Enterprise chat cache invalidation failed after persistence."
+            )
         return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
@@ -194,6 +200,12 @@ async def retry_knowledge_ingestion(
             logger.exception(
                 "Knowledge retry cache invalidation failed after persistence."
             )
+        try:
+            await enterprise_chat_service.invalidate_tenant(identity.tenant_id)
+        except RedisError:
+            logger.exception(
+                "Enterprise chat cache invalidation failed after ingestion retry."
+            )
         return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
@@ -209,6 +221,7 @@ async def enterprise_chat(
             identity,
             payload.question,
             payload.language,
+            payload.agent_type,
         )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc

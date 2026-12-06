@@ -136,14 +136,16 @@
       <div class="content">
         <section class="hero mb-4" aria-labelledby="page-title">
           <div class="position-relative hero-content">
-            <span class="badge hero-badge rounded-pill fw-normal mb-3">
+            <span class="badge hero-badge rounded-pill fw-normal">
               <i class="bi bi-layers me-1" aria-hidden="true"></i><span data-i18n="tenantKnowledge">Business Knowledge</span>
             </span>
-            <h1 id="page-title" class="display-6 fw-bold mb-2" data-i18n="tenantKnowledgeManagement">Real Estate Data &amp; Knowledge</h1>
-            <p id="page-description" class="mb-0 opacity-75" data-i18n="tenantKnowledgeDescription">
-              One trusted view of portfolio, sales, investment and approved market knowledge.
-            </p>
-            <small id="overview-updated" class="d-block mt-2 opacity-75"></small>
+            <h1 id="page-title" class="display-6 fw-bold" data-i18n="tenantKnowledgeManagement">Real Estate Data &amp; Knowledge</h1>
+            <div class="hero-meta">
+              <p id="page-description" class="mb-0" data-i18n="tenantKnowledgeDescription">
+                One trusted view of portfolio, sales, investment and approved market knowledge.
+              </p>
+              <small id="overview-updated" class="d-block"></small>
+            </div>
           </div>
         </section>
 
@@ -424,43 +426,55 @@
                     </div>
                   </div>
                 </div>
-                <div class="panel-body d-grid gap-2">
-                  <button class="enterprise-prompt-button" type="button"
-                    data-enterprise-prompt-key="projectPrompt">
-                    <i class="bi bi-buildings" aria-hidden="true"></i>
-                    <span>
-                      <strong data-i18n="projectsUnits">Projects &amp; Inventory</strong>
-                      <small data-i18n="projectPrompt">Which projects have inventory or sales risks that need attention?</small>
-                    </span>
-                    <i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i>
-                  </button>
-                  <button class="enterprise-prompt-button" type="button"
-                    data-enterprise-prompt-key="dealPrompt">
-                    <i class="bi bi-bullseye" aria-hidden="true"></i>
-                    <span>
-                      <strong data-i18n="investmentOpportunities">Land &amp; Investment Deals</strong>
-                      <small data-i18n="dealPrompt">Summarize the current land and investment deal pipeline.</small>
-                    </span>
-                    <i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i>
-                  </button>
-                  <button class="enterprise-prompt-button" type="button"
-                    data-enterprise-prompt-key="entityPrompt">
-                    <i class="bi bi-building-check" aria-hidden="true"></i>
-                    <span>
-                      <strong data-i18n="legalEntities">Legal Entities</strong>
-                      <small data-i18n="entityPrompt">Show the legal entity structure and ownership links.</small>
-                    </span>
-                    <i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i>
-                  </button>
-                  <button class="enterprise-prompt-button" type="button"
-                    data-enterprise-prompt-key="kpiPrompt">
-                    <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
-                    <span>
-                      <strong data-i18n="kpiCatalog">Business KPIs</strong>
-                      <small data-i18n="kpiPrompt">Compare the latest business KPIs with targets and prior periods.</small>
-                    </span>
-                    <i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i>
-                  </button>
+                <div class="panel-body enterprise-agent-groups">
+                  <details class="enterprise-agent-group" data-agent-type="projects_inventory" open>
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="projectsUnits">Projects &amp; Inventory</strong><small data-i18n="agentProjectsScope">Inventory, sales and delivery</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="projects_inventory" data-enterprise-prompt-key="projectPromptRisk"><span data-i18n="projectPromptRisk">Which projects have inventory or sales risks that need attention?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="projects_inventory" data-enterprise-prompt-key="projectPromptAvailability"><span data-i18n="projectPromptAvailability">Compare available, held, reserved and sold units by project.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="projects_inventory" data-enterprise-prompt-key="projectPromptAction"><span data-i18n="projectPromptAction">What are the priority actions to improve project sales this month?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                  <details class="enterprise-agent-group" data-agent-type="investment_deals">
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-bullseye" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="investmentOpportunities">Land &amp; Investment Deals</strong><small data-i18n="agentDealsScope">Pipeline, scenarios and diligence</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="investment_deals" data-enterprise-prompt-key="dealPromptPipeline"><span data-i18n="dealPromptPipeline">Summarize the current land and investment deal pipeline.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="investment_deals" data-enterprise-prompt-key="dealPromptRisk"><span data-i18n="dealPromptRisk">Rank opportunities by verification risk and missing evidence.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="investment_deals" data-enterprise-prompt-key="dealPromptDecision"><span data-i18n="dealPromptDecision">Which investment scenarios require a committee decision now?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                  <details class="enterprise-agent-group" data-agent-type="legal_entities">
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-building-check" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="legalEntities">Legal Entities</strong><small data-i18n="agentEntitiesScope">Structure, ownership and status</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="legal_entities" data-enterprise-prompt-key="entityPromptStructure"><span data-i18n="entityPromptStructure">Show the legal entity structure and ownership links.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="legal_entities" data-enterprise-prompt-key="entityPromptGaps"><span data-i18n="entityPromptGaps">Identify missing registrations, tax details or inactive entities.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="legal_entities" data-enterprise-prompt-key="entityPromptExposure"><span data-i18n="entityPromptExposure">Map major projects and deals to their owning legal entities.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                  <details class="enterprise-agent-group" data-agent-type="business_kpis">
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="kpiCatalog">Business KPIs</strong><small data-i18n="agentKpisScope">Targets, trends and data quality</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="business_kpis" data-enterprise-prompt-key="kpiPromptScorecard"><span data-i18n="kpiPromptScorecard">Compare the latest business KPIs with targets and prior periods.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="business_kpis" data-enterprise-prompt-key="kpiPromptVariance"><span data-i18n="kpiPromptVariance">Which KPI variances are most material and require action?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="business_kpis" data-enterprise-prompt-key="kpiPromptQuality"><span data-i18n="kpiPromptQuality">Review KPI freshness, provisional data and source conflicts.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
                 </div>
               </section>
               <div class="enterprise-evidence-note mt-3">

@@ -255,9 +255,22 @@
         });
         return documentFragment.body;
       }
-      function appendEnterpriseMessage(role, text, evidence = []) {
+      function enterpriseAgentLabel(agentType) {
+        return t({
+          projects_inventory: "agentProjectsInventory",
+          investment_deals: "agentInvestmentDeals",
+          legal_entities: "agentLegalEntities",
+          business_kpis: "agentBusinessKpis",
+        }[agentType] || "internalDataAgent");
+      }
+      function appendEnterpriseMessage(
+        role,
+        text,
+        evidence = [],
+        agentType = "auto"
+      ) {
         const article = document.createElement("article");
-        article.className = `enterprise-message enterprise-message-${role}`;
+        article.className = `enterprise-message enterprise-message-${role}${agentType === "auto" ? "" : ` enterprise-agent-${agentType}`}`;
         const meta = document.createElement("div");
         meta.className = "enterprise-message-meta";
         const author = document.createElement("span");
@@ -265,7 +278,7 @@
         const channel = document.createElement("span");
         channel.textContent = role === "user"
           ? t("ceoWorkspaceLabel")
-          : t("internalDataAgent");
+          : enterpriseAgentLabel(agentType);
         meta.append(author, channel);
         const body = document.createElement("div");
         body.className = "enterprise-message-body";
@@ -318,8 +331,13 @@
         messages.scrollTop = messages.scrollHeight;
         return article;
       }
-      function appendEnterpriseLoading() {
-        const article = appendEnterpriseMessage("assistant", "");
+      function appendEnterpriseLoading(agentType = "auto") {
+        const article = appendEnterpriseMessage(
+          "assistant",
+          "",
+          [],
+          agentType
+        );
         article.setAttribute("aria-busy", "true");
         const body = article.querySelector(".enterprise-message-body");
         body.classList.add("enterprise-message-loading");
@@ -331,7 +349,7 @@
         body.append(spinner, label);
         return article;
       }
-      async function sendEnterpriseQuestion() {
+      async function sendEnterpriseQuestion(agentType = "auto") {
         const input = $("enterprise-chat-input");
         const button = $("enterprise-chat-send");
         const question = input.value.trim();
@@ -341,14 +359,23 @@
         input.value = "";
         button.disabled = true;
         $("enterprise-chat-form").setAttribute("aria-busy", "true");
-        const loading = appendEnterpriseLoading();
+        const loading = appendEnterpriseLoading(agentType);
         try {
           const result = await api(`${apiBase}/enterprise-chat`, {
             method: "POST",
-            body: JSON.stringify({question, language: state.language})
+            body: JSON.stringify({
+              question,
+              language: state.language,
+              agent_type: agentType,
+            })
           });
           loading.remove();
-          appendEnterpriseMessage("assistant", result.answer, result.evidence || []);
+          appendEnterpriseMessage(
+            "assistant",
+            result.answer,
+            result.evidence || [],
+            result.agent_type
+          );
         } catch (error) {
           loading.remove();
           const message = t("enterpriseChatFailed", {message: error.message});
@@ -1384,7 +1411,7 @@
       document.querySelectorAll("[data-enterprise-prompt-key]").forEach(button => {
         button.addEventListener("click", () => {
           $("enterprise-chat-input").value = t(button.dataset.enterprisePromptKey);
-          sendEnterpriseQuestion();
+          sendEnterpriseQuestion(button.dataset.enterpriseAgent || "auto");
         });
       });
       $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));

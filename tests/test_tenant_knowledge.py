@@ -17,6 +17,7 @@ from leoai.tenant_knowledge_models import (
     TenantIdentity,
 )
 from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
+from leoai.enterprise_chat_cache import EnterpriseChatCache
 from leoai.tenant_knowledge_repository import (
     ResourceQueryBuilder,
     TenantKnowledgeRepository,
@@ -295,22 +296,35 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
             captured["generation_kwargs"] = kwargs
             return "River Park has 12 available units [E1]."
 
+    class Cache:
+        async def get(self, tenant_id, payload):
+            captured["cache_lookup"] = (tenant_id, payload)
+            return None
+
+        async def set(self, tenant_id, payload, response):
+            captured["cache_store"] = (tenant_id, payload, response)
+            return True
+
+        async def invalidate_tenant(self, tenant_id):
+            return None
+
     result = await EnterpriseChatService(
-        Repository(), Embedding(), Client()
+        Repository(), Embedding(), Client(), Cache()
     ).answer(
         tenant_identity(),
         "How many units are available at River Park?",
         "en",
+        "projects_inventory",
     )
 
     assert result.tenant_id == "enterprise"
+    assert result.agent_type == "projects_inventory"
     assert result.answer.endswith("[E1].")
     assert captured["chunk_tenant"] == "enterprise"
     assert captured["retrieval_query"].startswith("How many units")
     assert captured["overview_tenant"] == "enterprise"
     assert all(call[0] == "enterprise" for call in captured["record_calls"])
     assert "River Park has 12 units available" in captured["prompt"]
-    assert "SALES_CONVERSION" in captured["prompt"]
     assert "River Park" in captured["prompt"]
     assert "Internal Facts only" in captured["prompt"]
     assert "parenthetical translations" in captured["generation_kwargs"][
@@ -324,21 +338,121 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
     ]["system_instruction"]
     assert any(item.kind == "knowledge" for item in result.evidence)
     assert any(item.kind == "record" for item in result.evidence)
+    assert {call[1] for call in captured["record_calls"]} == {"projects", "units"}
+    assert captured["cache_store"][2]["agent_type"] == "projects_inventory"
     assert not all(
         item.snippet.lstrip().startswith(("{", "["))
         for item in result.evidence
     )
 
 
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Which project units are still available?", "projects_inventory"),
+        ("Compare the land investment pipeline and scenarios.", "investment_deals"),
+        ("Show parent legal entity ownership.", "legal_entities"),
+        ("Compare KPI actual, target and prior trend.", "business_kpis"),
+    ],
+)
+def test_enterprise_chat_classifies_specialist_agent(question, expected):
+    assert EnterpriseChatService._resolve_agent_type(question, "auto") == expected
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_cache_is_tenant_scoped_and_revisioned():
+    class Redis:
+        def __init__(self):
+            self.values = {}
+
+        def mget(self, *keys):
+            return [self.values.get(key) for key in keys]
+
+        def get(self, key):
+            return self.values.get(key)
+
+        def incr(self, key):
+            value = int(self.values.get(key, "0")) + 1
+            self.values[key] = str(value)
+            return value
+
+        def eval(self, _script, _num_keys, revision_key, response_key, revision, encoded, ttl):
+            if self.values.get(revision_key, "0") != revision:
+                return 0
+            self.values[response_key] = encoded
+            return 1
+
+    redis = Redis()
+    cache = EnterpriseChatCache(redis, ttl_seconds=30)
+    payload = {"question": "inventory", "language": "en", "agent_type": "projects_inventory"}
+    response = {
+        "tenant_id": "enterprise-a",
+        "answer": "Cached answer",
+        "question": "inventory",
+        "agent_type": "projects_inventory",
+        "evidence": [],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    assert await cache.set("enterprise-a", payload, response)
+    assert (await cache.get("enterprise-a", payload))["answer"] == "Cached answer"
+    assert await cache.get("enterprise-b", payload) is None
+    await cache.invalidate_tenant("enterprise-a")
+    assert await cache.get("enterprise-a", payload) is None
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_returns_cached_response_before_database_or_model():
+    cached = {
+        "tenant_id": "enterprise",
+        "question": "Show project inventory.",
+        "agent_type": "projects_inventory",
+        "answer": "River Park has 12 units available [E1].",
+        "evidence": [],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            assert tenant_id == "enterprise"
+            return cached
+
+    class UnusedRepository:
+        def __getattr__(self, name):
+            raise AssertionError(f"repository method {name} should not run")
+
+    class UnusedEmbedding:
+        def encode(self, *_args, **_kwargs):
+            raise AssertionError("embedding should not run")
+
+    class UnusedClient:
+        def generate_content(self, *_args, **_kwargs):
+            raise AssertionError("generation should not run")
+
+    response = await EnterpriseChatService(
+        UnusedRepository(), UnusedEmbedding(), UnusedClient(), Cache()
+    ).answer(
+        tenant_identity(),
+        "Show project inventory.",
+        "en",
+        "auto",
+    )
+
+    assert response.agent_type == "projects_inventory"
+    assert response.answer.startswith("River Park")
+
+
 def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
-    async def fake_answer(identity, question, language):
+    async def fake_answer(identity, question, language, agent_type):
         assert identity.tenant_id == "enterprise"
         assert identity.subject == "admin@example.test"
         assert question == "Summarize inventory risk."
         assert language == "en"
+        assert agent_type == "projects_inventory"
         return {
             "tenant_id": "enterprise",
             "question": question,
+            "agent_type": "projects_inventory",
             "answer": "One project needs review [E1].",
             "evidence": [
                 {
@@ -360,11 +474,16 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
     )
     response = TestClient(make_app()).post(
         "/api/v1/tenant-knowledge/enterprise-chat",
-        json={"question": "Summarize inventory risk.", "language": "en"},
+        json={
+            "question": "Summarize inventory risk.",
+            "language": "en",
+            "agent_type": "projects_inventory",
+        },
     )
 
     assert response.status_code == 200
     assert response.json()["tenant_id"] == "enterprise"
+    assert response.json()["agent_type"] == "projects_inventory"
     assert response.json()["evidence"][0]["reference"] == "E1"
 
 
@@ -536,6 +655,11 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="enterprise-chat-view"' in response.text
     assert 'id="enterprise-chat-form"' in response.text
     assert 'data-view-link="enterprise-chat"' in response.text
+    assert 'data-agent-type="projects_inventory"' in response.text
+    assert 'data-agent-type="investment_deals"' in response.text
+    assert 'data-agent-type="legal_entities"' in response.text
+    assert 'data-agent-type="business_kpis"' in response.text
+    assert response.text.count('class="enterprise-agent-group"') == 4
     assert '${apiBase}/enterprise-chat' in (
         (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
     )
