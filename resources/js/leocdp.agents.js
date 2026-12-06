@@ -4,7 +4,15 @@
   window.LEO_UI_TEXTS = {
     vi: {
       help: "Trợ giúp",
-      mobileNavigation: "LEO",
+      mainMenu: "Menu chính",
+      navigationSummary: "Trò chuyện và khám phá",
+      openNavigation: "Mở menu chính",
+      pinNavigation: "Ghim menu",
+      unpinNavigation: "Bỏ ghim menu",
+      closeNavigation: "Đóng menu",
+      navNewChat: "Bắt đầu trò chuyện mới",
+      navExplore: "Khám phá địa điểm gần bạn",
+      navScanTouchpoint: "Quét mã QR điểm chạm",
       newChat: "Cuộc trò chuyện mới",
       exploreWithContext: "Khám phá theo ngữ cảnh",
       heroTitle: "Khám phá địa điểm và kiến thức cùng LEO",
@@ -17,7 +25,6 @@
       chatHint: "Thử “quán cà phê gần tôi” hoặc chọn một gợi ý.",
       locationOff: "Đã tắt vị trí",
       preparingAssistant: "Đang chuẩn bị trợ lý địa phương…",
-      yourContext: "Ngữ cảnh của bạn",
       currentLocation: "Vị trí hiện tại",
       checkingLocation: "Đang kiểm tra khả năng truy cập vị trí…",
       coordinates: "Tọa độ",
@@ -86,10 +93,18 @@
     },
     en: {
       help: "Help",
-      mobileNavigation: "LEO",
+      mainMenu: "Main menu",
+      navigationSummary: "Chats and discovery",
+      openNavigation: "Open main menu",
+      pinNavigation: "Pin menu",
+      unpinNavigation: "Unpin menu",
+      closeNavigation: "Close menu",
+      navNewChat: "Start a new chat",
+      navExplore: "Explore nearby places",
+      navScanTouchpoint: "Scan a QR touchpoint",
       newChat: "New chat",
       exploreWithContext: "Explore with context",
-      heroTitle: "Explore Places and Knowledges with LEO",
+      heroTitle: "Explore Places and Knowledge with LEO",
       heroDescription: "Ask about nearby places, get local ideas, or continue a conversation about a place you selected.",
       heroDescriptionMobile: "Discover nearby places with a little help from LEO.",
       locationHelps: "Location helps LEO be useful",
@@ -99,7 +114,6 @@
       chatHint: "Try “coffee near me” or choose a suggestion.",
       locationOff: "Location off",
       preparingAssistant: "Preparing your local assistant…",
-      yourContext: "Your context",
       currentLocation: "Current location",
       checkingLocation: "Checking whether location is available…",
       coordinates: "Coordinates",
@@ -569,6 +583,27 @@
     $("html").attr("lang", window.LEO_UI_LANGUAGE);
     $("#leobot_language").val(window.LEO_UI_LANGUAGE);
     $("#leobot_language").attr("aria-label", window.leoUiText("language"));
+    $(".leobot-mobile-brand-toggle")
+      .attr("aria-label", window.leoUiText("openNavigation"));
+    $("#leobot_navigation_close")
+      .attr("aria-label", window.leoUiText("closeNavigation"));
+    $("#leobot_navigation_pin")
+      .attr(
+        "aria-label",
+        window.leoUiText(
+          $("body").hasClass("leobot-navigation-pinned")
+            ? "unpinNavigation"
+            : "pinNavigation"
+        )
+      )
+      .attr(
+        "title",
+        window.leoUiText(
+          $("body").hasClass("leobot-navigation-pinned")
+            ? "unpinNavigation"
+            : "pinNavigation"
+        )
+      );
     $("#leobot_help_button")
       .attr("aria-label", window.leoUiText("help"))
       .attr("title", window.leoUiText("help"));

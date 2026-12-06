@@ -207,6 +207,34 @@ body {
   padding: 1rem 1.25rem 1.25rem;
 }
 
+.leobot-navigation-pin-button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  color: var(--leobot-muted);
+  height: 2.25rem;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  width: 2.25rem;
+}
+
+.leobot-navigation-subtitle {
+  color: var(--leobot-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  margin-top: 0.15rem;
+}
+
+.leobot-navigation-pin-button:hover,
+.leobot-navigation-pin-button:focus-visible,
+.leobot-navigation-pin-button.is-active {
+  background: var(--bs-primary-bg-subtle);
+  border-color: rgba(49, 94, 251, 0.18);
+  color: var(--leobot-primary);
+}
+
 .leobot-navigation-logo {
   align-items: center;
   background: #fff;
@@ -1113,6 +1141,42 @@ div.leobot-question .botui-message-content,
 
 @keyframes leobot-spin {
   to { transform: rotate(360deg); }
+}
+
+@media (min-width: 992px) {
+  body.leobot-navigation-pinned {
+    overflow-y: auto !important;
+  }
+
+  body.leobot-navigation-pinned .leobot-mobile-navigation {
+    bottom: 0;
+    height: 100vh !important;
+    position: fixed;
+    top: 0;
+    transform: none !important;
+    visibility: visible !important;
+  }
+
+  body.leobot-navigation-pinned .leobot-mobile-navigation + .offcanvas-backdrop,
+  body.leobot-navigation-pinned > .offcanvas-backdrop {
+    display: none !important;
+  }
+
+  body.leobot-navigation-pinned .leobot-shell {
+    margin-left: 360px;
+    max-width: none;
+    width: calc(100% - 360px);
+  }
+
+  body.leobot-navigation-pinned .leobot-navigation-pin-button {
+    background: var(--bs-primary-bg-subtle);
+    border-color: rgba(49, 94, 251, 0.18);
+    color: var(--leobot-primary);
+  }
+
+  body.leobot-navigation-pinned #leobot_navigation_close {
+    display: none;
+  }
 }
 
 @media (max-width: 991.98px) {

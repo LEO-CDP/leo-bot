@@ -63,14 +63,14 @@
         <header class="leobot-topbar d-flex align-items-center justify-content-between gap-3 mb-3 mb-lg-4">
             <button class="btn p-0 border-0 d-inline-flex leobot-mobile-brand-toggle"
                 type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileNavigation"
-                aria-controls="mobileNavigation" aria-label="Open navigation">
+                aria-controls="mobileNavigation" aria-label="Open main menu">
                 <span class="leobot-brand-mark">
                     <i class="bi bi-list" aria-hidden="true"></i>
                 </span>
             </button>
             <a class="leobot-mobile-wordmark text-decoration-none" href="/"
                 aria-label="LEO home">
-                <span class="leobot-mobile-wordmark-name">LEO</span>
+                <span class="leobot-mobile-wordmark-name">LEO Chatbot</span>
                 <span class="leobot-mobile-wordmark-caption" data-i18n="online">Online</span>
             </a>
             <div class="d-flex align-items-center justify-content-end gap-2 leobot-topbar-actions">
@@ -295,10 +295,25 @@
                     <img src="/resources/icons/android-chrome-192x192.png" alt="" width="42" height="42">
                 </span>
                 <div class="min-w-0 flex-grow-1">
-                    <div class="small text-primary fw-semibold" data-i18n="yourContext">Your context</div>
-                    <h2 id="mobileNavigationTitle" class="offcanvas-title h5 mb-0" data-i18n="mobileNavigation">LEO</h2>
+                    <h2 id="mobileNavigationTitle" class="offcanvas-title h5 mb-0" data-i18n="mainMenu">Main menu</h2>
+                    <div class="leobot-navigation-subtitle" data-i18n="navigationSummary">
+                        Chats and discovery
+                    </div>
                 </div>
-                <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+                <button id="leobot_navigation_pin"
+                    type="button"
+                    class="leobot-navigation-pin-button flex-shrink-0 d-none d-lg-inline-flex"
+                    aria-pressed="false"
+                    aria-label="Pin navigation"
+                    title="Pin navigation">
+                    <i class="bi bi-pin-angle" aria-hidden="true"></i>
+                </button>
+                <button id="leobot_navigation_close"
+                    type="button"
+                    class="btn-close flex-shrink-0"
+                    data-bs-dismiss="offcanvas"
+                    aria-label="Close">
+                </button>
             </div>
             <div class="leobot-header-location mt-3" aria-label="Current location">
                 <span id="leobot_location_icon" class="leobot-location-icon is-pending" aria-hidden="true">
@@ -335,7 +350,7 @@
                     <span class="leobot-navigation-icon" aria-hidden="true">
                         <i class="bi bi-chat-square-text"></i>
                     </span>
-                    <span data-i18n="newChat">New chat</span>
+                    <span data-i18n="navNewChat">Start a new chat</span>
                     <i class="bi bi-chevron-right ms-auto leobot-navigation-arrow" aria-hidden="true"></i>
                 </button>
                 <button class="btn text-start leobot-mobile-nav-item" type="button"
@@ -343,7 +358,7 @@
                     <span class="leobot-navigation-icon" aria-hidden="true">
                         <i class="bi bi-compass"></i>
                     </span>
-                    <span data-i18n="startExploring">Start exploring</span>
+                    <span data-i18n="navExplore">Explore nearby places</span>
                     <i class="bi bi-chevron-right ms-auto leobot-navigation-arrow" aria-hidden="true"></i>
                 </button>
                 <button class="btn text-start leobot-mobile-nav-item" type="button"
@@ -351,7 +366,7 @@
                     <span class="leobot-navigation-icon" aria-hidden="true">
                         <i class="bi bi-qr-code-scan"></i>
                     </span>
-                    <span data-i18n="scanTouchpoint">Scan a touchpoint</span>
+                    <span data-i18n="navScanTouchpoint">Scan a QR touchpoint</span>
                     <i class="bi bi-chevron-right ms-auto leobot-navigation-arrow" aria-hidden="true"></i>
                 </button>
             </nav>
@@ -436,6 +451,93 @@
     <!-- load all JS files  -->
     <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous" referrerpolicy="no-referrer" ></script>
+    <script>
+        (function () {
+            var desktopMedia = window.matchMedia("(min-width: 992px)");
+            var storageKey = "leobot_navigation_pinned";
+            var navigation = document.getElementById("mobileNavigation");
+            var pinButton = document.getElementById("leobot_navigation_pin");
+            var closeButton = document.getElementById("leobot_navigation_close");
+
+            function getPinLabel(pinned) {
+                var key = pinned ? "unpinNavigation" : "pinNavigation";
+                return typeof window.leoUiText === "function"
+                    ? window.leoUiText(key)
+                    : (pinned ? "Unpin menu" : "Pin menu");
+            }
+
+            function getNavigationInstance() {
+                if (!navigation || !window.bootstrap || !window.bootstrap.Offcanvas) return null;
+                return window.bootstrap.Offcanvas.getOrCreateInstance(navigation, {
+                    backdrop: false,
+                    scroll: true
+                });
+            }
+
+            function setPinned(pinned, persist) {
+                if (!desktopMedia.matches) pinned = false;
+
+                document.body.classList.toggle("leobot-navigation-pinned", pinned);
+                if (pinButton) {
+                    var pinLabel = getPinLabel(pinned);
+                    pinButton.classList.toggle("is-active", pinned);
+                    pinButton.setAttribute("aria-pressed", pinned ? "true" : "false");
+                    pinButton.setAttribute("aria-label", pinLabel);
+                    pinButton.setAttribute("title", pinLabel);
+                    var icon = pinButton.querySelector(".bi");
+                    if (icon) {
+                        icon.className = pinned ? "bi bi-pin-angle-fill" : "bi bi-pin-angle";
+                    }
+                }
+
+                if (persist) {
+                    try {
+                        window.localStorage.setItem(storageKey, pinned ? "true" : "false");
+                    } catch (error) {
+                        console.warn("Unable to save LEO navigation preference.", error);
+                    }
+                }
+
+                var instance = getNavigationInstance();
+                if (instance) {
+                    if (pinned) instance.show();
+                    else instance.hide();
+                }
+            }
+
+            function isSavedPinned() {
+                try {
+                    return window.localStorage.getItem(storageKey) === "true";
+                } catch (error) {
+                    return false;
+                }
+            }
+
+            if (pinButton) {
+                pinButton.addEventListener("click", function () {
+                    setPinned(!document.body.classList.contains("leobot-navigation-pinned"), true);
+                });
+            }
+
+            if (closeButton) {
+                closeButton.addEventListener("click", function () {
+                    if (document.body.classList.contains("leobot-navigation-pinned")) {
+                        setPinned(false, true);
+                    }
+                });
+            }
+
+            if (desktopMedia.addEventListener) {
+                desktopMedia.addEventListener("change", function () {
+                    setPinned(desktopMedia.matches && isSavedPinned(), false);
+                });
+            }
+
+            if (desktopMedia.matches && isSavedPinned()) {
+                setPinned(true, false);
+            }
+        }());
+    </script>
     
     <!-- LEO CHATBOT CONFIGS -->
     <script>

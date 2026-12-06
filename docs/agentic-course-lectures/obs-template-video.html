@@ -1,0 +1,259 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    --bg: rgba(12, 24, 39, 0.96);
+    --gold: #E5B94B;
+    --white: #F8FAFC;
+    --muted: #A8B4C3;
+    --line: rgba(255,255,255,0.13);
+}
+
+html, body {
+    margin: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: transparent;
+    font-family: Inter, Arial, Helvetica, sans-serif;
+}
+
+/* =================================
+   LOWER THIRD
+================================= */
+
+.lecture-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+
+    width: 1920px;
+    height: 110px;
+
+    display: flex;
+    align-items: center;
+
+    background: var(--bg);
+
+    border-top: 2px solid var(--gold);
+
+    box-shadow: 0 -5px 24px rgba(0,0,0,0.18);
+
+    animation: enter 0.6s ease-out both;
+}
+
+/* =================================
+   BRAND
+================================= */
+
+.brand {
+    width: 205px;
+    height: 100%;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+
+    flex-shrink: 0;
+
+    border-right: 1px solid var(--line);
+}
+
+.brand-name {
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: 2.5px;
+    color: var(--gold);
+    line-height: 1;
+}
+
+.brand-subtitle {
+    margin-top: 7px;
+
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 3px;
+
+    color: var(--muted);
+}
+
+/* =================================
+   LECTURE INFORMATION
+================================= */
+
+.lecture-info {
+    flex: 1;
+    min-width: 0;
+
+    padding: 0 38px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 9px;
+}
+
+.lecture-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    height: 16px;
+}
+
+.lecture-number {
+    color: var(--gold);
+
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+}
+
+.meta-dot {
+    width: 4px;
+    height: 4px;
+
+    border-radius: 50%;
+    background: #78899C;
+}
+
+.module-name {
+    color: var(--muted);
+
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+}
+
+.lecture-title {
+    color: var(--white);
+
+    font-size: 27px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.4px;
+
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* =================================
+   INSTRUCTOR
+================================= */
+
+.instructor {
+    width: 255px;
+    height: 55px;
+
+    flex-shrink: 0;
+
+    padding: 0 30px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+
+    border-left: 1px solid var(--line);
+}
+
+.instructor-label {
+    color: var(--muted);
+
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+
+    margin-bottom: 6px;
+}
+
+.instructor-name {
+    color: var(--white);
+
+    font-size: 17px;
+    font-weight: 600;
+}
+
+/* =================================
+   ANIMATION
+================================= */
+
+@keyframes enter {
+    from {
+        transform: translateY(15px);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    .lecture-bar {
+        animation: none;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="lecture-bar">
+
+    <!-- Course Branding -->
+    <div class="brand">
+        <div class="brand-name">DATAISM</div>
+        <div class="brand-subtitle">ACADEMY</div>
+    </div>
+
+    <!-- Lecture Information -->
+    <div class="lecture-info">
+
+        <div class="lecture-meta">
+            <span class="lecture-number">
+                LESSON 01
+            </span>
+
+            <span class="meta-dot"></span>
+
+            <span class="module-name">
+                MODULE 01 · FOUNDATIONS
+            </span>
+        </div>
+
+        <div class="lecture-title">
+            Introduction to Artificial Intelligence
+        </div>
+
+    </div>
+
+    <!-- Instructor -->
+    <div class="instructor">
+        <div class="instructor-label">
+            INSTRUCTOR
+        </div>
+
+        <div class="instructor-name">
+            Thomas Nguyen
+        </div>
+    </div>
+
+</div>
+
+</body>
+</html>

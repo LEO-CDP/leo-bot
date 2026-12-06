@@ -930,6 +930,8 @@ function initLeoChatBot(context, visitorId, okCallback) {
 
 // Build the localized greeting shown when a chat session starts.
 function getGreetingMessage(displayName, language, touchpoint) {
+  var greetingName =
+    typeof displayName === "string" ? displayName.trim() : "";
   var touchpointName =
     touchpoint && typeof touchpoint.name === "string"
       ? touchpoint.name.trim()
@@ -954,10 +956,14 @@ function getGreetingMessage(displayName, language, touchpoint) {
   }
   switch (language) {
     case "vi":
-      return "Chào " + displayName + ", bạn có thể hỏi tôi bất cứ điều gì";
+      return greetingName
+        ? "Chào " + greetingName + "! Hôm nay bạn muốn khám phá điều gì?"
+        : "Chào bạn! Hôm nay bạn muốn khám phá điều gì?";
     case "en":
     default:
-      return "Hi " + displayName + ", you may ask me for anything";
+      return greetingName
+        ? "Hi " + greetingName + "! What would you like to explore today?"
+        : "Hi! What would you like to explore today?";
   }
 }
 
