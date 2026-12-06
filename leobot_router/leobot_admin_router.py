@@ -162,21 +162,24 @@ def require_authenticated_admin(
     authorization: str | None = Header(None),
 ) -> dict:
     """Require an authorized SSO user and return a tenant-bound principal."""
+    if LEOBOT_DEV_MODE:
+        tenant_id = os.getenv("LEO_DEFAULT_TENANT_ID", "default").strip()
+        if not tenant_id:
+            tenant_id = "default"
+        return {
+            "session_id": "development",
+            "user": {
+                "sub": "leo-dev-admin",
+                "preferred_username": "leo-dev-admin",
+                "name": "LEO Development Admin",
+                "tenant_id": tenant_id,
+            },
+            "subject": "leo-dev-admin",
+            "tenant_id": tenant_id,
+            "roles": [admin_role],
+            "development": True,
+        }
     if keycloak_openid is None:
-        if LEOBOT_DEV_MODE:
-            return {
-                "session_id": "development",
-                "user": {
-                    "sub": "leo-dev-admin",
-                    "preferred_username": "leo-dev-admin",
-                    "name": "LEO Development Admin",
-                    "tenant_id": os.getenv("LEO_DEFAULT_TENANT_ID", "default"),
-                },
-                "subject": "leo-dev-admin",
-                "tenant_id": os.getenv("LEO_DEFAULT_TENANT_ID", "default"),
-                "roles": [admin_role],
-                "development": True,
-            }
         raise HTTPException(status_code=503, detail="Admin SSO is not configured.")
     session_id = _session_id_from_headers(sid, authorization)
     if not session_id:
@@ -393,6 +396,18 @@ if keycloak_openid:
         authorization: str = Header(None),
     ):
         """Render admin dashboard using Redis session."""
+        if LEOBOT_DEV_MODE:
+            principal = require_authenticated_admin()
+            context = {
+                "request": request,
+                "HOSTNAME": HOSTNAME,
+                "LEOBOT_DEV_MODE": True,
+                "timestamp": int(time.time()),
+                "user": principal["user"],
+                "session_id": principal["session_id"],
+                "tenant_id": principal["tenant_id"],
+            }
+            return _dashboard_response(request, context)
         
         # Allow session ID to be passed as a query param (after login)
         # or as a Bearer token (for API calls)

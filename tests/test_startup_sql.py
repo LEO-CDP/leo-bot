@@ -105,6 +105,7 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert 'APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"' in production
     assert 'from sqlalchemy.ext.asyncio import create_async_engine' in production
     assert "Installing missing SQLAlchemy asyncio/runtime dependencies..." in production
+    assert 'find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete' in production
     assert production.index(
         'bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh"'
     ) < production.index('echo "Starting Dagster cluster')

@@ -99,7 +99,7 @@ echo "Using Python $PYTHON_MINOR."
 
 echo "Stopping any existing managed chatbot and Dagster cluster."
 bash "$SCRIPT_DIR/stop_app.sh"
-find "$LOG_DIR" -type f -name "*.log" -mtime +2 -delete
+find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
 
 PGSQL_ARGS=()
 if [[ "$RESET_DB" == true ]]; then

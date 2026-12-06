@@ -327,6 +327,21 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert response.headers["x-frame-options"] == "DENY"
 
 
+def test_development_identity_precedes_keycloak(monkeypatch):
+    monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(admin_routes, "keycloak_openid", object())
+    monkeypatch.setenv("LEO_DEFAULT_TENANT_ID", "enterprise_demo")
+
+    principal = admin_routes.require_authenticated_admin(
+        sid=None,
+        authorization=None,
+    )
+
+    assert principal["tenant_id"] == "enterprise_demo"
+    assert principal["session_id"] == "development"
+    assert principal["development"] is True
+
+
 def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     malicious = "<img src=x onerror=globalThis.injected=true>"
 

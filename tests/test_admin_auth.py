@@ -7,6 +7,7 @@ from leobot_router import leobot_admin_router as admin
 
 
 def configure_session(monkeypatch, user):
+    monkeypatch.setattr(admin, "LEOBOT_DEV_MODE", False)
     monkeypatch.setattr(admin, "keycloak_openid", object())
     monkeypatch.setattr(
         admin,
