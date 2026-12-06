@@ -14,12 +14,16 @@ from leoai.tenant_knowledge_errors import (
 )
 from leoai.tenant_knowledge_models import (
     AuditEventSummary,
+    ExecutiveBriefWorkspace,
     GovernanceAction,
+    InvestmentOpportunityDetail,
+    InvestmentPipelineWorkspace,
     KnowledgeGovernanceSummary,
     PaginatedRecords,
     TenantCounts,
     TenantIdentity,
     TenantOverview,
+    ProjectPerformanceWorkspace,
 )
 from leoai.tenant_knowledge_repository import TenantKnowledgeRepository
 
@@ -122,6 +126,56 @@ class TenantKnowledgeService:
         if record is None:
             raise TenantKnowledgeNotFoundError("Record not found.")
         return _row_dict(record)
+
+    async def executive_brief(
+        self, identity: TenantIdentity
+    ) -> ExecutiveBriefWorkspace:
+        tenant_id = _tenant(identity)
+        brief, actions = await self.repository.executive_brief(tenant_id)
+        return ExecutiveBriefWorkspace(
+            tenant_id=tenant_id,
+            as_of=datetime.now(timezone.utc),
+            brief=_row_dict(brief) if brief else None,
+            actions=[_row_dict(action) for action in actions],
+        )
+
+    async def investment_pipeline(
+        self, identity: TenantIdentity
+    ) -> InvestmentPipelineWorkspace:
+        tenant_id = _tenant(identity)
+        opportunities = await self.repository.investment_pipeline(tenant_id)
+        return InvestmentPipelineWorkspace(
+            tenant_id=tenant_id,
+            as_of=datetime.now(timezone.utc),
+            opportunities=[_row_dict(item) for item in opportunities],
+        )
+
+    async def investment_opportunity_detail(
+        self, identity: TenantIdentity, opportunity_id: UUID
+    ) -> InvestmentOpportunityDetail:
+        opportunity, scenarios, reports = (
+            await self.repository.investment_opportunity_detail(
+                _tenant(identity), opportunity_id
+            )
+        )
+        if opportunity is None:
+            raise TenantKnowledgeNotFoundError("Investment opportunity not found.")
+        return InvestmentOpportunityDetail(
+            opportunity=_row_dict(opportunity),
+            scenarios=[_row_dict(item) for item in scenarios],
+            reports=[_row_dict(item) for item in reports],
+        )
+
+    async def project_performance(
+        self, identity: TenantIdentity
+    ) -> ProjectPerformanceWorkspace:
+        tenant_id = _tenant(identity)
+        projects = await self.repository.project_performance(tenant_id)
+        return ProjectPerformanceWorkspace(
+            tenant_id=tenant_id,
+            as_of=datetime.now(timezone.utc),
+            projects=[_row_dict(project) for project in projects],
+        )
 
     async def transition_source(
         self,

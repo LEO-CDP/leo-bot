@@ -316,7 +316,7 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 ### TKM-010 — Implement CEO-oriented sidebar/navigation [P1]
 
 - [X] Implement the exact navigation hierarchy in section 2.1.
-- [ ] Make Dashboard, Executive Brief, Investment Pipeline and Project Performance executive-level destinations.
+- [X] Make Dashboard, Executive Brief, Investment Pipeline and Project Performance executive-level destinations.
 - [X] Make Tenant Knowledge the parent group for Overview, Legal Entities, Projects & Units, Investment Opportunities, KPI Catalog and Knowledge Sources.
 - [X] Keep Platform and Administration groups below the business workspaces.
 - [ ] Preserve active, expanded, collapsed, permission-hidden and responsive mobile states.
@@ -476,12 +476,12 @@ Priority legend: **P0** = security/data-integrity release gate; **P1** = first u
 
 ### TKM-022 — Investment Pipeline and analysis views [P1/P2]
 
-- [ ] Build the executive Investment Pipeline view over `investment_opportunities` with stage/status, owner, legal entity, verification and linked project.
-- [ ] Provide opportunity detail tabs for scenarios and reports using `investment_scenarios` and `investment_reports`.
-- [ ] Show scenario code/version, calculation version, assumptions, results, currency and calculated time.
-- [ ] Show report version/status, quality summary, source snapshot, citations and reviewer/approval metadata.
+- [X] Build the executive Investment Pipeline view over `investment_opportunities` with stage/status, owner, legal entity, verification and linked project.
+- [X] Provide opportunity detail tabs for scenarios and reports using `investment_scenarios` and `investment_reports`.
+- [X] Show scenario code/version, calculation version, assumptions, results, currency and calculated time.
+- [X] Show report version/status, quality summary, source snapshot, citations and reviewer/approval metadata.
 - [ ] Add submit-review/approve/reject actions according to grants.
-- [ ] Keep financial computation in a deterministic service; UI and LLM only display/explain persisted results.
+- [X] Keep financial computation in a deterministic service; UI and LLM only display/explain persisted results.
 
 **Acceptance criteria**
 - The executive pipeline and CRUD register use the same underlying opportunity records but offer distinct executive vs administrative views.

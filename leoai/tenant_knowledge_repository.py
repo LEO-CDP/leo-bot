@@ -32,11 +32,16 @@ from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
 from leoai.tenant_knowledge_models import (
     ai_work_runs,
     business_metric_definitions,
+    business_metric_values,
     domain_audit_events,
+    executive_briefs,
+    investment_reports,
+    investment_scenarios,
     investment_opportunities,
     knowledge_chunks,
     knowledge_sources,
     legal_entities,
+    management_actions,
     real_estate_projects,
     real_estate_units,
     LegalEntityStatus,
@@ -982,6 +987,243 @@ class TenantKnowledgeRepository:
             )
             row = result.mappings().one_or_none()
         return dict(row) if row else None
+
+    async def executive_brief(
+        self, tenant_id: str
+    ) -> tuple[Mapping[str, Any] | None, list[dict[str, Any]]]:
+        async with self.transaction(tenant_id) as unit:
+            brief_result = await unit.session.execute(
+                select(executive_briefs)
+                .where(executive_briefs.c.tenant_id == tenant_id)
+                .order_by(
+                    executive_briefs.c.brief_date.desc(),
+                    executive_briefs.c.version.desc(),
+                )
+                .limit(1)
+            )
+            brief = brief_result.mappings().one_or_none()
+            action_query = (
+                select(
+                    management_actions.c.id,
+                    management_actions.c.brief_id,
+                    management_actions.c.project_id,
+                    management_actions.c.metric_value_id,
+                    management_actions.c.title,
+                    management_actions.c.description,
+                    management_actions.c.owner_subject,
+                    management_actions.c.owner_unit,
+                    management_actions.c.priority,
+                    management_actions.c.status,
+                    management_actions.c.due_at,
+                    management_actions.c.created_at,
+                    management_actions.c.updated_at,
+                )
+                .where(management_actions.c.tenant_id == tenant_id)
+                .order_by(
+                    management_actions.c.priority.asc(),
+                    management_actions.c.due_at.asc(),
+                    management_actions.c.created_at.desc(),
+                )
+            )
+            if brief is not None:
+                action_query = action_query.where(
+                    or_(
+                        management_actions.c.brief_id == brief["id"],
+                        management_actions.c.brief_id.is_(None),
+                    )
+                )
+            action_result = await unit.session.execute(action_query)
+            actions = [dict(row) for row in action_result.mappings()]
+        return (dict(brief) if brief else None, actions)
+
+    async def investment_pipeline(
+        self, tenant_id: str
+    ) -> list[dict[str, Any]]:
+        scenario_count = (
+            select(func.count())
+            .select_from(investment_scenarios)
+            .where(
+                investment_scenarios.c.tenant_id
+                == investment_opportunities.c.tenant_id,
+                investment_scenarios.c.opportunity_id
+                == investment_opportunities.c.id,
+            )
+            .correlate(investment_opportunities)
+            .scalar_subquery()
+            .label("scenario_count")
+        )
+        report_count = (
+            select(func.count())
+            .select_from(investment_reports)
+            .where(
+                investment_reports.c.tenant_id
+                == investment_opportunities.c.tenant_id,
+                investment_reports.c.opportunity_id
+                == investment_opportunities.c.id,
+            )
+            .correlate(investment_opportunities)
+            .scalar_subquery()
+            .label("report_count")
+        )
+        latest_report_status = (
+            select(investment_reports.c.status)
+            .where(
+                investment_reports.c.tenant_id
+                == investment_opportunities.c.tenant_id,
+                investment_reports.c.opportunity_id
+                == investment_opportunities.c.id,
+            )
+            .order_by(
+                investment_reports.c.version.desc(),
+                investment_reports.c.generated_at.desc(),
+            )
+            .limit(1)
+            .correlate(investment_opportunities)
+            .scalar_subquery()
+            .label("latest_report_status")
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(
+                    investment_opportunities,
+                    real_estate_projects.c.project_code,
+                    real_estate_projects.c.name.label("project_name"),
+                    scenario_count,
+                    report_count,
+                    latest_report_status,
+                )
+                .select_from(
+                    investment_opportunities.outerjoin(
+                        real_estate_projects,
+                        and_(
+                            real_estate_projects.c.tenant_id
+                            == investment_opportunities.c.tenant_id,
+                            real_estate_projects.c.id
+                            == investment_opportunities.c.project_id,
+                        ),
+                    )
+                )
+                .where(investment_opportunities.c.tenant_id == tenant_id)
+                .order_by(
+                    investment_opportunities.c.updated_at.desc(),
+                    investment_opportunities.c.name.asc(),
+                )
+            )
+            return [dict(row) for row in result.mappings()]
+
+    async def investment_opportunity_detail(
+        self, tenant_id: str, opportunity_id: UUID
+    ) -> tuple[Mapping[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]]]:
+        async with self.transaction(tenant_id) as unit:
+            opportunity_result = await unit.session.execute(
+                select(investment_opportunities).where(
+                    investment_opportunities.c.tenant_id == tenant_id,
+                    investment_opportunities.c.id == opportunity_id,
+                )
+            )
+            opportunity = opportunity_result.mappings().one_or_none()
+            if opportunity is None:
+                return None, [], []
+            scenario_result = await unit.session.execute(
+                select(investment_scenarios)
+                .where(
+                    investment_scenarios.c.tenant_id == tenant_id,
+                    investment_scenarios.c.opportunity_id == opportunity_id,
+                )
+                .order_by(
+                    investment_scenarios.c.scenario_code.asc(),
+                    investment_scenarios.c.version.desc(),
+                )
+            )
+            report_result = await unit.session.execute(
+                select(investment_reports)
+                .where(
+                    investment_reports.c.tenant_id == tenant_id,
+                    investment_reports.c.opportunity_id == opportunity_id,
+                )
+                .order_by(
+                    investment_reports.c.version.desc(),
+                    investment_reports.c.generated_at.desc(),
+                )
+            )
+            return (
+                dict(opportunity),
+                [dict(row) for row in scenario_result.mappings()],
+                [dict(row) for row in report_result.mappings()],
+            )
+
+    async def project_performance(
+        self, tenant_id: str
+    ) -> list[dict[str, Any]]:
+        inventory_counts = (
+            select(
+                real_estate_units.c.project_id,
+                real_estate_units.c.inventory_status,
+                func.count().label("count"),
+            )
+            .where(real_estate_units.c.tenant_id == tenant_id)
+            .group_by(
+                real_estate_units.c.project_id,
+                real_estate_units.c.inventory_status,
+            )
+        )
+        metric_values = (
+            select(
+                business_metric_values,
+                business_metric_definitions.c.metric_code,
+                business_metric_definitions.c.name.label("metric_name"),
+                business_metric_definitions.c.category,
+                business_metric_definitions.c.direction,
+                business_metric_definitions.c.freshness_sla_minutes,
+                business_metric_definitions.c.owner_unit,
+            )
+            .join(
+                business_metric_definitions,
+                and_(
+                    business_metric_definitions.c.tenant_id
+                    == business_metric_values.c.tenant_id,
+                    business_metric_definitions.c.id
+                    == business_metric_values.c.metric_definition_id,
+                ),
+            )
+            .where(business_metric_values.c.tenant_id == tenant_id)
+            .order_by(
+                business_metric_values.c.as_of.desc(),
+                business_metric_values.c.snapshot_version.desc(),
+            )
+        )
+        async with self.transaction(tenant_id) as unit:
+            project_result = await unit.session.execute(
+                select(real_estate_projects)
+                .where(real_estate_projects.c.tenant_id == tenant_id)
+                .order_by(
+                    real_estate_projects.c.status.asc(),
+                    real_estate_projects.c.name.asc(),
+                )
+            )
+            projects = [dict(row) for row in project_result.mappings()]
+            inventory_result = await unit.session.execute(inventory_counts)
+            metric_result = await unit.session.execute(metric_values)
+
+        inventory_by_project: dict[UUID, dict[str, int]] = {}
+        for row in inventory_result.mappings():
+            inventory_by_project.setdefault(row["project_id"], {})[
+                row["inventory_status"]
+            ] = int(row["count"])
+        metrics_by_project: dict[UUID, dict[str, dict[str, Any]]] = {}
+        for row in metric_result.mappings():
+            project_id = row["project_id"]
+            if project_id is None:
+                continue
+            project_metrics = metrics_by_project.setdefault(project_id, {})
+            project_metrics.setdefault(row["metric_code"], dict(row))
+        for project in projects:
+            project_id = project["id"]
+            project["inventory_summary"] = inventory_by_project.get(project_id, {})
+            project["metrics"] = list(
+                metrics_by_project.get(project_id, {}).values()
+            )
+        return projects
 
     async def close(self) -> None:
         if self.engine is not None:

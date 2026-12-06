@@ -463,6 +463,62 @@ input {
   min-height: 280px;
 }
 
+.executive-hero-card {
+  border-color: #cfe0ff;
+  background: linear-gradient(135deg, #fff 0%, #f3f7ff 100%);
+}
+
+.executive-json-list {
+  color: #475467;
+  font-size: 0.9rem;
+}
+
+.executive-json-list li + li {
+  margin-top: 0.55rem;
+}
+
+.executive-action:last-child {
+  border-bottom: 0 !important;
+}
+
+.metric-tile,
+.metric-card {
+  height: 100%;
+  border: 1px solid var(--leo-border);
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.metric-tile {
+  display: flex;
+  flex-direction: column;
+  min-height: 84px;
+  padding: 0.75rem;
+  justify-content: center;
+  background: #fbfcff;
+}
+
+.metric-tile strong {
+  font-size: 1.25rem;
+}
+
+.metric-tile span {
+  color: var(--leo-muted);
+  font-size: 0.75rem;
+}
+
+.metric-card {
+  padding: 0.9rem;
+}
+
+.metric-value {
+  margin: 0.35rem 0 0.45rem;
+  color: var(--leo-ink);
+  font-size: 1.35rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .mobile-toggle {
   display: none;
 }

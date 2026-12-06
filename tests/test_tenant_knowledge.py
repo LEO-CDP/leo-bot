@@ -316,6 +316,10 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="dashboard-language"' in response.text
     assert 'data-i18n="tenantKnowledgeManagement"' in response.text
     assert 'data-i18n-aria-label="language"' in response.text
+    assert 'id="executive-view"' in response.text
+    assert 'data-view-link="executive-brief"' in response.text
+    assert 'data-view-link="investment-pipeline"' in response.text
+    assert 'data-view-link="project-performance"' in response.text
     assert "font-awesome" not in response.text.casefold()
     assert "nonce-" in response.headers["content-security-policy"]
     assert "unsafe-inline" not in response.headers["content-security-policy"]
@@ -350,6 +354,89 @@ def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     assert response.json()["items"][0]["name"] == malicious
     assert "onerror=" in response.text
     assert "text/html" not in response.headers["content-type"]
+
+
+@pytest.mark.parametrize(
+    ("path", "method_name", "payload"),
+    [
+        (
+            "/api/v1/tenant-knowledge/executive/brief",
+            "executive_brief",
+            {
+                "tenant_id": "enterprise",
+                "as_of": datetime.now(timezone.utc),
+                "brief": {
+                    "id": uuid4(),
+                    "title": "Enterprise brief",
+                    "status": "published",
+                    "content": {"headline": "Portfolio stable"},
+                },
+                "actions": [],
+            },
+        ),
+        (
+            "/api/v1/tenant-knowledge/executive/investment-pipeline",
+            "investment_pipeline",
+            {
+                "tenant_id": "enterprise",
+                "as_of": datetime.now(timezone.utc),
+                "opportunities": [{"id": uuid4(), "name": "Land deal"}],
+            },
+        ),
+        (
+            "/api/v1/tenant-knowledge/executive/project-performance",
+            "project_performance",
+            {
+                "tenant_id": "enterprise",
+                "as_of": datetime.now(timezone.utc),
+                "projects": [{"id": uuid4(), "name": "River Park"}],
+            },
+        ),
+    ],
+)
+def test_executive_workspace_api_uses_authenticated_tenant(
+    monkeypatch, path, method_name, payload
+):
+    async def fake_workspace(identity):
+        assert identity.tenant_id == "enterprise"
+        assert identity.subject == "admin@example.test"
+        return payload
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service",
+        type("Service", (), {method_name: staticmethod(fake_workspace)})(),
+    )
+
+    response = TestClient(make_app()).get(path)
+
+    assert response.status_code == 200
+    assert response.json()["tenant_id"] == "enterprise"
+
+
+def test_opportunity_detail_api_returns_persisted_analysis(monkeypatch):
+    opportunity_id = uuid4()
+
+    async def fake_detail(identity, requested_id):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == opportunity_id
+        return {
+            "opportunity": {"id": opportunity_id, "name": "Land deal"},
+            "scenarios": [{"scenario_code": "base", "version": 1}],
+            "reports": [{"version": 1, "status": "ready_for_review"}],
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.investment_opportunity_detail",
+        fake_detail,
+    )
+
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/executive/investment-pipeline/{opportunity_id}"
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()["scenarios"]) == 1
+    assert response.json()["reports"][0]["status"] == "ready_for_review"
 
 
 def test_admin_routes_fail_closed_outside_development(monkeypatch):

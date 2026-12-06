@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Any, Literal
 from uuid import UUID
@@ -8,6 +8,7 @@ from sqlalchemy import (
     ARRAY,
     Boolean,
     Column,
+    Date,
     DateTime,
     Integer,
     MetaData,
@@ -148,6 +149,124 @@ business_metric_definitions = Table(
     Column("version", Integer, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+investment_scenarios = Table(
+    "investment_scenarios",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("opportunity_id", PGUUID(as_uuid=True), nullable=False),
+    Column("scenario_code", String(50), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("calculation_version", Text, nullable=False),
+    Column("assumptions", JSONB, nullable=False),
+    Column("results", JSONB, nullable=False),
+    Column("currency", String(10), nullable=False),
+    Column("input_evidence_ids", ARRAY(PGUUID(as_uuid=True)), nullable=False),
+    Column("status", String(30), nullable=False),
+    Column("calculated_at", DateTime(timezone=True), nullable=False),
+    Column("created_by", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+investment_reports = Table(
+    "investment_reports",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("opportunity_id", PGUUID(as_uuid=True), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("analysis_run_id", PGUUID(as_uuid=True)),
+    Column("status", String(30), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("content", JSONB, nullable=False),
+    Column("citation_ids", ARRAY(PGUUID(as_uuid=True)), nullable=False),
+    Column("source_snapshot", JSONB, nullable=False),
+    Column("quality_summary", JSONB, nullable=False),
+    Column("generated_at", DateTime(timezone=True), nullable=False),
+    Column("submitted_by", Text),
+    Column("submitted_at", DateTime(timezone=True)),
+    Column("reviewed_by", Text),
+    Column("reviewed_at", DateTime(timezone=True)),
+    Column("approved_by", Text),
+    Column("approved_at", DateTime(timezone=True)),
+    Column("rejection_reason", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+business_metric_values = Table(
+    "business_metric_values",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("metric_definition_id", PGUUID(as_uuid=True), nullable=False),
+    Column("period_type", String(20), nullable=False),
+    Column("period_start", Date, nullable=False),
+    Column("period_end", Date, nullable=False),
+    Column("legal_entity_code", String(100)),
+    Column("project_id", PGUUID(as_uuid=True)),
+    Column("value", Numeric(20, 6)),
+    Column("target_value", Numeric(20, 6)),
+    Column("previous_value", Numeric(20, 6)),
+    Column("unit", String(30)),
+    Column("currency", String(10)),
+    Column("data_status", String(20), nullable=False),
+    Column("quality_status", String(20), nullable=False),
+    Column("as_of", DateTime(timezone=True), nullable=False),
+    Column("source_system", Text, nullable=False),
+    Column("source_record_id", Text, nullable=False),
+    Column("source_updated_at", DateTime(timezone=True), nullable=False),
+    Column("ingested_at", DateTime(timezone=True), nullable=False),
+    Column("snapshot_version", Integer, nullable=False),
+    Column("lineage", JSONB, nullable=False),
+)
+
+executive_briefs = Table(
+    "executive_briefs",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("brief_date", Date, nullable=False),
+    Column("audience_role", String(100), nullable=False),
+    Column("legal_entity_code", String(100)),
+    Column("project_id", PGUUID(as_uuid=True)),
+    Column("version", Integer, nullable=False),
+    Column("status", String(30), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("content", JSONB, nullable=False),
+    Column("source_snapshot", JSONB, nullable=False),
+    Column("quality_summary", JSONB, nullable=False),
+    Column("generated_by_run_id", PGUUID(as_uuid=True)),
+    Column("generated_at", DateTime(timezone=True)),
+    Column("reviewed_by", Text),
+    Column("reviewed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+management_actions = Table(
+    "management_actions",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("brief_id", PGUUID(as_uuid=True)),
+    Column("project_id", PGUUID(as_uuid=True)),
+    Column("metric_value_id", PGUUID(as_uuid=True)),
+    Column("title", Text, nullable=False),
+    Column("description", Text),
+    Column("owner_subject", Text, nullable=False),
+    Column("owner_unit", Text),
+    Column("priority", String(20), nullable=False),
+    Column("status", String(30), nullable=False),
+    Column("due_at", DateTime(timezone=True)),
+    Column("source_ref", JSONB, nullable=False),
+    Column("created_by", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("resolved_at", DateTime(timezone=True)),
+    Column("resolution", Text),
+    Column("external_system", Text),
+    Column("external_task_id", Text),
 )
 
 knowledge_sources = Table(
@@ -398,3 +517,28 @@ class GovernanceTransitionResult(BaseModel):
     approved_by: str | None
     approved_at: datetime | None
     updated_at: datetime
+
+
+class ExecutiveBriefWorkspace(BaseModel):
+    tenant_id: str
+    as_of: datetime
+    brief: dict[str, Any] | None = None
+    actions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class InvestmentPipelineWorkspace(BaseModel):
+    tenant_id: str
+    as_of: datetime
+    opportunities: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class InvestmentOpportunityDetail(BaseModel):
+    opportunity: dict[str, Any]
+    scenarios: list[dict[str, Any]] = Field(default_factory=list)
+    reports: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ProjectPerformanceWorkspace(BaseModel):
+    tenant_id: str
+    as_of: datetime
+    projects: list[dict[str, Any]] = Field(default_factory=list)

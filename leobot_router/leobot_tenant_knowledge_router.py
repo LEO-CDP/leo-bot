@@ -9,7 +9,11 @@ from leoai.chat_response_cache import ChatResponseCache
 from leoai.tenant_knowledge_models import (
     GovernanceTransitionRequest,
     GovernanceTransitionResult,
+    ExecutiveBriefWorkspace,
+    InvestmentOpportunityDetail,
+    InvestmentPipelineWorkspace,
     PaginatedRecords,
+    ProjectPerformanceWorkspace,
     TenantIdentity,
     TenantOverview,
 )
@@ -56,6 +60,49 @@ def _error(exc: TenantKnowledgeError) -> HTTPException:
 async def get_overview(identity: TenantIdentity = Depends(_identity)):
     try:
         return await service.overview(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/executive/brief", response_model=ExecutiveBriefWorkspace)
+async def get_executive_brief(identity: TenantIdentity = Depends(_identity)):
+    try:
+        return await service.executive_brief(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/executive/investment-pipeline", response_model=InvestmentPipelineWorkspace)
+async def get_investment_pipeline(identity: TenantIdentity = Depends(_identity)):
+    try:
+        return await service.investment_pipeline(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get(
+    "/executive/investment-pipeline/{opportunity_id}",
+    response_model=InvestmentOpportunityDetail,
+)
+async def get_investment_opportunity_detail(
+    opportunity_id: UUID,
+    identity: TenantIdentity = Depends(_identity),
+):
+    try:
+        return await service.investment_opportunity_detail(
+            identity, opportunity_id
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get(
+    "/executive/project-performance",
+    response_model=ProjectPerformanceWorkspace,
+)
+async def get_project_performance(identity: TenantIdentity = Depends(_identity)):
+    try:
+        return await service.project_performance(identity)
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

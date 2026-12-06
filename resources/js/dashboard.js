@@ -37,6 +37,23 @@
         language: storedLanguage()
       };
       let listController;
+      const executiveConfig = {
+        "executive-brief": {
+          endpoint: "/executive/brief",
+          titleKey: "executiveBrief",
+          descriptionKey: "executiveBriefDescription"
+        },
+        "investment-pipeline": {
+          endpoint: "/executive/investment-pipeline",
+          titleKey: "investmentPipeline",
+          descriptionKey: "investmentPipelineDescription"
+        },
+        "project-performance": {
+          endpoint: "/executive/project-performance",
+          titleKey: "projectPerformance",
+          descriptionKey: "projectPerformanceDescription"
+        }
+      };
       const moduleConfig = {
         "legal-entities": {
           resource: "legal-entities", titleKey: "legalEntities",
@@ -106,6 +123,14 @@
       const moduleTitle = (config) => t(config.titleKey);
       const moduleDescription = (config) => t(config.descriptionKey);
       const compactNumber = (value) => new Intl.NumberFormat(locale()).format(Number(value || 0));
+      const formatMoney = (value, currency = "VND") => {
+        if (value == null) return t("missingValue");
+        return new Intl.NumberFormat(locale(), {
+          style: "currency",
+          currency,
+          maximumFractionDigits: 0
+        }).format(Number(value));
+      };
       const formatDate = (value) => value
         ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
         : "—";
@@ -146,6 +171,12 @@
           $("page-description").textContent = moduleDescription(config);
           renderFilterControls(moduleConfig[state.view]);
           await loadList();
+        } else if (executiveConfig[state.view]) {
+          const config = executiveConfig[state.view];
+          $("topbar-title").textContent = t(config.titleKey);
+          $("page-title").textContent = t(config.titleKey);
+          $("page-description").textContent = t(config.descriptionKey);
+          await loadExecutiveWorkspace();
         } else {
           showView(state.view);
         }
@@ -369,8 +400,271 @@
         }
       }
 
+      function renderJsonList(value) {
+        if (Array.isArray(value)) {
+          return value.length
+            ? `<ul class="mb-0 ps-3">${value.map(item => `<li>${escapeHtml(
+                typeof item === "object" ? JSON.stringify(item) : item
+              )}</li>`).join("")}</ul>`
+            : `<span class="text-secondary">—</span>`;
+        }
+        if (value && typeof value === "object") {
+          return `<dl class="row g-2 mb-0">${Object.entries(value).map(([key, item]) => `
+            <dt class="col-sm-4 text-secondary small">${escapeHtml(humanize(key))}</dt>
+            <dd class="col-sm-8 mb-0">${escapeHtml(
+              typeof item === "object" ? JSON.stringify(item) : item ?? "—"
+            )}</dd>`).join("")}</dl>`;
+        }
+        return `<span>${escapeHtml(value ?? "—")}</span>`;
+      }
+
+      function renderExecutiveBrief(data) {
+        if (!data.brief) {
+          return `<div class="panel p-5 text-center"><i class="bi bi-journal-richtext fs-1 text-primary" aria-hidden="true"></i><h2 class="h4 mt-3">${escapeHtml(t("executiveBrief"))}</h2><p class="text-secondary">${escapeHtml(t("noExecutiveBrief"))}</p></div>`;
+        }
+        const brief = data.brief;
+        const content = brief.content || {};
+        const actionRows = data.actions.length ? data.actions.map(action => `
+          <div class="executive-action d-flex flex-wrap align-items-start gap-3 py-3 border-bottom">
+            <span class="stat-icon flex-shrink-0"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
+            <div class="flex-grow-1">
+              <div class="d-flex flex-wrap justify-content-between gap-2">
+                <strong>${escapeHtml(action.title)}</strong>
+                ${chip(action.status, null)}
+              </div>
+              <p class="small text-secondary mb-2">${escapeHtml(action.description || "—")}</p>
+              <div class="small text-secondary">
+                ${escapeHtml(t("ownerUnit"))}: ${escapeHtml(action.owner_unit || action.owner_subject)}
+                · ${escapeHtml(t("priority"))}: ${escapeHtml(humanize(action.priority))}
+                · ${escapeHtml(t("due"))}: ${escapeHtml(formatDate(action.due_at))}
+              </div>
+            </div>
+          </div>`).join("") : `<div class="py-4 text-secondary text-center">${escapeHtml(t("noManagementActions"))}</div>`;
+        return `
+          <div class="row g-4">
+            <div class="col-12">
+              <section class="panel executive-hero-card">
+                <div class="panel-body">
+                  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                    <div>
+                      <div class="text-uppercase small fw-bold text-primary mb-1">${escapeHtml(t("latestBrief"))}</div>
+                      <h2 class="h3 mb-2">${escapeHtml(brief.title)}</h2>
+                      <p class="text-secondary mb-0">${escapeHtml(t("asOf"))} ${escapeHtml(formatDate(brief.generated_at || brief.created_at))}</p>
+                    </div>
+                    ${chip(brief.status, null)}
+                  </div>
+                  ${content.headline ? `<div class="alert alert-primary border-0 mt-4 mb-0"><i class="bi bi-stars me-2" aria-hidden="true"></i>${escapeHtml(content.headline)}</div>` : ""}
+                </div>
+              </section>
+            </div>
+            ${[
+              ["materialChanges", "bi-graph-up-arrow", content.material_changes],
+              ["keyRisks", "bi-exclamation-triangle", content.risks],
+              ["decisionsRequired", "bi-check2-square", content.decisions_required]
+            ].map(([titleKey, icon, value]) => `
+              <div class="col-12 col-xl-4">
+                <section class="panel h-100">
+                  <div class="panel-header d-flex align-items-center gap-2">
+                    <i class="bi ${icon} text-primary fs-5" aria-hidden="true"></i>
+                    <h3 class="h6 mb-0">${escapeHtml(t(titleKey))}</h3>
+                  </div>
+                  <div class="panel-body executive-json-list">${renderJsonList(value || [])}</div>
+                </section>
+              </div>`).join("")}
+            <div class="col-12">
+              <section class="panel">
+                <div class="panel-header d-flex align-items-center gap-2">
+                  <i class="bi bi-clipboard-check text-primary fs-5" aria-hidden="true"></i>
+                  <h3 class="h6 mb-0">${escapeHtml(t("managementActions"))}</h3>
+                </div>
+                <div class="panel-body py-0">${actionRows}</div>
+              </section>
+            </div>
+          </div>`;
+      }
+
+      function renderInvestmentPipeline(data) {
+        if (!data.opportunities.length) {
+          return `<div class="panel p-5 text-center"><i class="bi bi-funnel fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noOpportunities"))}</p></div>`;
+        }
+        return `
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="h5 mb-1">${escapeHtml(t("opportunityPipeline"))}</h2>
+              <p class="small text-secondary mb-0">${escapeHtml(t("investmentPipelineDescription"))}</p>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0 workspace-table">
+                <thead class="table-light"><tr>
+                  <th>${escapeHtml(t("opportunity"))}</th>
+                  <th>${escapeHtml(t("legalEntity"))}</th>
+                  <th>${escapeHtml(t("lifecycle"))}</th>
+                  <th>${escapeHtml(t("verification"))}</th>
+                  <th>${escapeHtml(t("askingPrice"))}</th>
+                  <th>${escapeHtml(t("ownerUnit"))}</th>
+                  <th>${escapeHtml(t("scenarios"))}/${escapeHtml(t("reports"))}</th>
+                  <th><span class="visually-hidden">${escapeHtml(t("open"))}</span></th>
+                </tr></thead>
+                <tbody>${data.opportunities.map(opportunity => `
+                  <tr>
+                    <td>
+                      <strong class="d-block">${escapeHtml(opportunity.name)}</strong>
+                      <small class="text-secondary">${escapeHtml(opportunity.opportunity_code)}</small>
+                    </td>
+                    <td>${escapeHtml(opportunity.legal_entity_code)}</td>
+                    <td>${chip(opportunity.status)}</td>
+                    <td>${chip(opportunity.verification_status)}</td>
+                    <td>${escapeHtml(formatMoney(opportunity.asking_price, opportunity.currency))}</td>
+                    <td>${escapeHtml(opportunity.owner_unit)}</td>
+                    <td><span class="badge text-bg-light border me-1">${compactNumber(opportunity.scenario_count)}</span><span class="badge text-bg-light border">${compactNumber(opportunity.report_count)}</span></td>
+                    <td><button class="btn btn-sm btn-outline-primary" type="button" data-opportunity-id="${escapeHtml(opportunity.id)}" aria-label="${escapeHtml(t("viewAnalysis"))}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
+                  </tr>`).join("")}</tbody>
+              </table>
+            </div>
+          </section>`;
+      }
+
+      async function openOpportunityAnalysis(opportunityId) {
+        try {
+          const detail = await api(`${apiBase}/executive/investment-pipeline/${opportunityId}`);
+          const opportunity = detail.opportunity;
+          $("record-modal-title").textContent = opportunity.name;
+          $("record-modal-subtitle").textContent = `${t("opportunityDetails")} · ${opportunity.opportunity_code}`;
+          $("record-modal-body").innerHTML = `
+            <div class="row g-4">
+              <div class="col-12">
+                <div class="d-flex flex-wrap gap-2">${chip(opportunity.status)}${chip(opportunity.verification_status)}</div>
+                <p class="text-secondary mt-3 mb-0">${escapeHtml(opportunity.address)}</p>
+              </div>
+              <div class="col-12">
+                <ul class="nav nav-pills gap-2 mb-3" role="tablist">
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link active" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#opportunity-scenarios" aria-selected="true">${escapeHtml(t("scenarios"))} <span class="badge text-bg-light ms-1">${detail.scenarios.length}</span></button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#opportunity-reports" aria-selected="false">${escapeHtml(t("reports"))} <span class="badge text-bg-light ms-1">${detail.reports.length}</span></button>
+                  </li>
+                </ul>
+                <div class="tab-content">
+                  <div id="opportunity-scenarios" class="tab-pane fade show active" role="tabpanel">
+                    ${detail.scenarios.length ? detail.scenarios.map(scenario => `
+                      <div class="card mb-3 border">
+                        <div class="card-body">
+                          <div class="d-flex justify-content-between gap-2">
+                            <strong>${escapeHtml(scenario.scenario_code)} · v${compactNumber(scenario.version)}</strong>
+                            ${chip(scenario.status)}
+                          </div>
+                          <div class="small text-secondary mb-3">
+                            ${escapeHtml(t("calculationVersion"))}: ${escapeHtml(scenario.calculation_version)}
+                            · ${escapeHtml(t("currency"))}: ${escapeHtml(scenario.currency)}
+                            · ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(scenario.calculated_at))}
+                          </div>
+                          <div class="row g-3">
+                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("assumptions"))}</h4>${renderJsonList(scenario.assumptions)}</div>
+                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("results"))}</h4>${renderJsonList(scenario.results)}</div>
+                          </div>
+                        </div>
+                      </div>`).join("") : `<p class="text-secondary">${escapeHtml(t("noScenarios"))}</p>`}
+                  </div>
+                  <div id="opportunity-reports" class="tab-pane fade" role="tabpanel">
+                    ${detail.reports.length ? detail.reports.map(report => `
+                      <div class="card mb-3 border">
+                        <div class="card-body">
+                          <div class="d-flex justify-content-between gap-2">
+                            <strong>${escapeHtml(report.title)} · v${compactNumber(report.version)}</strong>
+                            ${chip(report.status)}
+                          </div>
+                          <div class="small text-secondary my-2">
+                            ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(report.generated_at))}
+                            · ${escapeHtml(t("reviewer"))}: ${escapeHtml(report.reviewed_by || report.approved_by || report.submitted_by || "—")}
+                          </div>
+                          <h4 class="small fw-semibold">${escapeHtml(t("qualitySummary"))}</h4>
+                          <div class="executive-json-list mb-3">${renderJsonList(report.quality_summary)}</div>
+                          <h4 class="small fw-semibold">${escapeHtml(t("sourceSnapshot"))}</h4>
+                          <div class="executive-json-list mb-3">${renderJsonList(report.source_snapshot)}</div>
+                          <h4 class="small fw-semibold">${escapeHtml(t("citations"))}</h4>
+                          <div class="small">${escapeHtml((report.citation_ids || []).join(", ") || "—")}</div>
+                        </div>
+                      </div>
+                    `).join("") : `<p class="text-secondary">${escapeHtml(t("noReports"))}</p>`}
+                  </div>
+                </div>
+              </div>
+            </div>`;
+          $("record-modal-actions").innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+          bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
+        } catch (error) {
+          toast(error.message, "danger");
+        }
+      }
+
+      function renderProjectPerformance(data) {
+        if (!data.projects.length) {
+          return `<div class="panel p-5 text-center"><i class="bi bi-building fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noProjects"))}</p></div>`;
+        }
+        return `<div class="row g-4">${data.projects.map(project => {
+          const inventory = project.inventory_summary || {};
+          const totalUnits = Object.values(inventory).reduce((sum, value) => sum + Number(value || 0), 0);
+          return `
+            <div class="col-12 col-xl-6">
+              <section class="panel h-100">
+                <div class="panel-header d-flex flex-wrap justify-content-between gap-2">
+                  <div>
+                    <h2 class="h5 mb-1">${escapeHtml(project.name)}</h2>
+                    <p class="small text-secondary mb-0">${escapeHtml(project.project_code)} · ${escapeHtml(project.city || "—")}</p>
+                  </div>
+                  ${chip(project.status)}
+                </div>
+                <div class="panel-body">
+                  <div class="row g-2 mb-4">
+                    <div class="col-6 col-md-3"><div class="metric-tile"><strong>${compactNumber(totalUnits)}</strong><span>${escapeHtml(t("totalUnits"))}</span></div></div>
+                    ${["available","hold","reserved","sold"].map(status => `<div class="col-6 col-md-3"><div class="metric-tile"><strong>${compactNumber(inventory[status] || 0)}</strong><span>${escapeHtml(humanize(status))}</span></div></div>`).join("")}
+                  </div>
+                  <h3 class="h6">${escapeHtml(t("projectKpis"))}</h3>
+                  ${project.metrics.length ? `<div class="row g-3">${project.metrics.map(metric => `
+                    <div class="col-12 col-md-6">
+                      <div class="metric-card h-100">
+                        <div class="small text-secondary">${escapeHtml(metric.metric_name)}</div>
+                        <div class="metric-value">${metric.value == null ? escapeHtml(t("missingValue")) : escapeHtml(new Intl.NumberFormat(locale(), {maximumFractionDigits: 2}).format(Number(metric.value)))}</div>
+                        <div class="small">
+                          ${escapeHtml(t("asOf"))}: ${escapeHtml(formatDate(metric.as_of))}<br>
+                          ${escapeHtml(t("source"))}: ${escapeHtml(metric.source_system)} · ${chip(metric.quality_status)}
+                        </div>
+                      </div>
+                    </div>`).join("")}</div>` : `<p class="text-secondary mb-0">${escapeHtml(t("noProjectKpis"))}</p>`}
+                </div>
+              </section>
+            </div>`;
+        }).join("")}</div>`;
+      }
+
+      async function loadExecutiveWorkspace() {
+        const config = executiveConfig[state.view];
+        if (!config) return;
+        clearError();
+        $("executive-loading").classList.remove("d-none");
+        $("executive-content").classList.add("d-none");
+        try {
+          const data = await api(`${apiBase}${config.endpoint}`);
+          const content = $("executive-content");
+          if (state.view === "executive-brief") content.innerHTML = renderExecutiveBrief(data);
+          if (state.view === "investment-pipeline") {
+            content.innerHTML = renderInvestmentPipeline(data);
+            content.querySelectorAll("[data-opportunity-id]").forEach(button => {
+              button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.opportunityId));
+            });
+          }
+          if (state.view === "project-performance") content.innerHTML = renderProjectPerformance(data);
+          $("executive-loading").classList.add("d-none");
+          content.classList.remove("d-none");
+        } catch (error) {
+          $("executive-loading").innerHTML = `<div class="alert alert-warning">${escapeHtml(error.message)}</div>`;
+          showError(error.message);
+        }
+      }
+
       function showView(view) {
-        state.view = moduleConfig[view] || view === "overview" ? view : "overview";
+        state.view = moduleConfig[view] || executiveConfig[view] || view === "overview" ? view : "overview";
         state.page = 1;
         state.filters = {};
         state.quickFilters = {};
@@ -387,21 +681,27 @@
           else link.removeAttribute("aria-current");
         });
         const isList = Boolean(moduleConfig[state.view]);
+        const isExecutive = Boolean(executiveConfig[state.view]);
         $("overview-view").classList.toggle("d-none", state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
-        $("linked-view").classList.toggle("d-none", state.view === "overview" || isList);
+        $("executive-view").classList.toggle("d-none", !isExecutive);
+        $("linked-view").classList.toggle("d-none", state.view === "overview" || isList || isExecutive);
         const title = state.view === "overview"
           ? t("tenantKnowledge")
           : (moduleConfig[state.view]
             ? moduleTitle(moduleConfig[state.view])
-            : humanize(state.view));
+            : executiveConfig[state.view]
+              ? t(executiveConfig[state.view].titleKey)
+              : humanize(state.view));
         $("topbar-title").textContent = title;
         $("page-title").textContent = state.view === "overview" ? t("tenantKnowledgeManagement") : title;
         $("page-description").textContent = state.view === "overview"
           ? t("tenantKnowledgeDescription")
           : (moduleConfig[state.view]
             ? moduleDescription(moduleConfig[state.view])
-            : t("linkedWorkspaceDescription"));
+            : executiveConfig[state.view]
+              ? t(executiveConfig[state.view].descriptionKey)
+              : t("linkedWorkspaceDescription"));
         const url = new URL(location.href);
         if (state.view === "overview") url.searchParams.delete("view"); else url.searchParams.set("view",state.view);
         if (sessionId) url.searchParams.set("sid",sessionId);
@@ -411,6 +711,8 @@
         } else if (isList) {
           $("list-search").value = "";
           loadList();
+        } else if (isExecutive) {
+          loadExecutiveWorkspace();
         } else {
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
