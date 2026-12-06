@@ -45,7 +45,7 @@ DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
 PID_DIR="${LEOBOT_PID_DIR:-$DAGSTER_PID_DIR}"
 DAGSTER_WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
 DAGSTER_STARTUP_TIMEOUT="${DAGSTER_STARTUP_TIMEOUT:-60}"
-APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-30}"
+APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"
 APP_PID_FILE="$PID_DIR/chatbot.pid"
 DAGSTER_MANAGER_PID_FILE="$PID_DIR/dagster-cluster.pid"
 DAGSTER_MANAGER_LOG="$LOG_DIR/dagster-cluster-manager.log"
@@ -80,6 +80,15 @@ PYTHON_MINOR="$("$VENV_PATH/bin/python" -c 'import sys; print(f"{sys.version_inf
 if [[ "$PYTHON_MINOR" != "3.12" ]]; then
   echo "Python 3.12 is required; $VENV_PATH uses Python $PYTHON_MINOR." >&2
   exit 1
+fi
+DEPENDENCY_READY="$(
+  "$VENV_PATH/bin/python" -c \
+    'import asyncpg, greenlet, sqlalchemy; from sqlalchemy.ext.asyncio import create_async_engine' \
+    >/dev/null 2>&1 && echo true || echo false
+)"
+if [[ "$DEPENDENCY_READY" != "true" ]]; then
+  echo "Installing missing SQLAlchemy asyncio/runtime dependencies..."
+  "$VENV_PATH/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 fi
 UVICORN="$VENV_PATH/bin/uvicorn"
 if [[ ! -x "$UVICORN" ]]; then

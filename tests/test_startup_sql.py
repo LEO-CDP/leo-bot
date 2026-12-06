@@ -99,6 +99,12 @@ def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, miss
 def test_both_startup_paths_initialize_sql_before_application_launch():
     production = (ROOT / "start_app.sh").read_text()
     development = (ROOT / "dev_start.sh").read_text()
+    requirements = (ROOT / "requirements.txt").read_text()
+    assert "sqlalchemy[asyncio]==2.1.10" in requirements
+    assert "greenlet>=3.2,<4" in requirements
+    assert 'APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"' in production
+    assert 'from sqlalchemy.ext.asyncio import create_async_engine' in production
+    assert "Installing missing SQLAlchemy asyncio/runtime dependencies..." in production
     assert production.index(
         'bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh"'
     ) < production.index('echo "Starting Dagster cluster')
@@ -150,7 +156,10 @@ def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
         "sql_scripts/sample_places.sql",
         "data_seeding/real_estate_seed_all_tables.sql",
     ):
-        (project / relative).write_text("-- test\n")
+        content = "-- test\n"
+        if relative == "data_seeding/real_estate_seed_all_tables.sql":
+            content = "-- Tenant: enterprise_demo\n-- test\n"
+        (project / relative).write_text(content)
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

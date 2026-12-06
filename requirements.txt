@@ -25,7 +25,8 @@ fastembed
 # Data models, storage, and databases
 boto3>=1.43.0,<2
 pydantic
-sqlalchemy==2.1.10
+sqlalchemy[asyncio]==2.1.10
+greenlet>=3.2,<4
 psycopg[binary]
 psycopg2-binary
 asyncpg
