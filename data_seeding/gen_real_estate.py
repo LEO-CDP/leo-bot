@@ -19,12 +19,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-# TODO: create script to generate real estate data for seeding the database.
-# Generate sample real-estate projects and units for database seeding.
-# Seed data locations are in Vietnam.
-# The main language is Vietnamese.
-# Sample data must be ready for Demo use cases 1, 2, and 3 in
-# docs/enterprise-ai-agents/use_case_demo.md.
+# The generated sample data must cover Demo use cases 1, 2, and 3 in
+# docs/enterprise-ai-agents/use_case_demo.md. All seeded people and
+# organizations are synthetic and all locations are in Vietnam.
 
 TENANT_ID = "enterprise_demo"
 LEGAL_ENTITY_CODE = "ENT_RE_DVL"

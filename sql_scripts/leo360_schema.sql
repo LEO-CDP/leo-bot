@@ -695,7 +695,12 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     CHECK (approval_status IN (
         'draft', 'pending_review', 'approved', 'rejected', 'expired', 'withdrawn'
     )),
+    CONSTRAINT knowledge_sources_tenant_nonempty_chk CHECK (btrim(tenant_id) <> ''),
     CHECK (content_version > 0),
+    CONSTRAINT knowledge_sources_checksum_sha256_chk CHECK (
+        checksum_sha256 IS NULL
+        OR checksum_sha256 ~ '^[0-9a-fA-F]{64}$'
+    ),
     CHECK (effective_until IS NULL OR effective_from IS NULL OR effective_until > effective_from),
     CHECK (
         approval_status <> 'approved'
@@ -705,6 +710,12 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_user_tenant ON knowledge_sources (tenant_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_status      ON knowledge_sources (tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_retrieval_scope
+    ON knowledge_sources (
+        tenant_id, status, visibility_scope, approval_status,
+        legal_entity_code, project_id, opportunity_id,
+        effective_from, effective_until
+    );
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_public_scope
     ON knowledge_sources (
         tenant_id, project_id, approval_status, visibility_scope,
@@ -739,8 +750,16 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
     chunk_sequence INT,                                  -- order within the document
     metadata       JSONB,                                -- page number, section headers, ...
     created_at     TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT knowledge_chunks_tenant_id_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT knowledge_chunks_source_sequence_key
+        UNIQUE NULLS NOT DISTINCT (tenant_id, source_id, chunk_sequence),
     FOREIGN KEY (tenant_id, source_id)
-        REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE
+        REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE,
+    CHECK (btrim(tenant_id) <> ''),
+    CONSTRAINT knowledge_chunks_content_not_blank_chk CHECK (btrim(content) <> ''),
+    CHECK (chunk_sequence IS NULL OR chunk_sequence >= 0),
+    CONSTRAINT knowledge_chunks_metadata_object_chk
+        CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object')
 );
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source
@@ -1842,7 +1861,12 @@ SELECT
     ks.effective_until,
     kc.chunk_sequence,
     kc.content,
-    kc.metadata
+    kc.metadata,
+    kc.embedding,
+    ks.visibility_scope,
+    ks.approval_status,
+    ks.opportunity_id,
+    ks.legal_entity_code
 FROM knowledge_sources AS ks
 JOIN knowledge_chunks AS kc
   ON kc.tenant_id = ks.tenant_id AND kc.source_id = ks.id
@@ -1851,6 +1875,73 @@ WHERE ks.status = 'active'
   AND ks.approval_status = 'approved'
   AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
   AND (ks.effective_until IS NULL OR ks.effective_until >= NOW());
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'knowledge_sources_tenant_nonempty_chk'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT knowledge_sources_tenant_nonempty_chk
+            CHECK (btrim(tenant_id) <> '');
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'knowledge_sources_checksum_sha256_chk'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT knowledge_sources_checksum_sha256_chk
+            CHECK (
+                checksum_sha256 IS NULL
+                OR checksum_sha256 ~ '^[0-9a-fA-F]{64}$'
+            );
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_tenant_id_id_key'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_tenant_id_id_key
+            UNIQUE (tenant_id, id);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_source_sequence_key'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_source_sequence_key
+            UNIQUE NULLS NOT DISTINCT (tenant_id, source_id, chunk_sequence);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_content_not_blank_chk'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_content_not_blank_chk
+            CHECK (btrim(content) <> '');
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_metadata_object_chk'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_metadata_object_chk
+            CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object');
+    END IF;
+END
+$$;
 
 
 -- ============================================================================
@@ -1950,7 +2041,7 @@ $$;
 SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
   'legal_entities','customer_profile','customer_metrics','tenant_metrics_config','transactional_context',
   'page_index','chat_sessions','chat_messages','chat_message_embeddings',
-  'conversational_context','touchpoints','knowledge_sources','knowledge_chunks',
+  'conversational_context','touchpoints',
   'system_users','persona_schemas','persona_consents','persona_goals',
   'persona_evidence','persona_states','persona_gap_snapshots','persona_contexts',
   'recommendation_items','recommendation_decisions','recommendation_outcomes',
@@ -1963,6 +2054,8 @@ SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
 -- Shared reference tables are readable in addition to the active tenant.
 SELECT enable_tenant_rls('geo_places', TRUE);
 SELECT enable_tenant_rls('weather_data', TRUE);
+SELECT enable_tenant_rls('knowledge_sources', TRUE);
+SELECT enable_tenant_rls('knowledge_chunks', TRUE);
 
 -- Prevent future application changes from accidentally exporting private data
 -- through the public views. These checks also document the public contract.

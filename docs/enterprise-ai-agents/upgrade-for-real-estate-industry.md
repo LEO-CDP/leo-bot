@@ -1,5 +1,11 @@
 # Kế hoạch nâng cấp nền tảng AI cho ngành bất động sản
 
+> **Audit trạng thái:** 2026-12-06. Tài liệu được đối chiếu với source code,
+> schema PostgreSQL đang chạy và test tập trung. Quy ước trạng thái trong mục 15:
+> **[x]** đã có bằng chứng triển khai; **[ ]** chưa hoàn thành. Các mục chưa
+> hoàn thành được gắn **BLOCKED** khi cần quyết định/hạ tầng bên ngoài, hoặc
+> **PARTIAL** khi chỉ có một phần nền móng.
+
 ## 1. Phạm vi
 
 Tài liệu này hợp nhất kế hoạch triển khai ba luồng trong [`use_case_demo.md`](./use_case_demo.md):
@@ -85,41 +91,99 @@ Hệ thống phải hỗ trợ:
 
 | Khoảng trống | Ảnh hưởng |
 | ----- | ----- |
-| Chưa có opportunity đầu tư, comparable và scenario tài chính có version | Demo 1 chưa thể lưu vòng đời phân tích hoặc tái tạo kết quả. |
+| Schema và seed đã có opportunity, scenario, report, project, unit, metric, brief, action và lead; chưa có repository/domain model/API thực thi vòng đời | Demo 1–3 mới có nền dữ liệu, chưa có chức năng end-to-end để người dùng thao tác. |
 | Chưa có input normalize cho địa chỉ, diện tích, giá, quy hoạch và thông tin pháp lý | Demo 1 dễ nhầm dữ liệu nguồn với suy luận AI. |
 | Chưa có connector CRM/CDP, ERP/kế toán, PM/project control, hợp đồng và legal chuyên biệt | Demo 2 chưa thể lấy số liệu vận hành thật. |
 | `transactional_context` hiện chủ yếu là event/profile theo mô hình khách hàng | Không nên dùng trực tiếp làm bảng fact cho các KPI tổng hợp của tập đoàn. |
 | `customer_metrics` và `refresh_customer_metrics()` mang logic RFM/CLV bán lẻ | Không đủ cho doanh số BĐS, thu tiền, công nợ, tiến độ hoặc legal obligation. |
-| Chưa có project, phase, block, unit, price version và inventory status | Demo 3 chưa thể trả lời chính xác về sản phẩm đang mở bán. |
-| Chưa có lead và owner/assignment lifecycle rõ ràng | Không thể chống lead trùng, giao đúng sales/đại lý hoặc đo SLA phản hồi. |
-| `knowledge_sources.user_id` và retrieval hiện giới hạn tài liệu theo visitor | Tài liệu dự án công khai và tài liệu nội bộ cần scope theo tenant/dự án thay vì chỉ visitor. |
-| `knowledge_sources.status` biểu thị processing status, không biểu thị approval/content validity | Không thể chỉ lấy tài liệu đã được phê duyệt cho khách. |
-| Upload chính hiện chỉ hỗ trợ public URL; PDF bị từ chối | Không đủ để ingest brochure, bảng giá, chính sách thanh toán hoặc hồ sơ dự án. |
-| Chưa có payment-simulation engine | Không được giao công thức tài chính cho LLM. |
-| Chưa có executive briefing, quality score hoặc action assignment | AI chưa thể chứng minh nguồn số liệu và trách nhiệm xử lý. |
+| Schema project/unit/price/inventory đã có, nhưng không có API/catalog service hay stale-price policy ở runtime | Demo 3 chưa thể trả lời chính xác qua ứng dụng dù dữ liệu đã seed. |
+| Schema lead đã có owner, duplicate state và SLA timestamp; chưa có service chống trùng, assignment, CRM write-back hoặc SLA worker | Không thể chứng minh vòng đời lead trên API/UI. |
+| `knowledge_sources` đã có scope/approval/version/effective date và Pydantic/manager đã đọc đủ các field; chưa có router/service approval enterprise | Database và model khớp nhau, nhưng retrieval policy theo legal entity/project/permission chưa được expose qua API. |
+| Upload chính hiện chỉ hỗ trợ public URL; PDF/DOCX bị từ chối và chưa có extraction dependencies | Không đủ để ingest brochure, bảng giá, chính sách thanh toán hoặc hồ sơ dự án. |
+| Chưa có payment-simulation engine và financial engine ở runtime; các phép tính hiện chỉ xuất hiện trong seed fixture | Không được dùng dữ liệu seed làm bằng chứng engine có kiểm thử trong production. |
+| Schema/seed đã có executive brief và quality summary; chưa có aggregation, ranking, schedule, notification hoặc action API | AI chưa tạo briefing mới hoặc chứng minh nguồn số liệu qua một endpoint. |
 | Tenant trong web chat hiện thường được mặc định là `default` | Cần xác thực tenant/pháp nhân trước khi triển khai enterprise. |
-| RLS helper tồn tại nhưng các lệnh bật RLS vẫn được comment | Schema source có cơ chế nhưng database vận hành phải được audit trước khi tuyên bố cô lập dữ liệu. |
+| RLS đã được bật và FORCE trong source/DB hiện tại; connection kiểm tra là role `postgres` có `rolsuper/BYPASSRLS` | Database dev có policy, nhưng chưa chứng minh app production role non-superuser và không bypass RLS. |
 | `system_users` là bảng legacy có `role INTEGER` và `user_pass` | Không nên dùng password nội bộ hoặc role số làm nền SSO/RBAC mới. |
+| Intent enum có `DATA_ANALYTICS_CHAT` và `PRODUCT_CATALOG_CHAT`, router vẫn fallback general chat | Không có handler thực tế cho executive hoặc advisor. |
+| UI hiện tại là chatbot địa điểm/chung và dashboard KPI tĩnh; không có màn hình Demo 1–3 | Chưa thể nghiệm thu UX, consent, citation drill-down, approval hoặc handoff. |
 
 ### 3.3. Trạng thái kiểm tra database
 
-Kết quả hiện tại:
+Kết quả kiểm tra read-only ngày 2026-12-06:
 
-* [`leo360_schema.sql`](../../sql_scripts/leo360_schema.sql) có customer, transaction, chat, knowledge, PostGIS, persona/consent và recommendation.
-* Chưa có table chuyên biệt cho investment opportunity, project, unit, lead, metric snapshot, AI work run, report, executive brief hoặc management action.
-* RLS có helper nhưng chưa được kích hoạt trong source script.
-* Database trực tiếp chưa thể kiểm tra vì VS Code không có database connection (`Connection not found`).
+* PostgreSQL đang chạy là 18+ và có extension `vector`, `postgis`, `pg_trgm`.
+* [`leo360_schema.sql`](../../sql_scripts/leo360_schema.sql) đã có toàn bộ bảng domain mới, composite FK, constraint, trigger, index, public-safe view và RLS.
+* Database hiện có dữ liệu `enterprise_demo`: 13 legal entities, 12 projects, 16 units, 12 opportunities, 12 executive briefs và 12 leads.
+* RLS và FORCE RLS đang bật trên `legal_entities`, `real_estate_projects`, `business_metric_values` và các domain table khác theo source script.
+* `knowledge_sources`/`knowledge_chunks` có policy đọc tenant hiện tại + `global`, nhưng policy write chỉ cho tenant hiện tại.
+* Canonical schema đã được apply lại thành công; `public_project_knowledge` hiện trả embedding, source/chunk ID, version và effective state cho 13 row real-estate đã duyệt.
+* Role kết nối hiện tại là `postgres`, có `rolsuper=true` và `rolbypassrls=true`; vì vậy kiểm tra thủ công bằng role này không chứng minh được tenant isolation.
+* `knowledge_sources`, `system_users` và `transactional_context` đã có các column nâng cấp dự kiến trong database.
+* `customer_metrics` chưa có `as_of`, `metrics_version`, `metrics_payload` như thiết kế mục 6.6.
+* [`gen_real_estate.py`](../../data_seeding/gen_real_estate.py) và [`real_estate_seed_all_tables.sql`](../../data_seeding/real_estate_seed_all_tables.sql) sinh seed deterministic cho ba demo.
+* `pytest` tập trung cho knowledge, seed, schema và startup: 59 pass, 2 database opt-in tests skip.
 
-Trước khi chạy fresh bootstrap, phải audit môi trường PostgreSQL để xác nhận:
+Trước khi tuyên bố production-ready, vẫn phải audit môi trường PostgreSQL để xác nhận:
 
 1. schema/version hiện hành;
-2. role kết nối ứng dụng và quyền BYPASSRLS;
-3. policy RLS và setting `app.tenant_id`;
+2. role kết nối ứng dụng khác `postgres` và không có quyền `BYPASSRLS`;
+3. policy RLS, lifecycle của setting `app.tenant_id` và test cross-tenant bằng app role;
 4. extension `vector`, `postgis`, `pg_trgm`;
 5. dữ liệu `tenant_id='default'` và tenant/cdp profile orphan;
 6. kích thước/index của `knowledge_chunks`, `chat_messages` và `transactional_context`;
 7. backup/restore và cơ chế rollback của database reset;
 8. dữ liệu nhạy cảm hiện có trong `context_data`, `metadata` và `message`.
+
+### 3.4. Ma trận UI/UX, API, model và schema
+
+| Bề mặt | Trạng thái | Bằng chứng / việc còn thiếu |
+| ----- | ----- | ----- |
+| SQL schema | **PARTIAL / nền móng hoàn tất** | Domain table, FK, constraint, view và RLS đã chạy. Chưa có production role smoke test; `customer_metrics` thiếu field thiết kế. |
+| Seed/demo data | **Hoàn thành** | Generator deterministic, có >10 row cho mỗi table domain, test seed pass và database có 12–16 row cho các entity chính. |
+| Data model Python | **Chưa triển khai cho domain mới** | Chỉ có model chat/knowledge hiện có; không có Pydantic model, enum hoặc DTO cho project/opportunity/metric/advisor. |
+| Repository/service | **Chưa triển khai** | Không có repository transaction/permission/citation validation cho các domain table mới. |
+| API | **Chưa triển khai cho real estate** | `main_app.py` không register router domain; endpoint thực tế chỉ chat/knowledge/channel. |
+| Workflow/AI | **Chưa triển khai** | Không có investment graph, executive pipeline, real-estate advisor graph hoặc handler cho intent chuyên biệt. |
+| UI/UX | **Chưa triển khai** | Generic web chat/admin dashboard là bề mặt cũ; không có project picker, payment consent, source drill-down, approval hoặc handoff UI. |
+| Test | **PARTIAL** | Có test generator/startup. Chưa có contract API, repository, RLS, payment engine, financial engine, E2E và browser test cho Demo 1–3. |
+
+### 3.5. Contract Tenant → Knowledge Sources → Knowledge Chunks → AI Retrieval
+
+Chuỗi dữ liệu bắt buộc được coi là một security boundary thống nhất, không phải bốn bảng/query độc lập:
+
+```text
+authenticated/derived tenant
+  -> set app.tenant_id before database work
+  -> knowledge_sources (tenant_id + scope + approval + effective state)
+  -> knowledge_chunks through composite FK (tenant_id, source_id)
+  -> retrieval query with tenant, processing state and access scope
+  -> response citations using chunk_id/source_id/version
+```
+
+Quy tắc đã được định nghĩa trong schema:
+
+* `knowledge_sources.tenant_id` và `knowledge_chunks.tenant_id` phải non-empty.
+* Chunk chỉ trỏ được tới source cùng `tenant_id` qua composite FK.
+* `(tenant_id, source_id, chunk_sequence)` là duy nhất để một version document không tạo chunk thứ tự trùng.
+* Mỗi chunk có `(tenant_id, id)` duy nhất để evidence ID luôn được validate trong tenant.
+* RLS cho source/chunk chỉ cho đọc tenant hiện tại; `global` chỉ là read-only shared catalogue và vẫn không được tenant khác ghi.
+* View `public_project_knowledge` chỉ trả source `active + public + approved + effective`, kèm `embedding`, `chunk_id`, `source_id`, `content_version` và effective date để AI truy xuất và citation dùng đúng source đã duyệt.
+* Visitor document-chat legacy vẫn được phép truy xuất nguồn `internal/draft` do chính visitor sở hữu qua filter `tenant_id + user_id + status='active'`; luồng này không được dùng cho public enterprise advisor.
+* Enterprise advisor bắt buộc gọi retrieval kiểu public/project và không được fallback sang visitor-owned/internal corpus nếu kết quả project rỗng.
+* `access_grants`/principal policy là bước bắt buộc cho nguồn `internal/partner`; RLS theo tenant không đủ để thay quyền legal entity/project.
+* Nếu RLS policy không cho phép, repository/API phải fail closed; không dùng `postgres` superuser để xác nhận behavior của app.
+
+Trạng thái hiện tại:
+
+| Bước | Trạng thái |
+| ----- | ----- |
+| Tenant boundary/RLS | **PARTIAL**: schema/source và connection helper đã set tenant; app production role/BYPASSRLS chưa được chứng minh. |
+| Source integrity/state model | **Hoàn thành ở schema/model**: model Python và DB có tenant, processing, visibility, approval, version, project/opportunity/effective fields. |
+| Source → chunk integrity | **Hoàn thành**: composite FK, tenant key, source sequence uniqueness và embedding 768 chiều. |
+| Public project AI retrieval | **PARTIAL**: view và `KnowledgeRetriever.retrieve_public_project()` đã có; chưa đăng ký domain router/API. |
+| Internal/partner authorization | **Chưa hoàn thành**: chưa có service đánh giá `access_grants` cho legal entity/project. |
+| Citation persistence/validation | **PARTIAL**: retrieval trả `chunk_id/source_id/version`; report/chat validator và audit chưa triển khai. |
 
 ## 4. Nguyên tắc nâng cấp
 
@@ -1332,20 +1396,25 @@ Không dùng:
 
 Schema chỉ được xem là sẵn sàng phát triển khi tất cả điều kiện sau được xác nhận:
 
-1. PostgreSQL thật là 18+ và có `vector`, `postgis`, `pg_trgm`.
-2. Bootstrap schema và seed command tạo mới database hoàn chỉnh, không phụ thuộc dữ liệu cũ hoặc migration.
-3. Mọi table hiện có hoặc mới có `tenant_id` đúng kiểu và policy.
-4. Mọi FK giữa các entity được thêm theo cặp `(tenant_id, id)`; không có FK chỉ theo UUID.
-5. `knowledge_sources` có scope/approval/version/effective date và không overwrite bản đã duyệt.
-6. `chat_*`, `touchpoints`, `persona_*` và recommendation tables đã thống nhất độ dài `user_id`/`touchpoint_id`.
-7. Quyết định migrate `system_users` hoặc dùng principal adapter mới đã được chốt và test với SSO.
-8. App role không phải superuser/BYPASSRLS; repository set `app.tenant_id` trong transaction.
-9. Bảng metric có unique key xử lý NULL một cách tường minh và phân biệt `NULL` với `0`.
-10. Thời gian và tiền tệ có timezone/unit rõ ràng; không lưu giá trị nhiều currency trong một computation không ghi currency.
-11. Có index cho access path đã biết: tenant + project/opportunity/status; tenant + time/as-of; project/unit code; metric grain; session; knowledge scope.
-12. Composite/vector/spatial index được benchmark trên volume dự kiến; không tạo ivfflat/HNSW/GIST trước khi validate query plan và dữ liệu đủ.
-13. Cross-tenant, cross-project và expired/withdrawn-source test có thể chạy trong PostgreSQL rollback environment.
-14. Fresh seed không chứa dữ liệu legacy; mọi row demo phải khai báo tenant, legal entity, approval scope, owner và source timestamp rõ ràng.
+- [x] 1. PostgreSQL thật là 18+ và có `vector`, `postgis`, `pg_trgm`.
+- [ ] 2. **PARTIAL** Bootstrap schema và seed command tạo mới database hoàn chỉnh, không phụ thuộc dữ liệu cũ hoặc migration.
+  * Source script, seed và startup test hiện hoạt động; apply-repeat trên database sạch chưa được thực thi trong audit này.
+- [x] 3. Mọi table hiện có hoặc mới có `tenant_id` đúng kiểu và policy trong canonical schema.
+- [ ] 4. **PARTIAL** Mọi FK giữa các entity được thêm theo cặp `(tenant_id, id)`; không có FK chỉ theo UUID.
+  * Canonical schema đã dùng composite FK; domain runtime validator vẫn phải kiểm tra các reference polymorphic.
+- [x] 5. `knowledge_sources` có scope/approval/version/effective date và không overwrite bản đã duyệt theo unique version.
+- [x] 6. `chat_*`, `touchpoints`, `persona_*` và recommendation tables đã thống nhất độ dài `user_id`/`touchpoint_id` trong schema hiện tại.
+- [ ] 7. **PARTIAL** Quyết định migrate `system_users` hoặc dùng principal adapter mới đã được chốt và test với SSO.
+  * Keycloak principal/constraint đã có; chưa có test SSO theo legal entity/project.
+- [ ] 8. **BLOCKED** App role không phải superuser/BYPASSRLS; repository set tenant đúng lifecycle trong transaction.
+  * DB được audit bằng `postgres`, role có superuser/BYPASSRLS.
+- [x] 9. Bảng metric có unique key `NULLS NOT DISTINCT`, giữ `NULL` riêng và không định nghĩa `0` làm replacement ở schema/seed.
+- [x] 10. Thời gian và tiền tệ có timezone/unit/currency trong data contract/schema domain chính.
+- [x] 11. Có index cho access path đã biết: tenant + project/opportunity/status; tenant + time/as-of; project/unit code; metric grain; session; knowledge scope.
+- [ ] 12. Composite/vector/spatial index chưa được benchmark trên volume dự kiến.
+- [ ] 13. Cross-tenant, cross-project và expired/withdrawn-source test chưa chạy trong PostgreSQL rollback environment.
+- [ ] 14. **PARTIAL** Fresh seed không chứa dữ liệu legacy và row demo đã khai báo tenant/owner/source.
+  * Chưa chứng minh bằng fresh reset hai lần trong audit hiện tại.
 
 Nếu bất kỳ điều kiện nào chưa đạt, phase code phụ thuộc phải ở trạng thái blocked; không bù bằng fallback trong repository hoặc JSON metadata mơ hồ.
 
@@ -1366,156 +1435,179 @@ Kế hoạch hiện tại là fresh install. Không thực hiện data migration
 
 ### Giai đoạn 0 – Audit và chốt data contract
 
-1. Audit database thật và data source system.
-2. Chốt danh sách legal entity, project, phase và unit key.
-3. Chốt KPI dictionary và source owner.
-4. Chốt tài liệu công khai/đối tác/nội bộ.
-5. Chốt identity provider, RBAC và cách SSO map sang tenant.
-6. Chốt dữ liệu PII/consent và retention.
-7. Chọn hồ sơ demo cho:
-   * một cơ hội quỹ đất, tài liệu pháp lý/quy hoạch và tiêu chí đầu tư;
-   * một executive brief;
-   * một dự án đang bán;
-   * ba unit;
-   * một chính sách thanh toán.
+- [ ] **PARTIAL** Audit database thật và data source system.
+  * Database dev đã audit read-only; chưa có contract/connector từ hệ thống nguồn thật.
+- [ ] **BLOCKED** Chốt danh sách legal entity, project, phase và unit key với ENTERPRISE.
+- [ ] **BLOCKED** Chốt KPI dictionary và source owner.
+- [ ] **BLOCKED** Chốt tài liệu công khai/đối tác/nội bộ.
+- [ ] **PARTIAL** Chốt identity provider, RBAC và cách SSO map sang tenant.
+  * Keycloak admin principal đã đọc tenant claim và role, nhưng chưa map access grant theo legal entity/project.
+- [ ] **BLOCKED** Chốt dữ liệu PII/consent và retention.
+- [x] Chọn hồ sơ demo cho:
+  * một cơ hội quỹ đất, tài liệu pháp lý/quy hoạch và tiêu chí đầu tư;
+  * một executive brief;
+  * một dự án đang bán;
+  * ba unit trở lên;
+  * một chính sách thanh toán.
 
 **Exit criteria**
 
-* Mỗi KPI có metric code, owner, grain, công thức, unit/currency và freshness SLA.
-* Mỗi tài liệu có owner, approval và effective date.
-* Có investment template, công thức scenario và tiêu chí xác minh do chủ quy trình duyệt.
-* Không còn source contract mơ hồ ở P0.
+* [ ] **PARTIAL** Mỗi KPI demo có metric code, owner, grain, công thức, unit/currency và freshness SLA; dictionary vận hành thật chưa được doanh nghiệp duyệt.
+* [ ] **PARTIAL** Tài liệu seed có owner, approval và effective date; còn chờ phân loại tài liệu thật.
+* [x] Có investment template, công thức scenario và tiêu chí xác minh trong seed/report demo.
+* [ ] **BLOCKED** Không còn source contract mơ hồ ở P0; cần các quyết định mục 22.
 
 ### Giai đoạn 1 – Fresh schema bootstrap dùng chung
 
-1. Chạy `./start-seeding-data.sh --drop-db-and-start-new yes` trên database sạch.
-2. Khởi tạo `knowledge_sources/chunks`, `chat_sessions/messages`, `conversational_context`, `touchpoints`, `customer_profile`, `transactional_context`, `legal_entities` và `system_users`/principal model theo schema mới.
-3. Cấu hình `system_users.user_pass` theo provider được chốt; local và SSO không dùng cùng constraint password mâu thuẫn.
-4. Tạo `ai_work_runs`, `access_grants`/IdP mapping và `domain_audit_events`.
-5. Bật RLS với app role phù hợp và `SET LOCAL app.tenant_id`.
-6. Thêm tenant/access dependency từ principal.
-7. Thêm structured logging và correlation/request ID.
-8. Chạy schema apply-repeat, seed verification và RLS smoke test.
+- [ ] **PARTIAL** Chạy `./start-seeding-data.sh --drop-db-and-start-new yes` trên database sạch.
+  * Script và database hiện tại tồn tại; audit này không chạy destructive reset.
+- [x] Khởi tạo `knowledge_sources/chunks`, `chat_sessions/messages`, `conversational_context`, `touchpoints`, `customer_profile`, `transactional_context`, `legal_entities` và `system_users`/principal model theo schema mới.
+- [x] Cấu hình schema `system_users.user_pass` theo provider; local và SSO không dùng cùng constraint password mâu thuẫn.
+- [ ] **PARTIAL** Tạo `ai_work_runs`, `access_grants`/IdP mapping và `domain_audit_events`.
+  * Cả ba table đã có; mapping IdP/access grant chưa được repository hoặc middleware sử dụng.
+- [ ] **BLOCKED** Bật RLS với app role phù hợp và lifecycle tenant nhất quán cho transaction.
+  * RLS/FORCE RLS đã bật, nhưng connection được kiểm tra dùng `postgres` superuser/BYPASSRLS.
+- [ ] **PARTIAL** Thêm tenant/access dependency từ principal.
+  * Admin SSO có principal tenant; domain API và `access_grants` runtime chưa có.
+- [ ] **PARTIAL** Thêm structured logging và correlation/request ID.
+  * Có `structlog`; chưa có middleware/request propagation thống nhất.
+- [ ] **PARTIAL** Chạy schema apply-repeat, seed verification và RLS smoke test.
+  * Seed validation và test startup pass; RLS smoke/cross-tenant test chưa có.
 
 **Exit criteria**
 
-* Cross-tenant query test fail đúng.
-* Không có plaintext password mới; path SSO không phụ thuộc vào `user_pass`.
-* Existing chat/RAG tests vẫn pass.
+- [ ] **BLOCKED** Cross-tenant query test fail đúng bằng app role non-superuser.
+- [ ] **PARTIAL** Không có plaintext password mới trong seed real estate; path SSO không phụ thuộc vào `user_pass`. Cần audit toàn bộ DB/user cũ.
+- [ ] **BLOCKED** Existing chat/RAG tests vẫn pass; chưa chạy full suite sau audit trạng thái.
 
 ### Giai đoạn 2 – Project và inventory master
 
-1. Khởi tạo seed `legal_entities`, `real_estate_projects`, `real_estate_units` và `investment_opportunities`.
-2. Tạo connector/import idempotent.
-3. Build project/unit API.
-4. Link `geo_places` qua spatial query, không copy amenity data vào project.
-5. Build opportunity API và link opportunity/project khi chuyển giai đoạn.
-6. Test public visibility, stale price, composite FK và version conflict.
+- [x] Khởi tạo seed `legal_entities`, `real_estate_projects`, `real_estate_units` và `investment_opportunities`.
+- [ ] Tạo connector/import idempotent.
+- [ ] Build project/unit API.
+- [ ] Link `geo_places` qua spatial query, không copy amenity data vào project.
+- [ ] Build opportunity API và link opportunity/project khi chuyển giai đoạn.
+- [ ] **PARTIAL** Test public visibility, stale price, composite FK và version conflict.
+  * Có view public và constraint schema; chưa có test runtime/DB cho stale price và optimistic version.
 
 ### Giai đoạn 3 – Knowledge approval và upload
 
-1. Thêm upload PDF text/DOCX/Markdown.
-2. Lưu checksum, page, section và storage key.
-3. Thêm approval workflow.
-4. Tạo retrieval policy cho `public`, `partner`, `internal`.
-5. Thêm expired/withdrawn behavior.
-6. Sử dụng object storage qua `boto3` đã có; chỉ thêm dependency extraction cần thiết sau spike thực tế (`python-multipart`, `pypdf`, `python-docx` là candidates).
-7. PDF scan/OCR chạy job Dagster riêng; request upload chỉ trả document/job state.
+- [ ] **PARTIAL** Thêm upload PDF text/DOCX/Markdown.
+  * Ingestion hiện tại hỗ trợ source URL/Markdown theo flow cũ; chưa hỗ trợ file multipart.
+- [ ] **PARTIAL** Lưu checksum, page, section và storage key.
+  * Schema có checksum và chunk metadata; upload flow chưa ghi các trường này đầy đủ.
+- [ ] Thêm approval workflow.
+- [ ] **PARTIAL** Tạo retrieval policy cho `public`, `partner`, `internal`.
+  * Public project view và `KnowledgeRetriever.retrieve_public_project()` đã lọc `active/approved/public/effective`; `partner/internal` chưa có access-grant policy/service.
+- [x] Thêm expired/withdrawn behavior ở database public view.
+- [ ] **PARTIAL** Sử dụng object storage qua `boto3` đã có; thêm dependency extraction sau spike thực tế.
+  * `boto3` có; `python-multipart`, `pypdf`, `python-docx` chưa được khai báo.
+- [ ] PDF scan/OCR chạy job Dagster riêng; request upload chỉ trả document/job state.
 
 ### Giai đoạn 4 – Demo 1 investment analysis
 
-1. Tạo `investment_scenarios` và `investment_reports`; sử dụng `ai_work_runs` và `domain_audit_events` đã tạo ở nền dùng chung.
-2. Build upload/parse policy dùng chung.
-3. Implement normalization cho địa chỉ, diện tích, giá, currency và legal status.
-4. Implement scoped evidence retrieval và conflict/missing detection.
-5. Build research checklist cho quy hoạch, hạ tầng và môi trường.
-6. Build deterministic financial engine và fixture kiểm tra.
-7. Build LangGraph investment workflow, citation/guardrail validator và report draft.
-8. Build review, correction và version approval.
+- [x] Tạo `investment_scenarios` và `investment_reports`; sử dụng `ai_work_runs` và `domain_audit_events` đã tạo ở nền dùng chung.
+- [ ] Build upload/parse policy dùng chung.
+- [ ] Implement normalization cho địa chỉ, diện tích, giá, currency và legal status.
+- [ ] Implement scoped evidence retrieval và conflict/missing detection.
+- [ ] Build research checklist cho quy hoạch, hạ tầng và môi trường.
+- [ ] **PARTIAL** Build deterministic financial engine và fixture kiểm tra.
+  * Seed generator tính ba scenario demo và test fixture; chưa có service/contract/versioned engine dùng bởi API.
+- [ ] Build LangGraph investment workflow, citation/guardrail validator và report draft.
+- [ ] Build review, correction và version approval.
 
 **Exit criteria**
 
-* Opportunity chạy end-to-end đến report `ready_for_review`.
-* Ba scenario tài chính tái tạo được.
-* Report thiếu evidence được block hoặc chuyển `needs_input`.
-* Phần pháp lý chỉ là checklist/câu hỏi, không phải kết luận.
+- [ ] Opportunity chạy end-to-end đến report `ready_for_review`.
+- [ ] **PARTIAL** Ba scenario seed tái tạo được; production engine/API chưa có.
+- [ ] Report thiếu evidence được block hoặc chuyển `needs_input`.
+- [ ] **PARTIAL** Seed report dùng checklist/câu hỏi; runtime guardrail chưa được triển khai.
 
 ### Giai đoạn 5 – Demo 2 data layer
 
-1. Tạo metric definitions và metric values.
-2. Xây tối thiểu connector cho:
-   * sales/CRM;
-   * accounting/cash collection;
-   * project control;
-   * legal calendar.
-3. Validate grain, currency, duplicate và source timestamp.
-4. Tạo freshness/quality job.
-5. Tạo seed/reload test có kỳ final/provisional/missing/conflict.
+- [x] Tạo metric definitions và metric values.
+- [ ] Xây tối thiểu connector cho:
+  * sales/CRM;
+  * accounting/cash collection;
+  * project control;
+  * legal calendar.
+- [ ] **PARTIAL** Validate grain, currency, duplicate và source timestamp.
+  * Schema constraint/unique key có; ingestion service chưa validate input manifest.
+- [ ] Tạo freshness/quality job.
+- [ ] **PARTIAL** Tạo seed/reload test có kỳ final/provisional/missing/conflict.
+  * Seed có final/provisional; chưa có missing/conflict test.
 
 ### Giai đoạn 6 – Demo 2 briefing
 
-1. Build structured aggregation service.
-2. Add threshold/ranking rule.
-3. Build citation/source drill-down.
-4. Build `executive_briefs`.
-5. Add AI narrative generation with schema output.
-6. Add `management_actions`.
-7. Add daily schedule và notification.
+- [ ] Build structured aggregation service.
+- [ ] Add threshold/ranking rule.
+- [ ] Build citation/source drill-down.
+- [x] Build `executive_briefs` schema và seed snapshot.
+- [ ] Add AI narrative generation with schema output.
+- [x] Add `management_actions` schema.
+- [ ] Add daily schedule và notification.
 
 ### Giai đoạn 7 – Demo 3 advisor
 
-1. Build real-estate RAG graph.
-2. Add `PRODUCT_CATALOG_CHAT`/real-estate intents.
-3. Add project/unit resolution và live visibility.
-4. Add deterministic payment-plan engine.
-5. Reuse consent/context tables với TTL.
-6. Add citation validator và sales/legal guardrails.
-7. Add evaluation suite.
+- [ ] **PARTIAL** Build real-estate RAG graph.
+  * Tenant → source → chunk → public retrieval primitive đã sẵn sàng; graph, project resolver và handler intent chưa có.
+- [ ] **PARTIAL** Add `PRODUCT_CATALOG_CHAT`/real-estate intents.
+  * Intent enum đã có nhưng handler vẫn fallback general chat.
+- [ ] **PARTIAL** Add project/unit resolution và live visibility.
+  * Có public view; không có service/API/cache policy.
+- [ ] Add deterministic payment-plan engine.
+- [ ] **PARTIAL** Reuse consent/context tables với TTL.
+  * Bảng và seed consent/context có; advisor flow chưa gọi chúng.
+- [ ] Add citation validator và sales/legal guardrails.
+- [ ] Add evaluation suite.
 
 ### Giai đoạn 8 – Lead và human handoff
 
-1. Tạo `sales_leads`.
-2. Add duplicate check.
-3. Add assignment policy.
-4. Add consent record và `human_handoff` recommendation decision/outcome.
-5. Integrate CRM write-back nếu có; nếu chưa, tạo queue/notification rõ trạng thái.
-6. Đo response SLA.
+- [x] Tạo `sales_leads` schema và seed.
+- [ ] Add duplicate check.
+- [ ] Add assignment policy.
+- [ ] **PARTIAL** Add consent record và `human_handoff` recommendation decision/outcome.
+  * Schema và seed có các row tương ứng; chưa có transaction/service/API.
+- [ ] Integrate CRM write-back nếu có; nếu chưa, tạo queue/notification rõ trạng thái.
+- [ ] Đo response SLA.
 
 ### Giai đoạn 9 – UI và E2E
 
 Demo 1:
 
-* form opportunity và upload tài liệu;
-* evidence/conflict/missing-information panel;
-* comparable và scenario viewer;
-* report draft, source drill-down, review và approval.
+- [ ] form opportunity và upload tài liệu;
+- [ ] evidence/conflict/missing-information panel;
+- [ ] comparable và scenario viewer;
+- [ ] report draft, source drill-down, review và approval.
 
 Demo 2:
 
-* trang morning brief;
-* KPI cards có status/freshness;
-* panel five changes/five risks;
-* source drill-down;
-* create/resolve action.
+- [ ] trang morning brief;
+- [ ] KPI cards có status/freshness;
+- [ ] panel five changes/five risks;
+- [ ] source drill-down;
+- [ ] create/resolve action.
 
 Demo 3:
 
-* widget/project advisor;
-* project/unit picker;
-* source/effective-date disclosure;
-* payment simulator consent screen;
-* handoff confirmation;
-* privacy-safe conversation history.
+- [ ] **PARTIAL** widget/project advisor;
+  * Có widget chatbot chung nhưng chưa có giao diện/project-specific flow.
+- [ ] project/unit picker;
+- [ ] source/effective-date disclosure;
+- [ ] payment simulator consent screen;
+- [ ] handoff confirmation;
+- [ ] **PARTIAL** privacy-safe conversation history;
+  * Chat session hiện có lịch sử; chưa có disclosure/source/PII behavior dành cho advisor.
 
 ### Giai đoạn 10 – Hardening và nghiệm thu
 
-1. Load test, latency và retry.
-2. Cost/token budget.
-3. AI evaluation và red-team prompt injection.
-4. PII/retention audit.
-5. Backup/restore.
-6. Source outage degradation.
-7. Runbook, alerting và rollback.
+- [ ] Load test, latency và retry.
+- [ ] Cost/token budget.
+- [ ] AI evaluation và red-team prompt injection.
+- [ ] PII/retention audit.
+- [ ] Backup/restore.
+- [ ] Source outage degradation.
+- [ ] Runbook, alerting và rollback.
 
 ## 16. Test plan
 
@@ -1593,63 +1685,64 @@ Chỉ số:
 
 ## 17. Tiêu chí nghiệm thu Demo 1
 
-1. Nhận đủ input của use case và lưu opportunity riêng theo tenant.
-2. Tài liệu upload/web được parse, chunk, hash và version hóa.
-3. Mọi factual claim trọng yếu có `knowledge_chunks.id` hoặc nguồn ngoài được đồng bộ vào RAG.
-4. Phân biệt rõ verified, unverified, conflicting, stale và missing.
-5. Không tự kết luận pháp lý, quyền sở hữu hoặc phê duyệt đầu tư.
-6. Có ít nhất ba scenario tài chính được tính bằng code và khớp fixture.
-7. Comparable có source, thời điểm, khoảng cách, tiêu chí tương đồng và verification status.
-8. Report có legal/planning/environment/infrastructure checklist, risk và question list.
-9. Report version được review/approve riêng; approved version immutable.
-10. Dữ liệu tenant/opportunity không rò rỉ và mọi approval có audit event.
+- [ ] **PARTIAL** Nhận đủ input của use case và lưu opportunity riêng theo tenant.
+  * Seed/schema có; API/repository/UI chưa có.
+- [ ] Tài liệu upload/web được parse, chunk, hash và version hóa.
+- [ ] Mọi factual claim trọng yếu có `knowledge_chunks.id` hoặc nguồn ngoài được đồng bộ vào RAG.
+- [ ] **PARTIAL** Phân biệt rõ verified, unverified, conflicting, stale và missing trong schema/seed; runtime workflow chưa áp dụng.
+- [ ] **PARTIAL** Seed disclaimer không kết luận pháp lý; guardrail runtime chưa được test.
+- [ ] **PARTIAL** Có ba scenario seed được tính lặp lại bởi fixture; chưa có financial service versioned.
+- [ ] Comparable có source, thời điểm, khoảng cách, tiêu chí tương đồng và verification status.
+- [ ] **PARTIAL** Seed report có risk/question/checklist; pipeline tạo report runtime chưa có.
+- [ ] Report version được review/approve riêng; approved version immutable.
+- [ ] Dữ liệu tenant/opportunity không rò rỉ và mọi approval có audit event.
 
 ## 18. Tiêu chí nghiệm thu Demo 2
 
-1. Bản tin đọc đúng source/snapshot đã chốt, không tự tính số kế toán.
-2. Mỗi KPI có `as_of`, source, period, unit/currency và status.
-3. Missing không hiển thị thành `0`.
-4. Có đúng tối đa 5 biến động và 5 rủi ro theo ranking rule.
-5. Mỗi biến động/rủi ro mở được evidence/metric source.
-6. Action chỉ có thể được giao bởi người có quyền.
-7. Brief snapshot tái tạo lại được sau khi metric source đổi.
-8. Có failure state cho connector chưa hoàn thành.
-9. Chạy đúng lịch và có lịch sử version.
+- [ ] **PARTIAL** Bản tin seed đọc source/snapshot đã chốt; chưa có pipeline tạo bản tin runtime.
+- [ ] **PARTIAL** Mỗi KPI seed có `as_of`, source, period, unit/currency và status; connector runtime chưa có.
+- [ ] **PARTIAL** Missing được biểu diễn bằng `NULL` trong data contract; UI/API chưa có để chứng minh không hiển thị thành `0`.
+- [ ] Có đúng tối đa 5 biến động và 5 rủi ro theo ranking rule.
+- [ ] Mỗi biến động/rủi ro mở được evidence/metric source.
+- [ ] Action chỉ có thể được giao bởi người có quyền.
+- [ ] Brief snapshot tái tạo lại được sau khi metric source đổi.
+- [ ] Có failure state cho connector chưa hoàn thành.
+- [ ] Chạy đúng lịch và có lịch sử version.
 
 ## 19. Tiêu chí nghiệm thu Demo 3
 
-1. AI chỉ dùng tài liệu dự án `public + approved + active/effective`.
-2. Project/unit/price đang bán được lấy từ authoritative catalog.
-3. Unit sold/blocked không được tư vấn như còn hàng.
-4. Mọi câu trả lời trọng yếu có citation và effective date.
-5. Payment simulation khớp fixture/code test.
-6. Consent được kiểm tra trước khi xử lý/lưu dữ liệu tự khai.
-7. Không cam kết lợi nhuận, tín dụng, pháp lý, hợp đồng hoặc đặt chỗ.
-8. Lead được tạo idempotently, chống trùng và gán owner.
-9. UI chỉ hiển thị “đã chuyển” sau khi handoff persist thành công.
-10. Khách chỉ đọc được dữ liệu công khai; không thấy nội bộ.
+- [ ] **PARTIAL** Public view lọc tài liệu `public + approved + active/effective` và retriever primitive dùng view; domain API/advisor chưa đăng ký.
+- [ ] **PARTIAL** Public project/unit view tồn tại; authoritative catalog service chưa có.
+- [ ] **PARTIAL** `public_real_estate_units` chỉ trả `available/hold` theo view; chưa có PostgreSQL contract test cho policy này.
+- [ ] Mọi câu trả lời trọng yếu có citation và effective date.
+- [ ] Payment simulation khớp fixture/code test.
+- [ ] Consent được kiểm tra trước khi xử lý/lưu dữ liệu tự khai.
+- [ ] **PARTIAL** Prompt chung có guardrail cơ bản; sales/legal guardrail domain chưa được triển khai.
+- [ ] Lead được tạo idempotently, chống trùng và gán owner.
+- [ ] UI chỉ hiển thị “đã chuyển” sau khi handoff persist thành công.
+- [ ] **PARTIAL** Public view loại dữ liệu nội bộ; RLS/cross-tenant/public E2E chưa được chứng minh bằng app role.
 
 ## 20. Ước tính và thứ tự ưu tiên
 
 ### P0 – Bắt buộc
 
-1. Database/SSO/RBAC audit.
-2. Project/unit key và KPI data contract.
-3. Approval/effective-date policy cho knowledge.
-4. RLS và access grant.
-5. Data consent và retention.
+- [ ] **PARTIAL** Database/SSO/RBAC audit.
+- [ ] **PARTIAL** Project/unit key và KPI data contract cho demo; chưa được source owner duyệt.
+- [ ] **PARTIAL** Approval/effective-date policy cho knowledge đã có ở schema/public view; runtime chưa tích hợp.
+- [ ] **PARTIAL** RLS và access grant.
+- [ ] **BLOCKED** Data consent và retention policy.
 
 ### P1 – MVP trong 6–8 tuần
 
-1. Fresh schema bootstrap.
-2. Opportunity, project và unit catalog dùng chung.
-3. Approved knowledge ingestion/retrieval.
-4. Demo 1 investment analysis và deterministic financial scenarios cho 1 opportunity.
-5. Metric snapshots và one-source executive brief.
-6. Real-estate advisor cho 1 project.
-7. Payment simulation.
-8. Lead handoff.
-9. E2E demo cho Demo 1–3.
+- [ ] **PARTIAL** Fresh schema bootstrap; canonical schema/database đã có, fresh/reset/repeat chưa được chốt.
+- [ ] **PARTIAL** Opportunity, project và unit catalog dùng chung; schema/seed đã có, API chưa có.
+- [ ] **PARTIAL** Approved knowledge ingestion/retrieval.
+- [ ] **PARTIAL** Demo 1 có schema/seed; investment workflow và financial service chưa có.
+- [ ] **PARTIAL** Metric snapshot và executive brief seed; connector/pipeline/API chưa có.
+- [ ] Real-estate advisor cho 1 project.
+- [ ] Payment simulation.
+- [ ] Lead handoff runtime.
+- [ ] E2E demo cho Demo 1–3.
 
 Ước tính hợp lý với 1 backend engineer, 1 data/AI engineer và QA part-time:
 
@@ -1660,13 +1753,13 @@ Chỉ số:
 
 ### P2 – Production hardening trong 4–6 tuần
 
-1. Nhiều connector và reconciliation.
-2. Advanced data quality.
-3. OCR và document version.
-4. CRM write-back.
-5. Observability, queue, quotas và cost.
-6. Load/security testing.
-7. Backup/restore và incident runbook.
+- [ ] Nhiều connector và reconciliation.
+- [ ] Advanced data quality.
+- [ ] OCR và document version.
+- [ ] CRM write-back.
+- [ ] Observability, queue, quotas và cost.
+- [ ] Load/security testing.
+- [ ] Backup/restore và incident runbook.
 
 ## 21. Rủi ro chính
 

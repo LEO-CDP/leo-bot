@@ -98,7 +98,7 @@ def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, miss
 
 def test_both_startup_paths_initialize_sql_before_application_launch():
     production = (ROOT / "start_app.sh").read_text()
-    development = (ROOT / "start_dev.sh").read_text()
+    development = (ROOT / "dev_start.sh").read_text()
     assert production.index(
         'bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh"'
     ) < production.index('echo "Starting Dagster cluster')
@@ -108,6 +108,29 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert execution.index("git pull --quiet") < execution.index("wait_for_postgres")
     assert execution.index("wait_for_postgres") < execution.index('uvicorn "${UVICORN_ARGS[@]}"')
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
+
+
+def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
+    schema = (ROOT / "sql_scripts/leo360_schema.sql").read_text()
+
+    assert "CONSTRAINT knowledge_chunks_tenant_id_id_key" in schema
+    assert "CONSTRAINT knowledge_chunks_source_sequence_key" in schema
+    assert (
+        "FOREIGN KEY (tenant_id, source_id)\n"
+        "        REFERENCES knowledge_sources (tenant_id, id)"
+    ) in schema
+    assert "SELECT enable_tenant_rls('knowledge_sources', TRUE);" in schema
+    assert "SELECT enable_tenant_rls('knowledge_chunks', TRUE);" in schema
+
+    public_view = schema.split(
+        "CREATE OR REPLACE VIEW public_project_knowledge", 1
+    )[1].split("-- ==", 1)[0]
+    assert "kc.embedding" in public_view
+    assert "kc.id AS chunk_id" in public_view
+    assert "ks.id AS source_id" in public_view
+    assert "ks.visibility_scope = 'public'" in public_view
+    assert "ks.approval_status = 'approved'" in public_view
+    assert "ks.status = 'active'" in public_view
 
 
 def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):

@@ -266,6 +266,49 @@ def test_selected_place_retriever_uses_place_metadata_and_returns_three_results(
     asyncio.run(scenario())
 
 
+def test_public_project_retriever_uses_approved_view_and_returns_citations(monkeypatch):
+    async def scenario():
+        project_id = uuid7()
+        chunk_id = uuid7()
+        source_id = uuid7()
+        conn = SimpleNamespace(fetch=AsyncMock(return_value=[{
+            "chunk_id": chunk_id,
+            "source_id": source_id,
+            "source_name": "Approved payment policy",
+            "uri": "https://example.com/payment-policy",
+            "content_version": 3,
+            "effective_from": "2026-01-01T00:00:00+00:00",
+            "effective_until": None,
+            "content": "The approved payment policy is effective.",
+        }]))
+
+        @asynccontextmanager
+        async def connect(tenant_id=None):
+            yield conn
+
+        monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)
+        model = SimpleNamespace(encode=lambda *args, **kwargs: np.ones(768))
+        result = await KnowledgeRetriever(model).retrieve_public_project(
+            "payment policy",
+            tenant_id="enterprise_demo",
+            project_id=project_id,
+        )
+
+        assert "The approved payment policy is effective." in result
+        assert f"Chunk ID: {chunk_id}" in result
+        assert f"Source ID: {source_id}" in result
+        assert "Content version: 3" in result
+        sql, tenant, queried_project_id, vector, limit = conn.fetch.call_args.args
+        assert tenant == "enterprise_demo"
+        assert queried_project_id == project_id
+        assert "FROM public_project_knowledge" in sql
+        assert "tenant_id = $1 AND project_id = $2" in sql
+        assert "embedding <=>" in sql
+        assert vector.startswith("[") and limit == 5
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.skipif(
     os.getenv("RUN_DOCUMENT_DB_TESTS") != "1",
     reason="Enable for rollback-only PostgreSQL document retrieval validation.",

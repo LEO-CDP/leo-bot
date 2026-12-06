@@ -12,7 +12,7 @@ def test_real_estate_seed_is_deterministic_and_covers_all_demos():
     assert first == second
     assert gen_real_estate.DEFAULT_OUTPUT.read_text(encoding="utf-8") == first
     source = Path(gen_real_estate.__file__).read_text(encoding="utf-8")
-    assert "# TODO: create script to generate real estate data" in source
+    assert "# TODO: create script to generate real estate data" not in source
 
 
 def test_real_estate_seed_contains_required_domain_rows_and_public_contract():

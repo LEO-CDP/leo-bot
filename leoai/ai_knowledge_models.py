@@ -1,5 +1,5 @@
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, constr
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, constr, model_validator
 from enum import Enum
 import re
 
@@ -45,6 +45,21 @@ class ProcessingStatus(str, Enum):
     ARCHIVED = "archived"
 
 
+class KnowledgeVisibilityScope(str, Enum):
+    INTERNAL = "internal"
+    PARTNER = "partner"
+    PUBLIC = "public"
+
+
+class KnowledgeApprovalStatus(str, Enum):
+    DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    WITHDRAWN = "withdrawn"
+
+
 # ---------------------------------------------------------------------
 # Pydantic Table Models
 # ---------------------------------------------------------------------
@@ -57,6 +72,25 @@ class KnowledgeSource(BaseModel):
     code_name: Optional[str] = ""
     uri: Optional[str] = None
     status: ProcessingStatus = Field(default=ProcessingStatus.PENDING)
+    visibility_scope: KnowledgeVisibilityScope = Field(
+        default=KnowledgeVisibilityScope.INTERNAL
+    )
+    approval_status: KnowledgeApprovalStatus = Field(
+        default=KnowledgeApprovalStatus.DRAFT
+    )
+    owner_unit: Optional[str] = None
+    content_version: int = Field(default=1, gt=0)
+    effective_from: Optional[datetime] = None
+    effective_until: Optional[datetime] = None
+    approved_by: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    source_record_id: Optional[str] = None
+    legal_entity_code: Optional[str] = None
+    project_id: Optional[UUID] = None
+    opportunity_id: Optional[UUID] = None
+    checksum_sha256: Optional[str] = Field(
+        default=None, pattern=r"^[0-9a-fA-F]{64}$"
+    )
     metadata: Optional[Dict[str, Any]] = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc))
@@ -64,6 +98,21 @@ class KnowledgeSource(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc))
 
     model_config = ConfigDict(from_attributes=True, use_enum_values=True)
+
+    @model_validator(mode="after")
+    def validate_approval_and_effectivity(self):
+        if (
+            self.effective_from is not None
+            and self.effective_until is not None
+            and self.effective_until <= self.effective_from
+        ):
+            raise ValueError("effective_until must be later than effective_from.")
+        if self.approval_status == KnowledgeApprovalStatus.APPROVED:
+            if not self.approved_by or self.approved_at is None:
+                raise ValueError(
+                    "Approved knowledge requires approved_by and approved_at."
+                )
+        return self
 
 
 class KnowledgeChunk(BaseModel):
