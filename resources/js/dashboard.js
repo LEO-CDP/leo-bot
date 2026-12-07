@@ -1740,6 +1740,7 @@
       }
 
       function renderLegalEntityDetail(record) {
+        const relationships = record.relationships;
         return detailHero(
           record,
           "bi-buildings",
@@ -1760,6 +1761,11 @@
             </div>`
           },
           {
+            label: t("relationships"),
+            icon: "bi-diagram-3",
+            content: renderLegalEntityRelationships(relationships),
+          },
+          {
             label: t("metadata"),
             icon: "bi-braces-asterisk",
             content: renderStructuredData(record.metadata)
@@ -1773,6 +1779,71 @@
             </div>`
           }
         ]);
+      }
+
+      function renderLegalEntityRelationships(data) {
+        if (!data) {
+          return `<div class="legal-relationship-loading"><div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div><span>${escapeHtml(t("loadingRelationships"))}</span></div>`;
+        }
+        const metrics = data.metrics || {};
+        const metricCards = [
+          ["bi-diagram-2", "subsidiaryCount", metrics.subsidiary_count],
+          ["bi-buildings", "projectCount", metrics.project_count],
+          ["bi-houses", "unitCount", metrics.unit_count],
+          ["bi-house-check", "availableUnits", metrics.available_units],
+          ["bi-bullseye", "opportunityCount", metrics.opportunity_count],
+          ["bi-cash-coin", "investmentExposure", metrics.opportunity_value],
+        ];
+        const projectRows = (data.projects || []).map(project => `
+          <button class="legal-relationship-item" type="button"
+            data-related-project="${escapeHtml(project.id)}">
+            <span class="legal-relationship-item-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+            <span class="min-w-0">
+              <strong>${escapeHtml(project.name)}</strong>
+              <small>${escapeHtml(project.project_code)} · ${escapeHtml(project.city || "—")}</small>
+            </span>
+            <span class="legal-relationship-item-meta">
+              ${compactNumber(project.available_units || 0)} / ${compactNumber(project.unit_count || 0)}
+              <small>${escapeHtml(t("availableInventory"))}</small>
+            </span>
+            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+          </button>`).join("");
+        const opportunityRows = (data.opportunities || []).map(opportunity => `
+          <button class="legal-relationship-item" type="button"
+            data-related-opportunity="${escapeHtml(opportunity.id)}">
+            <span class="legal-relationship-item-icon opportunity"><i class="bi bi-bullseye" aria-hidden="true"></i></span>
+            <span class="min-w-0">
+              <strong>${escapeHtml(opportunity.name)}</strong>
+              <small>${escapeHtml(opportunity.opportunity_code)} · ${escapeHtml(humanize(opportunity.verification_status))}</small>
+            </span>
+            <span class="legal-relationship-item-meta">
+              ${escapeHtml(formatMoney(opportunity.asking_price, opportunity.currency || "VND"))}
+              <small>${escapeHtml(humanize(opportunity.status))}</small>
+            </span>
+            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+          </button>`).join("");
+        return `
+          <div class="legal-relationship-overview">
+            <div class="legal-relationship-lineage">
+              ${data.parent ? `<button class="lineage-node lineage-parent" type="button" data-related-entity="${escapeHtml(data.parent.id)}"><i class="bi bi-building-up" aria-hidden="true"></i><span><small>${escapeHtml(t("parentEntity"))}</small><strong>${escapeHtml(data.parent.legal_name)}</strong></span></button><i class="bi bi-arrow-down" aria-hidden="true"></i>` : ""}
+              <div class="lineage-node lineage-current"><i class="bi bi-buildings" aria-hidden="true"></i><span><small>${escapeHtml(t("selectedEntity"))}</small><strong>${escapeHtml(data.entity.legal_name)}</strong></span></div>
+              ${data.subsidiaries?.length ? `<i class="bi bi-arrow-down" aria-hidden="true"></i><div class="lineage-children">${data.subsidiaries.map(child => `<button class="lineage-child" type="button" data-related-entity="${escapeHtml(child.id)}"><i class="bi bi-building" aria-hidden="true"></i>${escapeHtml(child.trading_name || child.legal_name)}</button>`).join("")}</div>` : ""}
+            </div>
+            <div class="legal-relationship-metrics">
+              ${metricCards.map(([icon, label, value]) => `
+                <div><i class="bi ${icon}" aria-hidden="true"></i><strong>${label === "investmentExposure" ? escapeHtml(formatMoney(value)) : compactNumber(value || 0)}</strong><span>${escapeHtml(t(label))}</span></div>`).join("")}
+            </div>
+            <div class="legal-relationship-grid">
+              <section>
+                <div class="legal-relationship-section-title"><span><i class="bi bi-buildings me-1" aria-hidden="true"></i>${escapeHtml(t("projectsUnits"))}</span><span class="badge text-bg-light border">${compactNumber(metrics.project_count || 0)}</span></div>
+                <div class="legal-relationship-list">${projectRows || `<div class="legal-relationship-empty">${escapeHtml(t("noProjects"))}</div>`}</div>
+              </section>
+              <section>
+                <div class="legal-relationship-section-title"><span><i class="bi bi-bullseye me-1" aria-hidden="true"></i>${escapeHtml(t("investmentOpportunities"))}</span><span class="badge text-bg-light border">${compactNumber(metrics.opportunity_count || 0)}</span></div>
+                <div class="legal-relationship-list">${opportunityRows || `<div class="legal-relationship-empty">${escapeHtml(t("noOpportunities"))}</div>`}</div>
+              </section>
+            </div>
+          </div>`;
       }
 
       function renderProjectDetail(record) {
@@ -1925,7 +1996,18 @@
         };
         $("record-modal-title").textContent = record.name || record.legal_name || record.metric_code || humanize(record.action) || t("recordDetail");
         $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || ""}`;
+        if (state.view === "legal-entities") {
+          try {
+            record.relationships = await api(
+              `${apiBase}/legal-entities/${record.id}/relationships`
+            );
+          } catch (error) {
+            showError(error.message);
+            record.relationships = null;
+          }
+        }
         $("record-modal-body").innerHTML = (renderers[state.view] || renderGenericDetail)(record);
+        bindLegalRelationshipActions();
         const actions = $("record-modal-actions");
         actions.innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
         if (state.view === "knowledge-sources" && canManageKnowledge()) {
@@ -1985,6 +2067,34 @@
           }
         }
         bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
+      }
+
+      function bindLegalRelationshipActions() {
+        $("record-modal-body").querySelectorAll("[data-related-project]").forEach(button => {
+          button.addEventListener("click", () => openRelatedRecord("projects", button.dataset.relatedProject));
+        });
+        $("record-modal-body").querySelectorAll("[data-related-opportunity]").forEach(button => {
+          button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.relatedOpportunity));
+        });
+        $("record-modal-body").querySelectorAll("[data-related-entity]").forEach(button => {
+          button.addEventListener("click", async () => {
+            const response = await api(
+              `${apiBase}/resources/legal-entities/${button.dataset.relatedEntity}`
+            );
+            await openRecord(response);
+          });
+        });
+      }
+
+      async function openRelatedRecord(view, id) {
+        const currentView = state.view;
+        state.view = view;
+        try {
+          const record = await api(`${apiBase}/resources/${moduleConfig[view].resource}/${id}`);
+          await openRecord(record);
+        } finally {
+          state.view = currentView;
+        }
       }
       async function governanceAction(record, action) {
         const reason = ["reject","withdraw","expire"].includes(action)

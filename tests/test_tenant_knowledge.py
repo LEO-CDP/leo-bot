@@ -1063,6 +1063,46 @@ def test_project_customer_profiles_api_returns_paginated_project_data(monkeypatc
     assert response.json()["items"][0]["metadata"]["project_id"] == str(project_id)
 
 
+def test_legal_entity_relationships_api(monkeypatch):
+    entity_id = uuid4()
+
+    async def fake_relationships(identity, requested_id):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == entity_id
+        return {
+            "entity": {"id": entity_id, "legal_entity_code": "ENT-001"},
+            "parent": None,
+            "subsidiaries": [],
+            "projects": [{
+                "id": uuid4(),
+                "name": "River Park",
+                "unit_count": 10,
+                "available_units": 4,
+            }],
+            "opportunities": [{"id": uuid4(), "name": "River land"}],
+            "metrics": {
+                "subsidiary_count": 0,
+                "project_count": 1,
+                "unit_count": 10,
+                "available_units": 4,
+                "sold_units": 2,
+                "opportunity_count": 1,
+                "opportunity_value": 720_000_000_000,
+            },
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.legal_entity_relationships",
+        fake_relationships,
+    )
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/legal-entities/{entity_id}/relationships"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["metrics"]["project_count"] == 1
+
+
 def test_admin_routes_fail_closed_outside_development(monkeypatch):
     monkeypatch.setattr(admin_routes, "keycloak_openid", None)
     monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", False)

@@ -34,6 +34,7 @@ from leoai.tenant_knowledge_models import (
     PaginatedRecords,
     ProjectPerformanceWorkspace,
     ProjectCustomerProfilePage,
+    LegalEntityRelationshipSummary,
     TenantCounts,
     TenantIdentity,
     TenantOverview,
@@ -215,6 +216,18 @@ class TenantKnowledgeService:
         if result is None:
             raise TenantKnowledgeNotFoundError("Project not found.")
         return ProjectCustomerProfilePage.model_validate(result)
+
+    async def legal_entity_relationships(
+        self,
+        identity: TenantIdentity,
+        entity_id: UUID,
+    ) -> LegalEntityRelationshipSummary:
+        result = await self.repository.legal_entity_relationships(
+            _tenant(identity), entity_id
+        )
+        if result is None:
+            raise TenantKnowledgeNotFoundError("Legal entity not found.")
+        return LegalEntityRelationshipSummary.model_validate(result)
 
     async def transition_source(
         self,

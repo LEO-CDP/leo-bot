@@ -670,6 +670,7 @@ def knowledge_sql() -> str:
 
 
 def investment_sql() -> str:
+    project_id = stable_uuid("project:river-park")
     opportunity_id = stable_uuid("opportunity:land-binh-chanh-01")
     run_id = stable_uuid("run:investment-001")
     scenario_ids = [
@@ -706,7 +707,7 @@ def investment_sql() -> str:
         [[
             quote(str(opportunity_id)),
             quote(TENANT_ID),
-            "NULL",
+            quote(str(project_id)),
             quote("LAND-BC-2026-001"),
             quote(LEGAL_ENTITY_CODE),
             quote("Cơ hội quỹ đất Bình Chánh – cửa ngõ phía Nam"),
@@ -1799,7 +1800,13 @@ def portfolio_sql() -> str:
         add("legal_entities", id=stable_uuid(f"portfolio:entity:{key}"),
             legal_entity_code=entity, legal_name=f"Công ty Cổ phần {project_name} Demo",
             trading_name=project_name, parent_legal_entity_code=PARENT_ENTITY_CODE,
-            metadata={"synthetic": True, "scope": "project-company"})
+            metadata={
+                "synthetic": True,
+                "scope": "project-company",
+                "ownership_pct": 100,
+                "business_role": "project_developer",
+                "incorporated_year": 2018 + index % 7,
+            })
         add("system_users", auth_provider="keycloak", external_subject=subject,
             employee_code=f"DEMO-SALES-{key}", legal_entity_code=entity,
             display_name=f"Chuyên viên kinh doanh demo {key}", creation_time=1700000000,
@@ -1828,7 +1835,8 @@ def portfolio_sql() -> str:
             is_public=True, attributes={"synthetic": True, "delivery_condition": "Hoàn thiện cơ bản"},
             source_system=SOURCE_SYSTEM, source_record_id=f"UNIT-PORTFOLIO-{key}",
             source_updated_at=AS_OF)
-        add("investment_opportunities", id=opportunity, opportunity_code=f"LAND-DEMO-{key}",
+        add("investment_opportunities", id=opportunity, project_id=project,
+            opportunity_code=f"LAND-DEMO-{key}",
             legal_entity_code=entity, name=f"Quỹ đất khảo sát {district} – demo {key}",
             address=f"{district}, {city}", latitude=lat, longitude=lon,
             geom=("point", lon, lat), land_area_m2=land_area, asking_price=asking,

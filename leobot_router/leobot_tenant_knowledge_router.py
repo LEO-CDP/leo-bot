@@ -17,6 +17,7 @@ from leoai.tenant_knowledge_models import (
     PaginatedRecords,
     ProjectPerformanceWorkspace,
     ProjectCustomerProfilePage,
+    LegalEntityRelationshipSummary,
     TenantIdentity,
     TenantOverview,
     ExecutiveRole,
@@ -183,6 +184,21 @@ async def get_project_customer_profiles(
             search=search,
             profile_kind=profile_kind,
         )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get(
+    "/legal-entities/{entity_id}/relationships",
+    response_model=LegalEntityRelationshipSummary,
+)
+async def get_legal_entity_relationships(
+    entity_id: UUID,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "legal-entities")
+    try:
+        return await service.legal_entity_relationships(identity, entity_id)
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

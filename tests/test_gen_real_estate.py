@@ -204,6 +204,31 @@ def test_portfolio_financials_and_public_sources_match_inventory(monkeypatch):
             assert change["variance"] == change["value"] - change["target"]
 
 
+def test_portfolio_opportunities_are_linked_to_projects(monkeypatch):
+    rows_by_table = defaultdict(list)
+    original_insert = gen_real_estate.insert
+
+    def record_insert(table, columns, rows, conflict=None):
+        rows_by_table[table].extend(dict(zip(columns, row)) for row in rows)
+        return original_insert(table, columns, rows, conflict)
+
+    monkeypatch.setattr(gen_real_estate, "insert", record_insert)
+    gen_real_estate.render_sql()
+
+    projects = {
+        row["id"].strip("'") for row in rows_by_table["real_estate_projects"]
+    }
+    portfolio_opportunities = [
+        row for row in rows_by_table["investment_opportunities"]
+        if row["opportunity_code"].startswith("'LAND-DEMO-")
+    ]
+    assert len(portfolio_opportunities) == 11
+    assert all(
+        row["project_id"].strip("'") in projects
+        for row in portfolio_opportunities
+    )
+
+
 def test_seed_has_one_thousand_profiles_linked_to_existing_projects(monkeypatch):
     rows_by_table = defaultdict(list)
     original_insert = gen_real_estate.insert

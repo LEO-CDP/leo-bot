@@ -1218,6 +1218,246 @@ input {
   background: #f1f5f9;
 }
 
+.legal-relationship-overview {
+  display: grid;
+  gap: 1rem;
+}
+
+.legal-relationship-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 12rem;
+  color: #64748b;
+}
+
+.legal-relationship-lineage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.9rem;
+  background: linear-gradient(180deg, #f8fbff, #fff);
+}
+
+.lineage-node {
+  display: flex;
+  width: min(100%, 30rem);
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  color: #334155;
+  border: 1px solid #dbe5f1;
+  border-radius: 0.75rem;
+  background: #fff;
+  text-align: left;
+}
+
+button.lineage-node,
+.lineage-child {
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+button.lineage-node:hover,
+.lineage-child:hover {
+  border-color: #93b4ee;
+  transform: translateY(-1px);
+}
+
+.lineage-node > i {
+  color: #2563eb;
+  font-size: 1.15rem;
+}
+
+.lineage-node small,
+.lineage-node strong {
+  display: block;
+}
+
+.lineage-node small {
+  color: #94a3b8;
+  font-size: 0.62rem;
+  text-transform: uppercase;
+}
+
+.lineage-current {
+  color: #fff;
+  border-color: #2563eb;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+}
+
+.lineage-current > i,
+.lineage-current small {
+  color: #dbeafe;
+}
+
+.lineage-children {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.lineage-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.55rem;
+  color: #475569;
+  font-size: 0.7rem;
+  border: 1px solid #dbe5f1;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.legal-relationship-metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.85rem;
+  background: #fff;
+}
+
+.legal-relationship-metrics > div {
+  min-width: 0;
+  padding: 0.8rem 0.65rem;
+  text-align: center;
+}
+
+.legal-relationship-metrics > div + div {
+  border-left: 1px solid #edf1f6;
+}
+
+.legal-relationship-metrics i,
+.legal-relationship-metrics strong,
+.legal-relationship-metrics span {
+  display: block;
+}
+
+.legal-relationship-metrics i {
+  color: #2563eb;
+}
+
+.legal-relationship-metrics strong {
+  margin-top: 0.25rem;
+  color: #0f172a;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.legal-relationship-metrics span {
+  color: #64748b;
+  font-size: 0.62rem;
+}
+
+.legal-relationship-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.legal-relationship-grid > section {
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.85rem;
+  background: #fff;
+}
+
+.legal-relationship-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-bottom: 1px solid #e9eef5;
+  background: #f8fafc;
+}
+
+.legal-relationship-list {
+  max-height: 17rem;
+  overflow: auto;
+}
+
+.legal-relationship-item {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 2rem minmax(0, 1fr) auto 1rem;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  color: #334155;
+  border: 0;
+  border-bottom: 1px solid #edf1f6;
+  background: #fff;
+  text-align: left;
+}
+
+.legal-relationship-item:last-child {
+  border-bottom: 0;
+}
+
+.legal-relationship-item:hover {
+  background: #f8fbff;
+}
+
+.legal-relationship-item-icon {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  color: #2563eb;
+  border-radius: 0.55rem;
+  background: #eff6ff;
+}
+
+.legal-relationship-item-icon.opportunity {
+  color: #7c3aed;
+  background: #f5f3ff;
+}
+
+.legal-relationship-item strong,
+.legal-relationship-item small,
+.legal-relationship-item-meta small {
+  display: block;
+}
+
+.legal-relationship-item strong {
+  overflow: hidden;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legal-relationship-item small {
+  overflow: hidden;
+  color: #94a3b8;
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legal-relationship-item-meta {
+  color: #334155;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.legal-relationship-empty {
+  padding: 2rem 1rem;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
 .detail-section {
   overflow: hidden;
   border: 1px solid var(--leo-border);
@@ -2790,6 +3030,14 @@ body.enterprise-chat-active .module-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .legal-relationship-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .legal-relationship-grid {
+    grid-template-columns: 1fr;
+  }
+
   .project-profiles-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2959,6 +3207,19 @@ body.enterprise-chat-active .module-tabs {
 
   .project-profiles-grid {
     grid-template-columns: 1fr;
+  }
+
+  .legal-relationship-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .legal-relationship-item {
+    grid-template-columns: 2rem minmax(0, 1fr) 1rem;
+  }
+
+  .legal-relationship-item-meta {
+    grid-column: 2;
+    text-align: left;
   }
 
   .project-profiles-toolbar {

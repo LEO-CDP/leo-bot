@@ -989,6 +989,123 @@ class TenantKnowledgeRepository:
             row = result.mappings().one_or_none()
         return dict(row) if row else None
 
+    async def legal_entity_relationships(
+        self,
+        tenant_id: str,
+        entity_id: UUID,
+    ) -> dict[str, Any] | None:
+        async with self.transaction(tenant_id) as unit:
+            entity_result = await unit.session.execute(
+                select(legal_entities).where(
+                    legal_entities.c.tenant_id == tenant_id,
+                    legal_entities.c.id == entity_id,
+                )
+            )
+            entity = entity_result.mappings().one_or_none()
+            if entity is None:
+                return None
+            entity = dict(entity)
+            code = entity["legal_entity_code"]
+
+            parent_result = await unit.session.execute(
+                select(
+                    legal_entities.c.id,
+                    legal_entities.c.legal_entity_code,
+                    legal_entities.c.legal_name,
+                    legal_entities.c.trading_name,
+                ).where(
+                    legal_entities.c.tenant_id == tenant_id,
+                    legal_entities.c.legal_entity_code
+                    == entity.get("parent_legal_entity_code"),
+                )
+            )
+            parent_row = parent_result.mappings().one_or_none()
+            parent = dict(parent_row) if parent_row is not None else None
+            subsidiaries_result = await unit.session.execute(
+                select(legal_entities).where(
+                    legal_entities.c.tenant_id == tenant_id,
+                    legal_entities.c.parent_legal_entity_code == code,
+                ).order_by(legal_entities.c.legal_name)
+            )
+            subsidiaries = [
+                dict(row) for row in subsidiaries_result.mappings()
+            ]
+            descendant_codes = [
+                code,
+                *(row["legal_entity_code"] for row in subsidiaries),
+            ]
+            projects_result = await unit.session.execute(
+                select(
+                    real_estate_projects,
+                    func.count(real_estate_units.c.id).label("unit_count"),
+                    func.count(real_estate_units.c.id)
+                    .filter(real_estate_units.c.inventory_status == "available")
+                    .label("available_units"),
+                    func.count(real_estate_units.c.id)
+                    .filter(real_estate_units.c.inventory_status == "sold")
+                    .label("sold_units"),
+                )
+                .outerjoin(
+                    real_estate_units,
+                    and_(
+                        real_estate_units.c.tenant_id
+                        == real_estate_projects.c.tenant_id,
+                        real_estate_units.c.project_id
+                        == real_estate_projects.c.id,
+                    ),
+                )
+                .where(
+                    real_estate_projects.c.tenant_id == tenant_id,
+                    real_estate_projects.c.legal_entity_code.in_(
+                        descendant_codes
+                    ),
+                )
+                .group_by(real_estate_projects.c.id)
+                .order_by(
+                    real_estate_projects.c.status,
+                    real_estate_projects.c.name,
+                )
+            )
+            projects = [dict(row) for row in projects_result.mappings()]
+            project_ids = [row["id"] for row in projects]
+            opportunity_result = await unit.session.execute(
+                select(investment_opportunities).where(
+                    investment_opportunities.c.tenant_id == tenant_id,
+                    or_(
+                        investment_opportunities.c.legal_entity_code.in_(
+                            descendant_codes
+                        ),
+                        investment_opportunities.c.project_id.in_(
+                            project_ids
+                        ) if project_ids else investment_opportunities.c.id.is_(None),
+                    ),
+                ).order_by(investment_opportunities.c.updated_at.desc())
+            )
+            opportunities = [
+                dict(row) for row in opportunity_result.mappings()
+            ]
+        metrics = {
+            "subsidiary_count": len(subsidiaries),
+            "project_count": len(projects),
+            "unit_count": sum(int(row["unit_count"]) for row in projects),
+            "available_units": sum(
+                int(row["available_units"]) for row in projects
+            ),
+            "sold_units": sum(int(row["sold_units"]) for row in projects),
+            "opportunity_count": len(opportunities),
+            "opportunity_value": float(sum(
+                row["asking_price"] or 0 for row in opportunities
+            )),
+        }
+        return {
+            "entity": entity,
+            "parent": parent,
+            "subsidiaries": subsidiaries,
+            "projects": projects,
+            "opportunities": opportunities,
+            "metrics": metrics,
+        }
+
     async def retrieve_enterprise_chunks(
         self,
         tenant_id: str,

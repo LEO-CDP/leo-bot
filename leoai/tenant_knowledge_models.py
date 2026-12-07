@@ -557,6 +557,15 @@ class ProjectCustomerProfilePage(BaseModel):
     customer_count: int = 0
 
 
+class LegalEntityRelationshipSummary(BaseModel):
+    entity: dict[str, Any]
+    parent: dict[str, Any] | None = None
+    subsidiaries: list[dict[str, Any]] = Field(default_factory=list)
+    projects: list[dict[str, Any]] = Field(default_factory=list)
+    opportunities: list[dict[str, Any]] = Field(default_factory=list)
+    metrics: dict[str, int | float] = Field(default_factory=dict)
+
+
 EnterpriseAgentType = Literal[
     "projects_inventory",
     "investment_deals",
