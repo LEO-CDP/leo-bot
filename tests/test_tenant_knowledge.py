@@ -37,7 +37,7 @@ def principal():
         "session_id": "test-session",
         "subject": "admin@example.test",
         "tenant_id": "enterprise",
-        "roles": ["leo-admin"],
+        "roles": ["leo-admin", "CEO"],
     }
 
 
@@ -45,7 +45,7 @@ def tenant_identity():
     return TenantIdentity(
         tenant_id="enterprise",
         subject="admin@example.test",
-        roles=["leo-admin"],
+        roles=["leo-admin", "CEO"],
     )
 
 
@@ -373,6 +373,38 @@ def test_enterprise_chat_detects_truncated_last_line():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "agent_type"),
+    [
+        ("Director", "legal_entities"),
+        ("Sales", "investment_deals"),
+        ("Sales", "legal_entities"),
+    ],
+)
+async def test_enterprise_chat_rejects_questions_outside_role_scope(
+    role, agent_type
+):
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="admin@example.test",
+        roles=["leo-admin", role],
+    )
+    service = object.__new__(EnterpriseChatService)
+
+    with pytest.raises(
+        TenantKnowledgeValidationError,
+        match="cannot access this executive question",
+    ):
+        await service.answer(
+            identity,
+            "Show restricted executive data.",
+            "en",
+            agent_type,
+            role,
+        )
+
+
+@pytest.mark.asyncio
 async def test_enterprise_chat_cache_is_tenant_scoped_and_revisioned():
     class Redis:
         def __init__(self):
@@ -456,12 +488,13 @@ async def test_enterprise_chat_returns_cached_response_before_database_or_model(
 
 
 def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
-    async def fake_answer(identity, question, language, agent_type):
+    async def fake_answer(identity, question, language, agent_type, executive_role):
         assert identity.tenant_id == "enterprise"
         assert identity.subject == "admin@example.test"
         assert question == "Summarize inventory risk."
         assert language == "en"
         assert agent_type == "projects_inventory"
+        assert executive_role == "CEO"
         return {
             "tenant_id": "enterprise",
             "question": question,
@@ -491,6 +524,7 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
             "question": "Summarize inventory risk.",
             "language": "en",
             "agent_type": "projects_inventory",
+            "role": "CEO",
         },
     )
 
@@ -646,11 +680,30 @@ def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
 def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     monkeypatch.setattr(admin_routes, "keycloak_openid", None)
     monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin_routes,
+        "get_session_from_redis",
+        lambda session_id: {
+            "user": {
+                "sub": "local:1",
+                "preferred_username": "ceo",
+                "name": "Demo CEO",
+                "email": "ceo@example.test",
+                "tenant_id": "enterprise_demo",
+                "realm_access": {"roles": ["leo-admin", "CEO"]},
+            },
+            "token": {"auth_provider": "local"},
+        } if session_id == "test-session" else None,
+    )
     app = FastAPI()
     app.include_router(admin_routes.router)
     client = TestClient(app)
 
-    response = client.get("/dashboard")
+    login_response = client.get("/dashboard")
+    assert login_response.status_code == 200
+    assert "Seeded demo accounts" in login_response.text
+
+    response = client.get("/dashboard?sid=test-session")
 
     assert response.status_code == 200
     assert "Real Estate Data &amp; Knowledge" in response.text
@@ -666,8 +719,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n-aria-label="language"' in response.text
     assert 'id="executive-view"' in response.text
     assert 'id="enterprise-chat-view"' in response.text
+    assert 'id="access-restricted-view"' in response.text
     assert 'id="enterprise-chat-form"' in response.text
     assert 'data-view-link="enterprise-chat"' in response.text
+    platform_position = response.text.index('data-i18n="platform"')
+    workspace_position = response.text.index('data-i18n="ceoWorkspace"')
+    assert platform_position < workspace_position
     assert 'data-agent-type="projects_inventory"' in response.text
     assert 'data-agent-type="investment_deals"' in response.text
     assert 'data-agent-type="legal_entities"' in response.text
@@ -676,6 +733,14 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '${apiBase}/enterprise-chat' in (
         (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
     )
+    assert '|| "enterprise-chat"' in (
+        (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
+    )
+    dashboard_js = (
+        Path(__file__).parents[1] / "resources/js/dashboard.js"
+    ).read_text()
+    assert '"X-Dashboard-Role": state.role' in dashboard_js
+    assert "canAccessView" in dashboard_js
     assert 'data-view-link="executive-brief"' in response.text
     assert 'data-view-link="investment-pipeline"' in response.text
     assert 'data-view-link="project-performance"' in response.text
@@ -686,18 +751,122 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert response.headers["x-frame-options"] == "DENY"
 
 
+@pytest.mark.parametrize(
+    ("role", "path"),
+    [
+        ("Director", "/api/v1/tenant-knowledge/resources/legal-entities"),
+        ("Sales", "/api/v1/tenant-knowledge/resources/opportunities"),
+        (
+            "Sales",
+            "/api/v1/tenant-knowledge/executive/investment-pipeline",
+        ),
+        ("Sales", "/api/v1/tenant-knowledge/resources/audit-events"),
+    ],
+)
+def test_restricted_roles_cannot_open_dashboard_data(role, path):
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": f"local:{role.lower()}",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", role],
+        "development": True,
+    }
+
+    response = TestClient(app).get(path)
+
+    assert response.status_code == 403
+    assert role in response.json()["detail"]
+
+
+def test_active_dashboard_role_is_used_for_authorization():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "keycloak:user",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "CEO", "Sales"],
+    }
+
+    response = TestClient(app).get(
+        "/api/v1/tenant-knowledge/resources/legal-entities",
+        headers={"X-Dashboard-Role": "Sales"},
+    )
+
+    assert response.status_code == 403
+    assert "Sales" in response.json()["detail"]
+
+
+def test_custom_user_permissions_override_role_defaults():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "local:1",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "CEO"],
+        "permissions": {
+            "legal-entities": {"view": False, "manage": False},
+        },
+        "development": True,
+    }
+
+    response = TestClient(app).get(
+        "/api/v1/tenant-knowledge/resources/legal-entities"
+    )
+
+    assert response.status_code == 403
+    assert "CEO" in response.json()["detail"]
+
+
+def test_manage_permission_is_required_for_knowledge_governance():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "local:2",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "Director"],
+        "permissions": {
+            "knowledge-sources": {"view": True, "manage": False},
+        },
+        "development": True,
+    }
+
+    response = TestClient(app).post(
+        f"/api/v1/tenant-knowledge/knowledge-sources/{uuid4()}/governance",
+        json={"action": "approve"},
+    )
+
+    assert response.status_code == 403
+
+
 def test_development_identity_precedes_keycloak(monkeypatch):
     monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
     monkeypatch.setattr(admin_routes, "keycloak_openid", object())
     monkeypatch.setenv("LEO_DEFAULT_TENANT_ID", "enterprise_demo")
+    monkeypatch.setattr(
+        admin_routes,
+        "get_session_from_redis",
+        lambda session_id: {
+            "user": {
+                "sub": "local:1",
+                "preferred_username": "ceo",
+                "tenant_id": "enterprise_demo",
+                "realm_access": {"roles": ["leo-admin", "CEO"]},
+            },
+        } if session_id == "development-session" else None,
+    )
 
     principal = admin_routes.require_authenticated_admin(
-        sid=None,
+        sid="development-session",
         authorization=None,
     )
 
     assert principal["tenant_id"] == "enterprise_demo"
-    assert principal["session_id"] == "development"
+    assert principal["session_id"] == "development-session"
     assert principal["development"] is True
 
 
@@ -728,6 +897,33 @@ def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     assert response.json()["items"][0]["name"] == malicious
     assert "onerror=" in response.text
     assert "text/html" not in response.headers["content-type"]
+
+
+def test_tenant_resource_list_ignores_session_query_parameter(monkeypatch):
+    captured = {}
+
+    async def fake_list(identity, resource, **kwargs):
+        captured["filters"] = kwargs["filters"]
+        return {
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "page_size": 25,
+            "has_next": False,
+            "filters": {},
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.list_records",
+        fake_list,
+    )
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/resources/metrics"
+        "?sid=test-session&page=1&page_size=25"
+    )
+
+    assert response.status_code == 200
+    assert captured["filters"] == {}
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,126 @@
+  <div class="modal fade" id="dashboard-user-modal" tabindex="-1"
+    aria-labelledby="dashboard-user-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable dashboard-user-dialog">
+      <div class="modal-content dashboard-user-modal border-0 shadow-lg">
+        <form id="dashboard-user-form">
+          <div class="modal-header">
+            <div class="d-flex align-items-center gap-3">
+              <span class="dashboard-user-modal-icon">
+                <i class="bi bi-person-gear" aria-hidden="true"></i>
+              </span>
+              <div>
+                <h2 id="dashboard-user-modal-title" class="modal-title h5 mb-1" data-i18n="addUser">Add user</h2>
+                <small class="text-secondary" data-i18n="dashboardUserModalHint">Account access and data permissions</small>
+              </div>
+            </div>
+            <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close" data-i18n-aria-label="close"></button>
+          </div>
+          <div class="modal-body">
+            <input id="dashboard-user-id" type="hidden">
+            <div class="dashboard-user-section-title">
+              <span><i class="bi bi-person-badge me-2" aria-hidden="true"></i><span data-i18n="accountDetails">Account details</span></span>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label" for="dashboard-user-name">
+                  <i class="bi bi-person me-1" aria-hidden="true"></i><span data-i18n="name">Name</span>
+                </label>
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-person" aria-hidden="true"></i></span>
+                  <input id="dashboard-user-name" class="form-control" maxlength="200" required>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="dashboard-user-email">
+                  <i class="bi bi-envelope me-1" aria-hidden="true"></i><span data-i18n="email">Email</span>
+                </label>
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-envelope" aria-hidden="true"></i></span>
+                  <input id="dashboard-user-email" class="form-control" type="email" maxlength="320" required>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label" for="dashboard-user-username">
+                  <i class="bi bi-at me-1" aria-hidden="true"></i><span data-i18n="username">Username</span>
+                </label>
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-at" aria-hidden="true"></i></span>
+                  <input id="dashboard-user-username" class="form-control" maxlength="100" required>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label" for="dashboard-user-role">
+                  <i class="bi bi-person-vcard me-1" aria-hidden="true"></i><span data-i18n="role">Role</span>
+                </label>
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
+                  <select id="dashboard-user-role" class="form-select">
+                    <option value="CEO">CEO</option>
+                    <option value="Director">Director</option>
+                    <option value="Sales">Sales</option>
+                  </select>
+                </div>
+              </div>
+              <div class="col-md-4 d-flex align-items-end">
+                <div class="dashboard-user-status w-100">
+                  <i class="bi bi-power" aria-hidden="true"></i>
+                  <div class="form-check form-switch mb-0">
+                    <input id="dashboard-user-active" class="form-check-input" type="checkbox" role="switch" checked>
+                    <label class="form-check-label" for="dashboard-user-active" data-i18n="active">Active</label>
+                  </div>
+                </div>
+              </div>
+              <div class="col-12">
+                <label class="form-label" for="dashboard-user-password">
+                  <i class="bi bi-key me-1" aria-hidden="true"></i><span data-i18n="password">Password</span>
+                </label>
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-key" aria-hidden="true"></i></span>
+                  <input id="dashboard-user-password" class="form-control" type="password"
+                    minlength="8" maxlength="256" autocomplete="new-password">
+                </div>
+                <small id="dashboard-user-password-hint" class="text-secondary"></small>
+              </div>
+            </div>
+            <div class="permission-editor mt-4">
+              <div class="permission-editor-header">
+                <div>
+                  <h3 class="h6 mb-1">
+                    <i class="bi bi-shield-lock me-2" aria-hidden="true"></i><span data-i18n="permissionMatrix">Data permissions</span>
+                  </h3>
+                  <small class="text-secondary" data-i18n="permissionMatrixHint">Choose the data entities and actions available to this account.</small>
+                </div>
+                <button id="dashboard-user-reset-permissions" class="btn btn-sm btn-light border" type="button">
+                  <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>
+                  <span data-i18n="useRoleDefaults">Use role defaults</span>
+                </button>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm align-middle permission-matrix mb-0">
+                  <thead>
+                    <tr>
+                      <th data-i18n="dataEntity">Data entity</th>
+                      <th class="text-center"><i class="bi bi-eye me-1" aria-hidden="true"></i><span data-i18n="viewAccess">View</span></th>
+                      <th class="text-center"><i class="bi bi-pencil-square me-1" aria-hidden="true"></i><span data-i18n="manageAccess">Manage</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashboard-user-permissions"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <span class="text-secondary small me-auto d-none d-sm-inline">
+              <i class="bi bi-shield-check me-1" aria-hidden="true"></i><span data-i18n="permissionChangesApplyNextLogin">Permission changes apply at the next login.</span>
+            </span>
+            <button class="btn btn-light border" type="button" data-bs-dismiss="modal">
+              <i class="bi bi-x-lg me-1" aria-hidden="true"></i><span data-i18n="close">Close</span>
+            </button>
+            <button id="dashboard-user-save" class="btn btn-primary" type="submit">
+              <i class="bi bi-check-lg me-1" aria-hidden="true"></i><span data-i18n="save">Save</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>

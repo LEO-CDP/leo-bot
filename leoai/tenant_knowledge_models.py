@@ -439,6 +439,7 @@ class TenantIdentity(BaseModel):
     subject: str = Field(min_length=1)
     authentication_provider: str = "keycloak"
     roles: list[str] = Field(default_factory=list)
+    permissions: dict[str, dict[str, bool]] = Field(default_factory=dict)
 
     model_config = ConfigDict(frozen=True)
 
@@ -550,12 +551,111 @@ EnterpriseAgentType = Literal[
     "legal_entities",
     "business_kpis",
 ]
+ExecutiveRole = Literal["CEO", "Director", "Sales"]
+EXECUTIVE_VIEW_ROLES: dict[str, frozenset[ExecutiveRole]] = {
+    "enterprise-chat": frozenset({"CEO", "Director", "Sales"}),
+    "work-runs": frozenset({"CEO", "Director", "Sales"}),
+    "overview": frozenset({"CEO", "Director", "Sales"}),
+    "executive-brief": frozenset({"CEO", "Director", "Sales"}),
+    "investment-pipeline": frozenset({"CEO", "Director"}),
+    "project-performance": frozenset({"CEO", "Director", "Sales"}),
+    "legal-entities": frozenset({"CEO"}),
+    "projects": frozenset({"CEO", "Director", "Sales"}),
+    "units": frozenset({"CEO", "Director", "Sales"}),
+    "opportunities": frozenset({"CEO", "Director"}),
+    "metrics": frozenset({"CEO", "Director", "Sales"}),
+    "knowledge-sources": frozenset({"CEO", "Director", "Sales"}),
+    "audit-events": frozenset({"CEO", "Director"}),
+    "user-management": frozenset({"CEO"}),
+}
+EXECUTIVE_PERMISSION_ENTITIES = frozenset(EXECUTIVE_VIEW_ROLES)
+
+
+def default_executive_permissions(
+    role: ExecutiveRole,
+) -> dict[str, dict[str, bool]]:
+    permissions: dict[str, dict[str, bool]] = {}
+    for entity, allowed_roles in EXECUTIVE_VIEW_ROLES.items():
+        can_view = role in allowed_roles
+        can_manage = (
+            can_view
+            and (
+                (entity == "knowledge-sources" and role in {"CEO", "Director"})
+                or (entity == "user-management" and role == "CEO")
+            )
+        )
+        permissions[entity] = {
+            "view": can_view,
+            "manage": can_manage,
+        }
+    return permissions
+
+
+def normalize_executive_permissions(
+    role: ExecutiveRole,
+    permissions: dict[str, dict[str, bool]] | None,
+) -> dict[str, dict[str, bool]]:
+    normalized = default_executive_permissions(role)
+    for entity, actions in (permissions or {}).items():
+        if entity not in EXECUTIVE_PERMISSION_ENTITIES:
+            raise ValueError(f"Unknown dashboard permission entity: {entity}.")
+        if not isinstance(actions, dict):
+            raise ValueError(f"Permissions for {entity} must be an object.")
+        view = bool(actions.get("view", normalized[entity]["view"]))
+        manage = bool(actions.get("manage", normalized[entity]["manage"]))
+        normalized[entity] = {
+            "view": view,
+            "manage": manage and view,
+        }
+    return normalized
+
+
+def normalize_executive_role(role: str) -> ExecutiveRole | None:
+    normalized = role.strip().casefold()
+    roles: dict[str, ExecutiveRole] = {
+        "ceo": "CEO",
+        "director": "Director",
+        "sales": "Sales",
+    }
+    return roles.get(normalized)
+
+
+def executive_role_can_access(
+    role: ExecutiveRole,
+    view: str,
+) -> bool:
+    return role in EXECUTIVE_VIEW_ROLES.get(view, frozenset())
+
+
+def identity_can_access(
+    identity: TenantIdentity,
+    view: str,
+    action: str = "view",
+) -> bool:
+    if view == "enterprise-chat":
+        return bool(identity.permissions.get(view, {}).get("view"))
+    if not identity.permissions:
+        role = next(
+            (
+                normalized
+                for value in identity.roles
+                if (normalized := normalize_executive_role(value)) is not None
+            ),
+            None,
+        )
+        return (
+            role is not None
+            and executive_role_can_access(role, view)
+            and action == "view"
+        )
+    return bool(identity.permissions.get(view, {}).get(action, False))
 
 
 class EnterpriseChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     language: Literal["en", "vi"] = "en"
     agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
+    role: ExecutiveRole | None = None
 
 
 class EnterpriseChatEvidence(BaseModel):

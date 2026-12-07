@@ -1,6 +1,7 @@
     (() => {
       "use strict";
       const LANGUAGE_STORAGE_KEY = "leobot_ui_language";
+      const ROLE_STORAGE_KEY = "leobot_ui_role";
       const i18n = window.LeoDashboardI18n;
       const texts = i18n.texts;
       const valueTexts = i18n.valueTexts;
@@ -25,7 +26,28 @@
 
       const sessionId = document.body.dataset.sessionId;
       const apiBase = "/api/v1/tenant-knowledge";
-      const initialView = new URLSearchParams(location.search).get("view") || "overview";
+      const initialView = new URLSearchParams(location.search).get("view") || "enterprise-chat";
+      const userRoles = (document.body.dataset.userRoles || "")
+        .split(",")
+        .filter(Boolean);
+      const initialPermissions = (() => {
+        try {
+          return JSON.parse(document.body.dataset.userPermissions || "{}");
+        } catch (error) {
+          console.warn("Unable to read dashboard permissions.", error);
+          return {};
+        }
+      })();
+      const roleStorageKey = `${ROLE_STORAGE_KEY}:${sessionId || "current"}`;
+      const storedRole = (() => {
+        try {
+          const role = window.localStorage.getItem(roleStorageKey);
+          return userRoles.includes(role) ? role : null;
+        } catch (error) {
+          console.warn("Unable to read dashboard role preference.", error);
+          return null;
+        }
+      })();
       const state = {
         view: initialView,
         page: 1,
@@ -34,9 +56,84 @@
         overview: null,
         filters: {},
         quickFilters: {},
-        language: storedLanguage()
+        users: [],
+        permissions: initialPermissions,
+        language: storedLanguage(),
+        role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
       };
       let listController;
+      const roleCapabilities = {
+        CEO: {
+          views: [
+            "enterprise-chat", "work-runs", "overview", "executive-brief",
+            "investment-pipeline", "project-performance", "legal-entities",
+            "projects", "units", "opportunities", "metrics",
+            "knowledge-sources", "audit-events", "user-management"
+          ],
+          agents: ["projects_inventory", "investment_deals", "legal_entities", "business_kpis"]
+        },
+        Director: {
+          views: [
+            "enterprise-chat", "work-runs", "overview", "executive-brief",
+            "investment-pipeline", "project-performance", "projects", "units",
+            "opportunities", "metrics", "knowledge-sources", "audit-events"
+          ],
+          agents: ["projects_inventory", "investment_deals", "business_kpis"]
+        },
+        Sales: {
+          views: [
+            "enterprise-chat", "work-runs", "overview", "executive-brief",
+            "project-performance", "projects", "units", "metrics",
+            "knowledge-sources"
+          ],
+          agents: ["projects_inventory", "business_kpis"]
+        }
+      };
+      const permissionEntities = [
+        ["enterprise-chat", "aiAgents", "bi-robot"],
+        ["executive-brief", "executiveBrief", "bi-journal-richtext"],
+        ["investment-pipeline", "investmentPipeline", "bi-graph-up-arrow"],
+        ["project-performance", "projectPerformance", "bi-speedometer2"],
+        ["legal-entities", "legalEntities", "bi-buildings"],
+        ["projects", "projectsUnits", "bi-building"],
+        ["units", "unitInventory", "bi-box-seam"],
+        ["opportunities", "investmentOpportunities", "bi-bullseye"],
+        ["metrics", "kpiCatalog", "bi-bar-chart-line"],
+        ["knowledge-sources", "knowledgeSources", "bi-journal-check"],
+        ["work-runs", "workflows", "bi-diagram-3"],
+        ["audit-events", "auditLog", "bi-clipboard-data"],
+        ["user-management", "userManagement", "bi-people-gear"]
+      ];
+      const rolePermissionPreset = (role) => Object.fromEntries(
+        permissionEntities.map(([entity]) => {
+          const view = roleCapabilities[role]?.views.includes(entity) ?? false;
+          const manage = view && (
+            (entity === "knowledge-sources" && ["CEO", "Director"].includes(role))
+            || (entity === "user-management" && role === "CEO")
+          );
+          return [entity, {view, manage}];
+        })
+      );
+      const effectivePermissions = () =>
+        Object.keys(state.permissions).length
+          ? state.permissions
+          : rolePermissionPreset(state.role);
+      const canAccessView = (view) =>
+        effectivePermissions()[view]?.view ?? false;
+      const canUseAgent = (agent) =>
+        ({
+          projects_inventory: "projects",
+          investment_deals: "opportunities",
+          legal_entities: "legal-entities",
+          business_kpis: "metrics"
+        }[agent] ? canAccessView({
+          projects_inventory: "projects",
+          investment_deals: "opportunities",
+          legal_entities: "legal-entities",
+          business_kpis: "metrics"
+        }[agent]) : false);
+      const canManageKnowledge = () =>
+        effectivePermissions()["knowledge-sources"]?.manage === true;
       const executiveConfig = {
         "executive-brief": {
           endpoint: "/executive/brief",
@@ -172,6 +269,47 @@
         $("dashboard-language").value = state.language;
         renderConnectionState(navigator.onLine);
       }
+      function applyRoleAccess() {
+        document.querySelectorAll("[data-agent-type]").forEach(group => {
+          group.classList.toggle("d-none", !canUseAgent(group.dataset.agentType));
+        });
+        document.querySelectorAll("[data-scope-agent]").forEach(scope => {
+          scope.classList.toggle("d-none", !canUseAgent(scope.dataset.scopeAgent));
+        });
+        document.querySelectorAll(
+          "[data-view-link], [data-view], [data-go-view]"
+        ).forEach(element => {
+          const view = element.dataset.viewLink
+            || element.dataset.view
+            || element.dataset.goView;
+          element.classList.toggle(
+            "d-none",
+            !canAccessView(view)
+          );
+        });
+        document.querySelectorAll("[data-current-user-role]").forEach(element => {
+          element.textContent = state.role;
+        });
+        document.querySelectorAll("[data-user-role-option]").forEach(option => {
+          const active = option.dataset.userRoleOption === state.role;
+          option.classList.toggle("is-active", active);
+          option.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      }
+      function setRole(role) {
+        if (!userRoles.includes(role)) return;
+        state.role = role;
+        state.permissions = rolePermissionPreset(role);
+        try {
+          window.localStorage.setItem(roleStorageKey, role);
+        } catch (error) {
+          console.warn("Unable to save dashboard role preference.", error);
+        }
+        startNewEnterpriseChat();
+        applyRoleAccess();
+        showView(state.view);
+        toast(t("switchedLoginRole", {role}));
+      }
       async function setLanguage(language) {
         state.language = language === "vi" ? "vi" : "en";
         try {
@@ -209,7 +347,12 @@
       async function api(path, options = {}) {
         const response = await fetch(appendSession(path), {
           ...options,
-          headers: { "Accept": "application/json", ...(options.body ? {"Content-Type":"application/json"} : {}), ...(options.headers || {}) }
+          headers: {
+            "Accept": "application/json",
+            "X-Dashboard-Role": state.role,
+            ...(options.body ? {"Content-Type":"application/json"} : {}),
+            ...(options.headers || {})
+          }
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.detail || t("requestFailed", {status: response.status}));
@@ -277,7 +420,7 @@
         author.textContent = role === "user" ? t("you") : "LEO";
         const channel = document.createElement("span");
         channel.textContent = role === "user"
-          ? t("ceoWorkspaceLabel")
+          ? t("executiveWorkspaceLabel", {role: state.role})
           : enterpriseAgentLabel(agentType);
         meta.append(author, channel);
         const body = document.createElement("div");
@@ -367,6 +510,7 @@
               question,
               language: state.language,
               agent_type: agentType,
+              role: userRoles.includes(state.role) ? state.role : undefined
             })
           });
           loading.remove();
@@ -395,6 +539,173 @@
         $("enterprise-chat-input").value = "";
         clearError();
         $("enterprise-chat-input").focus();
+      }
+      async function loadDashboardUsers() {
+        clearError();
+        const status = $("user-management-state");
+        const table = $("user-management-table-wrap");
+        status.textContent = t("loadingRecords");
+        status.classList.remove("d-none");
+        table.classList.add("d-none");
+        try {
+          state.users = await api("/api/v1/dashboard-users");
+          $("user-management-body").innerHTML = state.users.map(user => `
+            <tr>
+              <td>
+                <strong>${escapeHtml(user.display_name)}</strong>
+                <div class="small text-secondary">${escapeHtml(user.email)}</div>
+              </td>
+              <td>${escapeHtml(user.username)}</td>
+              <td><span class="badge text-bg-light border">${escapeHtml(user.role)}</span></td>
+              <td>
+                <span class="badge ${user.is_active ? "text-bg-success" : "text-bg-secondary"}">
+                  ${escapeHtml(t(user.is_active ? "active" : "inactive"))}
+                </span>
+              </td>
+              <td class="text-end">
+                <button class="btn btn-sm btn-light border" type="button"
+                  data-edit-dashboard-user="${user.id}">
+                  <i class="bi bi-pencil" aria-hidden="true"></i>
+                  <span class="visually-hidden">${escapeHtml(t("editUser"))}</span>
+                </button>
+              </td>
+            </tr>`).join("");
+          table.classList.remove("d-none");
+          status.classList.add("d-none");
+          $("user-management-body").querySelectorAll("[data-edit-dashboard-user]")
+            .forEach(button => {
+              button.addEventListener("click", () => {
+                const user = state.users.find(item => item.id === Number(button.dataset.editDashboardUser));
+                if (user) openDashboardUserModal(user);
+              });
+            });
+        } catch (error) {
+          status.textContent = t("userManagementFailed", {message: error.message});
+          showError(status.textContent);
+        }
+      }
+      function collectDashboardPermissions() {
+        return Object.fromEntries(
+          [...$("dashboard-user-permissions").querySelectorAll("[data-permission-view]")]
+            .map(viewCheckbox => {
+              const entity = viewCheckbox.dataset.permissionView;
+              const manageCheckbox = $("dashboard-user-permissions")
+                .querySelector(`[data-permission-manage="${entity}"]`);
+              const view = viewCheckbox.checked;
+              return [entity, {view, manage: view && manageCheckbox.checked}];
+            })
+        );
+      }
+      function renderDashboardPermissions(permissions) {
+        const normalized = Object.keys(permissions || {}).length
+          ? permissions
+          : rolePermissionPreset($("dashboard-user-role").value);
+        $("dashboard-user-permissions").innerHTML = permissionEntities.map(
+          ([entity, labelKey, icon]) => {
+            const actions = normalized[entity] || {view: false, manage: false};
+            const manageSupported = ["knowledge-sources", "user-management"].includes(entity);
+            return `
+              <tr>
+                <td>
+                  <div class="permission-entity">
+                    <span class="permission-entity-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                    <span>${escapeHtml(t(labelKey))}</span>
+                  </div>
+                </td>
+                <td class="text-center">
+                  <div class="form-check form-switch permission-switch">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                      data-permission-view="${entity}" ${actions.view ? "checked" : ""}
+                      aria-label="${escapeHtml(`${t("viewAccess")}: ${t(labelKey)}`)}">
+                  </div>
+                </td>
+                <td class="text-center">
+                  <div class="form-check form-switch permission-switch">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                      data-permission-manage="${entity}"
+                      ${actions.manage ? "checked" : ""}
+                      ${manageSupported ? "" : "disabled"}
+                      aria-label="${escapeHtml(`${t("manageAccess")}: ${t(labelKey)}`)}">
+                  </div>
+                </td>
+              </tr>`;
+          }
+        ).join("");
+        $("dashboard-user-permissions")
+          .querySelectorAll("[data-permission-view]")
+          .forEach(viewCheckbox => {
+            viewCheckbox.addEventListener("change", () => {
+              const manageCheckbox = $("dashboard-user-permissions")
+                .querySelector(
+                  `[data-permission-manage="${viewCheckbox.dataset.permissionView}"]`
+                );
+              if (!viewCheckbox.checked) manageCheckbox.checked = false;
+            });
+          });
+        $("dashboard-user-permissions")
+          .querySelectorAll("[data-permission-manage]")
+          .forEach(manageCheckbox => {
+            manageCheckbox.addEventListener("change", () => {
+              if (!manageCheckbox.checked) return;
+              const viewCheckbox = $("dashboard-user-permissions")
+                .querySelector(
+                  `[data-permission-view="${manageCheckbox.dataset.permissionManage}"]`
+                );
+              viewCheckbox.checked = true;
+            });
+          });
+      }
+      function openDashboardUserModal(user = null) {
+        const isEdit = Boolean(user);
+        $("dashboard-user-id").value = user?.id || "";
+        $("dashboard-user-name").value = user?.display_name || "";
+        $("dashboard-user-email").value = user?.email || "";
+        $("dashboard-user-username").value = user?.username || "";
+        $("dashboard-user-username").disabled = isEdit;
+        $("dashboard-user-role").value = user?.role || "Sales";
+        $("dashboard-user-active").checked = user?.is_active ?? true;
+        $("dashboard-user-active").disabled = !isEdit;
+        $("dashboard-user-password").value = "";
+        $("dashboard-user-password").required = !isEdit;
+        $("dashboard-user-password-hint").textContent = isEdit
+          ? t("passwordOptionalHint")
+          : "";
+        $("dashboard-user-modal-title").textContent = t(isEdit ? "editUser" : "addUser");
+        renderDashboardPermissions(user?.permissions);
+        bootstrap.Modal.getOrCreateInstance($("dashboard-user-modal")).show();
+      }
+      async function saveDashboardUser(event) {
+        event.preventDefault();
+        const id = $("dashboard-user-id").value;
+        const password = $("dashboard-user-password").value;
+        const payload = {
+          display_name: $("dashboard-user-name").value,
+          email: $("dashboard-user-email").value,
+          role: $("dashboard-user-role").value,
+          permissions: collectDashboardPermissions(),
+        };
+        if (id) {
+          payload.is_active = $("dashboard-user-active").checked;
+          if (password) payload.password = password;
+        } else {
+          payload.username = $("dashboard-user-username").value;
+          payload.password = password;
+        }
+        const button = $("dashboard-user-save");
+        button.disabled = true;
+        try {
+          await api(
+            id ? `/api/v1/dashboard-users/${id}` : "/api/v1/dashboard-users",
+            {method: id ? "PATCH" : "POST", body: JSON.stringify(payload)}
+          );
+          bootstrap.Modal.getInstance($("dashboard-user-modal"))?.hide();
+          toast(t("userSaved"));
+          await loadDashboardUsers();
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          button.disabled = false;
+        }
       }
       function toast(message, tone = "success") {
         const element = $("app-toast");
@@ -432,7 +743,7 @@
           ["units", "bi-people", compactNumber(data.counts.active_units), `${t("unit")} (${humanize("active")})`, t("total", {count: compactNumber(data.counts.units)})],
           ["opportunities", "bi-bullseye", compactNumber(data.counts.investment_opportunities), t("investmentOpportunities")],
           ["knowledge-sources", "bi-book", compactNumber(data.counts.knowledge_sources), t("knowledgeSources"), t("chunksCount", {count: compactNumber(data.counts.knowledge_chunks)})]
-        ];
+        ].filter(([view]) => canAccessView(view));
         $("stat-cards").innerHTML = stats.map(([view, icon, value, label, meta]) => `
           <div class="col-6 col-lg col-xxl">
             <button class="stat-card card w-100 h-100 text-start p-3" type="button" data-go-view="${view}">
@@ -450,7 +761,7 @@
           ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
           ["opportunities","bi-bullseye",t("investmentOpportunities"),t("opportunitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.investment_opportunities)})],
           ["metrics","bi-bar-chart",t("kpiCatalog"),t("metricsModuleDescription"),t("sourceDrivenSnapshots")]
-        ];
+        ].filter(([view]) => canAccessView(view));
         $("core-data-cards").innerHTML = modules.map(([view,icon,title,desc,meta]) => `
           <div class="col-12 col-md-6">
             <button class="module-card w-100 text-start" type="button" data-go-view="${view}">
@@ -497,6 +808,7 @@
             </div>
           </div>`).join("") : `<div class="py-4 text-center text-secondary"><i class="bi bi-clock d-block fs-3 mb-2" aria-hidden="true"></i>${escapeHtml(t("noAuditActivity"))}</div>`;
         bindViewActions();
+        applyRoleAccess();
         $("overview-loading").classList.add("d-none");
         $("overview-content").classList.remove("d-none");
         document.querySelector(".hero + #page-error")?.scrollIntoView?.({block:"nearest"});
@@ -972,13 +1284,15 @@
       }
 
       function showView(view) {
-        state.view = (
+        const requestedView = (
           moduleConfig[view]
           || executiveConfig[view]
-          || ["overview", "enterprise-chat"].includes(view)
+          || ["overview", "enterprise-chat", "user-management"].includes(view)
         )
           ? view
           : "overview";
+        state.view = requestedView;
+        const accessAllowed = canAccessView(state.view);
         state.page = 1;
         state.filters = {};
         state.quickFilters = {};
@@ -994,30 +1308,44 @@
           if (active) link.setAttribute("aria-current", "page");
           else link.removeAttribute("aria-current");
         });
-        const isList = Boolean(moduleConfig[state.view]);
-        const isExecutive = Boolean(executiveConfig[state.view]);
-        const isEnterpriseChat = state.view === "enterprise-chat";
+        const isList = accessAllowed && Boolean(moduleConfig[state.view]);
+        const isExecutive = accessAllowed && Boolean(executiveConfig[state.view]);
+        const isEnterpriseChat = accessAllowed && state.view === "enterprise-chat";
         document.body.classList.toggle("enterprise-chat-active", isEnterpriseChat);
-        $("overview-view").classList.toggle("d-none", state.view !== "overview");
+        $("user-management-view").classList.toggle(
+          "d-none",
+          !accessAllowed || state.view !== "user-management"
+        );
+        $("access-restricted-view").classList.toggle("d-none", accessAllowed);
+        $("access-restricted-role").textContent = t("accessRestrictedRole", {role: state.role});
+        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || state.view === "user-management");
+        $("overview-view").classList.toggle("d-none", !accessAllowed || state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
         $("executive-view").classList.toggle("d-none", !isExecutive);
         $("enterprise-chat-view").classList.toggle("d-none", !isEnterpriseChat);
-        $("linked-view").classList.toggle("d-none", state.view === "overview" || isList || isExecutive || isEnterpriseChat);
         const title = state.view === "overview"
           ? t("tenantKnowledge")
           : isEnterpriseChat
             ? t("aiAgents")
+          : state.view === "user-management"
+            ? t("userManagement")
           : (moduleConfig[state.view]
             ? moduleTitle(moduleConfig[state.view])
             : executiveConfig[state.view]
               ? t(executiveConfig[state.view].titleKey)
               : humanize(state.view));
-        $("topbar-title").textContent = title;
-        $("page-title").textContent = state.view === "overview" ? t("tenantKnowledgeManagement") : title;
-        $("page-description").textContent = state.view === "overview"
+        $("topbar-title").textContent = accessAllowed ? title : t("accessRestrictedTitle");
+        $("page-title").textContent = !accessAllowed
+          ? t("accessRestrictedTitle")
+          : state.view === "overview" ? t("tenantKnowledgeManagement") : title;
+        $("page-description").textContent = !accessAllowed
+          ? t("accessRestrictedDescription")
+          : state.view === "overview"
           ? t("tenantKnowledgeDescription")
           : isEnterpriseChat
             ? t("enterpriseChatDescription")
+          : state.view === "user-management"
+            ? t("userManagementDescription")
           : (moduleConfig[state.view]
             ? moduleDescription(moduleConfig[state.view])
             : executiveConfig[state.view]
@@ -1027,13 +1355,17 @@
         if (state.view === "overview") url.searchParams.delete("view"); else url.searchParams.set("view",state.view);
         if (sessionId) url.searchParams.set("sid",sessionId);
         history.replaceState({}, "", url);
-        if (state.view === "overview") {
+        if (!accessAllowed) {
+          clearError();
+        } else if (state.view === "overview") {
           if (!state.overview) loadOverview();
         } else if (isList) {
           $("list-search").value = "";
           loadList();
         } else if (isExecutive) {
           loadExecutiveWorkspace();
+        } else if (state.view === "user-management") {
+          loadDashboardUsers();
         } else if (!isEnterpriseChat) {
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
@@ -1258,7 +1590,7 @@
         $("record-modal-body").innerHTML = (renderers[state.view] || renderGenericDetail)(record);
         const actions = $("record-modal-actions");
         actions.innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
-        if (state.view === "knowledge-sources") {
+        if (state.view === "knowledge-sources" && canManageKnowledge()) {
           const approval = record.approval_status;
           const actionButtons = [
             ["submit_review","submitReview","btn-outline-primary",["draft","rejected"].includes(approval)],
@@ -1408,11 +1740,27 @@
         }
       });
       $("enterprise-chat-new").addEventListener("click", startNewEnterpriseChat);
+      $("new-dashboard-user").addEventListener("click", () => openDashboardUserModal());
+      $("dashboard-user-form").addEventListener("submit", saveDashboardUser);
+      $("dashboard-user-role").addEventListener("change", () => {
+        renderDashboardPermissions(
+          rolePermissionPreset($("dashboard-user-role").value)
+        );
+      });
+      $("dashboard-user-reset-permissions").addEventListener(
+        "click",
+        () => renderDashboardPermissions(
+          rolePermissionPreset($("dashboard-user-role").value)
+        )
+      );
       document.querySelectorAll("[data-enterprise-prompt-key]").forEach(button => {
         button.addEventListener("click", () => {
           $("enterprise-chat-input").value = t(button.dataset.enterprisePromptKey);
           sendEnterpriseQuestion(button.dataset.enterpriseAgent || "auto");
         });
+      });
+      document.querySelectorAll("[data-user-role-option]").forEach(button => {
+        button.addEventListener("click", () => setRole(button.dataset.userRoleOption));
       });
       $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
       $("sidebar-close").addEventListener("click", () => setSidebarOpen(false));
@@ -1450,5 +1798,6 @@
       window.addEventListener("offline", () => renderConnectionState(false));
       window.LEO_UI_LANGUAGE = state.language;
       applyStaticTranslations();
+      applyRoleAccess();
       showView(initialView);
     })();

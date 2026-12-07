@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LEO Dashboard Login</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/resources/css/admin-login.css?_={{ timestamp }}" rel="stylesheet">
+</head>
+<body>
+  <main class="login-shell">
+    <section class="login-card">
+      <div class="login-brand">
+        <span class="login-mark"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+        <div>
+          <h1>LEO Real Estate Command Center</h1>
+          <p>Dashboard sign in</p>
+        </div>
+      </div>
+
+      <div id="login-alert" class="alert alert-danger d-none" role="alert"></div>
+      <form id="login-form">
+        <input id="login-tenant" name="tenant_id" type="hidden" value="{{ tenant_id }}">
+        <label class="form-label" for="login-username">Username</label>
+        <div class="input-group mb-3">
+          <span class="input-group-text"><i class="bi bi-person" aria-hidden="true"></i></span>
+          <input id="login-username" class="form-control" name="username"
+            autocomplete="username" required>
+        </div>
+        <label class="form-label" for="login-password">Password</label>
+        <div class="input-group mb-4">
+          <span class="input-group-text"><i class="bi bi-lock" aria-hidden="true"></i></span>
+          <input id="login-password" class="form-control" name="password"
+            type="password" autocomplete="current-password" required>
+        </div>
+        <button id="login-submit" class="btn btn-primary w-100" type="submit">
+          <span>Sign in</span>
+          <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+        </button>
+      </form>
+
+      <div class="demo-accounts mt-4">
+        <div class="demo-accounts-title">Seeded demo accounts</div>
+        <div class="demo-account">
+          <button type="button" data-demo-username="ceo">CEO</button>
+          <code>ceo</code>
+        </div>
+        <div class="demo-account">
+          <button type="button" data-demo-username="director">Director</button>
+          <code>director</code>
+        </div>
+        <div class="demo-account">
+          <button type="button" data-demo-username="sales">Sales</button>
+          <code>sales</code>
+        </div>
+        <p>Password for all demo accounts: <code>Leo@2026</code></p>
+      </div>
+    </section>
+  </main>
+  <script src="/resources/js/admin-login.js?_={{ timestamp }}"></script>
+</body>
+</html>

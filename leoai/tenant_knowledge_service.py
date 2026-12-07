@@ -22,19 +22,22 @@ from leoai.tenant_knowledge_errors import (
 )
 from leoai.tenant_knowledge_models import (
     AuditEventSummary,
+    EnterpriseAgentType,
     EnterpriseChatEvidence,
     EnterpriseChatResponse,
-    EnterpriseAgentType,
+    ExecutiveRole,
     ExecutiveBriefWorkspace,
     GovernanceAction,
     InvestmentOpportunityDetail,
     InvestmentPipelineWorkspace,
     KnowledgeGovernanceSummary,
     PaginatedRecords,
+    ProjectPerformanceWorkspace,
     TenantCounts,
     TenantIdentity,
     TenantOverview,
-    ProjectPerformanceWorkspace,
+    normalize_executive_role,
+    identity_can_access,
 )
 from leoai.tenant_knowledge_repository import TenantKnowledgeRepository
 
@@ -487,18 +490,49 @@ class EnterpriseChatService:
         question: str,
         language: str,
         agent_type: EnterpriseAgentType | Literal["auto"] = "auto",
+        executive_role: ExecutiveRole | None = None,
     ) -> EnterpriseChatResponse:
         tenant_id = _tenant(identity)
         clean_question = question.strip()
         if not clean_question:
             raise TenantKnowledgeValidationError("A question is required.")
+        available_roles = {
+            role
+            for identity_role in identity.roles
+            if (role := normalize_executive_role(identity_role)) is not None
+        }
+        if not available_roles:
+            raise TenantKnowledgeValidationError(
+                "An executive role is required for enterprise chat."
+            )
+        if executive_role and executive_role not in available_roles:
+            raise TenantKnowledgeValidationError(
+                "The requested executive role is not available to this user."
+            )
+        active_role = executive_role
+        if active_role is None:
+            active_role = next(
+                role for role in ("CEO", "Director", "Sales")
+                if role in available_roles
+            )
         selected_agent = self._resolve_agent_type(clean_question, agent_type)
+        agent_views = {
+            "projects_inventory": "projects",
+            "investment_deals": "opportunities",
+            "legal_entities": "legal-entities",
+            "business_kpis": "metrics",
+        }
+        if not identity_can_access(identity, agent_views[selected_agent]):
+            raise TenantKnowledgeValidationError(
+                f"The {active_role} role cannot access this executive question."
+            )
         normalized_question = " ".join(clean_question.split()).casefold()
         cache_payload = {
             "question": normalized_question,
             "language": language,
             "agent_type": selected_agent,
-            "roles": sorted(identity.roles),
+            "roles": [active_role] if active_role else sorted(identity.roles),
+            "permissions": identity.permissions,
         }
         try:
             cached = await self.cache.get(tenant_id, cache_payload)
@@ -564,6 +598,7 @@ class EnterpriseChatService:
             language,
             selected_agent,
             facts,
+            active_role,
         )
         system_instruction = (
             ENTERPRISE_CHAT_SYSTEM_INSTRUCTION
@@ -748,10 +783,16 @@ class EnterpriseChatService:
         language: str,
         agent_type: EnterpriseAgentType,
         facts: list[dict[str, Any]],
+        executive_role: ExecutiveRole | None,
     ) -> str:
         target_language = "Vietnamese" if language == "vi" else "English"
+        authenticated_role = (
+            executive_role
+            or ", ".join(identity.roles)
+            or "authorized executive"
+        )
         return f"""
-Authenticated executive role: {", ".join(identity.roles) or "authorized executive"}
+Authenticated executive role: {authenticated_role}
 Requested language: {target_language}
 Selected specialist agent: {agent_type}
 

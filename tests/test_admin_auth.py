@@ -1,9 +1,42 @@
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from fastapi import HTTPException
 import pytest
 
 pytest.importorskip("fastapi_keycloak")
 
 from leobot_router import leobot_admin_router as admin
+from leoai.dashboard_auth import hash_password, verify_password
+from leoai.tenant_knowledge_models import (
+    normalize_executive_permissions,
+)
+
+
+def test_admin_session_uses_sliding_thirty_minute_ttl(monkeypatch):
+    stored = {}
+
+    class Redis:
+        def setex(self, key, ttl, value):
+            stored["setex"] = (key, ttl, value)
+
+        def get(self, key):
+            stored["get"] = key
+            return stored["setex"][2]
+
+        def expire(self, key, ttl):
+            stored["expire"] = (key, ttl)
+
+    monkeypatch.setattr(admin, "REDIS_CLIENT", Redis())
+
+    session_id = admin.create_redis_session(
+        {"preferred_username": "ceo"},
+        {"auth_provider": "local"},
+    )
+    session = admin.get_session_from_redis(session_id)
+
+    assert stored["setex"][1] == 30 * 60
+    assert stored["expire"] == (session_id, 30 * 60)
+    assert session["user"]["preferred_username"] == "ceo"
 
 
 def configure_session(monkeypatch, user):
@@ -77,3 +110,100 @@ def test_admin_principal_rejects_missing_or_expired_session(monkeypatch):
 
     assert missing.value.status_code == 401
     assert expired.value.status_code == 401
+
+
+def test_dashboard_executive_roles_are_normalized():
+    principal = {
+        "roles": ["leo-admin", "sales", "DIRECTOR", "ceo"],
+    }
+
+    assert admin._dashboard_executive_roles(principal) == [
+        "CEO",
+        "Director",
+        "Sales",
+    ]
+
+
+def test_dashboard_password_hash_is_salted_and_verifiable():
+    encoded = hash_password("Leo@2026", "test-salt")
+
+    assert encoded != "Leo@2026"
+    assert verify_password("Leo@2026", encoded)
+    assert not verify_password("wrong-password", encoded)
+
+
+def test_permission_matrix_applies_custom_entity_access():
+    permissions = normalize_executive_permissions(
+        "Sales",
+        {
+            "legal-entities": {"view": True, "manage": False},
+            "opportunities": {"view": False, "manage": True},
+        },
+    )
+
+    assert permissions["legal-entities"]["view"] is True
+    assert permissions["opportunities"] == {"view": False, "manage": False}
+    assert permissions["user-management"]["view"] is False
+
+
+def test_development_login_creates_role_bound_session(monkeypatch):
+    monkeypatch.setattr(admin, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "authenticate",
+        lambda tenant, username, password: {
+            "id": 1,
+            "tenant_id": tenant,
+            "display_name": "Demo CEO",
+            "email": "ceo@example.test",
+            "username": username,
+            "role": "CEO",
+            "permissions": {
+                "legal-entities": {"view": False, "manage": False},
+            },
+        },
+    )
+    captured = {}
+    monkeypatch.setattr(
+        admin,
+        "create_redis_session",
+        lambda user, token: captured.update(user=user, token=token) or "sid:test",
+    )
+    app = FastAPI()
+    app.include_router(admin.router)
+
+    response = TestClient(app).post(
+        "/admin/login",
+        json={
+            "tenant_id": "enterprise_demo",
+            "username": "ceo",
+            "password": "Leo@2026",
+        },
+    )
+
+    assert response.status_code == 200
+    assert (
+        response.json()["redirect"]
+        == "/admin?sid=sid:test&view=enterprise-chat"
+    )
+    assert captured["user"]["realm_access"]["roles"] == ["leo-admin", "CEO"]
+    assert (
+        captured["user"]["dashboard_permissions"]["legal-entities"]["view"]
+        is False
+    )
+
+
+def test_dashboard_user_management_requires_ceo(monkeypatch):
+    app = FastAPI()
+    app.include_router(admin.router)
+    app.dependency_overrides[admin.require_authenticated_admin] = lambda: {
+        "tenant_id": "enterprise_demo",
+        "subject": "local:2",
+        "roles": ["leo-admin", "Sales"],
+        "user": {"preferred_username": "sales"},
+    }
+
+    response = TestClient(app).get("/api/v1/dashboard-users")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "CEO role is required."

@@ -1,0 +1,48 @@
+  <div class="modal fade" id="identity-modal" tabindex="-1"
+      aria-labelledby="identity-modal-title" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content identity-modal-content border-0 shadow-lg">
+          <div class="modal-header">
+            <div>
+              <div class="d-flex align-items-center gap-2">
+                <h2 id="identity-modal-title" class="modal-title h5 mb-0" data-i18n="accountOrganization">Account &amp; organization</h2>
+                <span class="badge text-bg-secondary" data-i18n="demoData">Demo</span>
+              </div>
+              <small class="text-secondary" data-i18n="demoIdentityDescription">Basic identity information for this demo workspace.</small>
+            </div>
+            <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close" data-i18n-aria-label="close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="identity-profile d-flex align-items-center gap-3 mb-3">
+              <div class="identity-avatar"><i class="bi bi-person-fill" aria-hidden="true"></i></div>
+              <div class="min-w-0">
+                <strong id="identity-display-name" class="d-block text-truncate">{{ user.name or user.preferred_username or "LEO Development Admin" }}</strong>
+                <small id="identity-email" class="text-secondary d-block text-truncate">{{ user.email or "leo-admin@example.com" }}</small>
+              </div>
+            </div>
+
+            <dl class="identity-details mb-0">
+              <div>
+                <dt data-i18n="identityUsername">Username</dt>
+                <dd id="identity-username">{{ user.preferred_username or user.username or "leo-dev-admin" }}</dd>
+              </div>
+              <div>
+                <dt data-i18n="identityOrganization">Organization</dt>
+                <dd id="identity-organization">{{ tenant_id or "enterprise_demo" }}</dd>
+              </div>
+              <div>
+                <dt data-i18n="identityRole">Role</dt>
+                <dd id="identity-role"><span data-current-user-role>CEO</span></dd>
+              </div>
+              <div>
+                <dt data-i18n="identityStatus">Status</dt>
+                <dd><span class="identity-status-dot" aria-hidden="true"></span><span data-i18n="identityActive">Active</span></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>
+          </div>
+        </div>
+      </div>
+  </div>

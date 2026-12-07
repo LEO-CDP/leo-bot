@@ -33,12 +33,27 @@ ON CONFLICT (tenant_id, legal_entity_code) DO NOTHING;
 -- ---------------------------------------------------------------------------
 -- 2. Authorized staff and synthetic customer profiles
 -- ---------------------------------------------------------------------------
-INSERT INTO system_users (tenant_id, auth_provider, external_subject, employee_code, legal_entity_code, display_name, creation_time, role, status, user_email, user_login, user_pass, access_profile_fields, in_groups, business_unit, is_active)
+INSERT INTO system_users (tenant_id, auth_provider, external_subject, employee_code, legal_entity_code, display_name, creation_time, role, status, user_email, user_login, user_pass, access_profile_fields, in_groups, business_unit, is_active, custom_data)
 VALUES
-  ('enterprise_demo', 'keycloak', 'demo-chairman', 'chairman_demo', 'ENTERPRISE_VN', 'Trần Quốc Bảo', 1700000000, 900, 200, 'chairman@demo.enterprise.local', 'demo-chairman', NULL, ARRAY['read', 'approve']::text[], ARRAY['executive', 'investment_committee']::text[], 'Ban điều hành', TRUE),
-  ('enterprise_demo', 'keycloak', 'demo-investment-analyst', 'investment-analyst', 'ENT_RE_DVL', 'Nguyễn Minh Anh', 1700000000, 700, 200, 'investment@demo.enterprise.local', 'demo-investment-analyst', NULL, ARRAY['read', 'write', 'review']::text[], ARRAY['investment', 'analyst']::text[], 'Khối Đầu tư', TRUE),
-  ('enterprise_demo', 'keycloak', 'demo-sales-advisor', 'sales-advisor', 'ENT_RE_DVL', 'Lê Hoài Nam', 1700000000, 600, 200, 'sales@demo.enterprise.local', 'demo-sales-advisor', NULL, ARRAY['read', 'write', 'handoff']::text[], ARRAY['sales', 'advisor']::text[], 'Khối Kinh doanh', TRUE)
-ON CONFLICT (tenant_id, user_login) DO NOTHING;
+  ('enterprise_demo', 'local', 'local:ceo', 'CEO-001', 'ENTERPRISE_VN', 'Demo CEO', 1700000000, 900, 200, 'ceo@demo.enterprise.local', 'ceo', 'pbkdf2_sha256$390000$leo-demo-ceo$6bc7d025a2a284a61ead982351144fac0896dae06ae49562a35fa60b114a1bf1', ARRAY['read', 'approve']::text[], ARRAY['CEO', 'executive', 'investment_committee']::text[], 'Ban điều hành', TRUE, '{"dashboard_permissions": {"audit-events": {"manage": false, "view": true}, "enterprise-chat": {"manage": false, "view": true}, "executive-brief": {"manage": false, "view": true}, "investment-pipeline": {"manage": false, "view": true}, "knowledge-sources": {"manage": true, "view": true}, "legal-entities": {"manage": false, "view": true}, "metrics": {"manage": false, "view": true}, "opportunities": {"manage": false, "view": true}, "overview": {"manage": false, "view": true}, "project-performance": {"manage": false, "view": true}, "projects": {"manage": false, "view": true}, "units": {"manage": false, "view": true}, "user-management": {"manage": true, "view": true}, "work-runs": {"manage": false, "view": true}}}'::jsonb),
+  ('enterprise_demo', 'local', 'local:director', 'DIRECTOR-001', 'ENT_RE_DVL', 'Demo Director', 1700000000, 700, 200, 'director@demo.enterprise.local', 'director', 'pbkdf2_sha256$390000$leo-demo-director$b5ae1039d5271c93482525282d01df02e606fd7c59c06885721c04f8b5fb4c6d', ARRAY['read', 'write', 'review']::text[], ARRAY['Director', 'investment', 'analyst']::text[], 'Khối Đầu tư', TRUE, '{"dashboard_permissions": {"audit-events": {"manage": false, "view": true}, "enterprise-chat": {"manage": false, "view": true}, "executive-brief": {"manage": false, "view": true}, "investment-pipeline": {"manage": false, "view": true}, "knowledge-sources": {"manage": true, "view": true}, "legal-entities": {"manage": false, "view": false}, "metrics": {"manage": false, "view": true}, "opportunities": {"manage": false, "view": true}, "overview": {"manage": false, "view": true}, "project-performance": {"manage": false, "view": true}, "projects": {"manage": false, "view": true}, "units": {"manage": false, "view": true}, "user-management": {"manage": false, "view": false}, "work-runs": {"manage": false, "view": true}}}'::jsonb),
+  ('enterprise_demo', 'local', 'local:sales', 'SALES-001', 'ENT_RE_DVL', 'Demo Sales', 1700000000, 600, 200, 'sales@demo.enterprise.local', 'sales', 'pbkdf2_sha256$390000$leo-demo-sales$a1d230f1c3bdeeb3c70d4a73063c5fc9c0a78a07161500c9e1a9889f6d14e561', ARRAY['read', 'write', 'handoff']::text[], ARRAY['Sales', 'sales', 'advisor']::text[], 'Khối Kinh doanh', TRUE, '{"dashboard_permissions": {"audit-events": {"manage": false, "view": false}, "enterprise-chat": {"manage": false, "view": true}, "executive-brief": {"manage": false, "view": true}, "investment-pipeline": {"manage": false, "view": false}, "knowledge-sources": {"manage": false, "view": true}, "legal-entities": {"manage": false, "view": false}, "metrics": {"manage": false, "view": true}, "opportunities": {"manage": false, "view": false}, "overview": {"manage": false, "view": true}, "project-performance": {"manage": false, "view": true}, "projects": {"manage": false, "view": true}, "units": {"manage": false, "view": true}, "user-management": {"manage": false, "view": false}, "work-runs": {"manage": false, "view": true}}}'::jsonb)
+ON CONFLICT (tenant_id, user_login) DO UPDATE SET
+  auth_provider = EXCLUDED.auth_provider,
+  external_subject = EXCLUDED.external_subject,
+  employee_code = EXCLUDED.employee_code,
+  legal_entity_code = EXCLUDED.legal_entity_code,
+  display_name = EXCLUDED.display_name,
+  role = EXCLUDED.role,
+  status = EXCLUDED.status,
+  user_email = EXCLUDED.user_email,
+  user_pass = EXCLUDED.user_pass,
+  access_profile_fields = EXCLUDED.access_profile_fields,
+  in_groups = EXCLUDED.in_groups,
+  business_unit = EXCLUDED.business_unit,
+  is_active = EXCLUDED.is_active,
+  custom_data = EXCLUDED.custom_data,
+  updated_at = NOW();
 
 INSERT INTO customer_profile (tenant_id, cdp_profile_id, profile_kind, profile_status, full_name, email, phone, country, age, gender, preferred_language, last_contact_at, data_classification, metadata, profile_embedding)
 VALUES

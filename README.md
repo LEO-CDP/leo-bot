@@ -433,6 +433,18 @@ For development-only resets, the seeding helper also supports:
 ./start-seeding-data.sh --drop-db-and-start-new yes --demo-real-estate
 ```
 
+The real-estate seed creates three local dashboard login accounts:
+
+| Role | Username | Password |
+| --- | --- | --- |
+| CEO | `ceo` | `Leo@2026` |
+| Director | `director` | `Leo@2026` |
+| Sales | `sales` | `Leo@2026` |
+
+In development mode, open `/admin` and sign in with one of these accounts.
+The CEO can use **User management** to create dashboard users, assign roles,
+reset passwords, and activate or deactivate access.
+
 `--clear-all yes` truncates every non-system table and restarts owned sequences
 before seeding. `--drop-db-and-start-new yes` drops and recreates `leo360`,
 applies `sql_scripts/leo360_schema.sql`, then seeds. `--demo-real-estate`

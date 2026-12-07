@@ -21,11 +21,19 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from leoai.dashboard_auth import hash_password
+from leoai.tenant_knowledge_models import default_executive_permissions
+
 # The generated sample data must cover Demo use cases 1, 2, and 3 in
 # docs/enterprise-ai-agents/use_case_demo.md. All seeded people and
 # organizations are synthetic and all locations are in Vietnam.
 
 DEFAULT_DEMO_TENANT_ID = "enterprise_demo"
+DEMO_LOGIN_PASSWORD = "Leo@2026"
 
 
 def configured_tenant_id() -> str:
@@ -180,60 +188,68 @@ def legal_entities_sql() -> str:
 
 
 def users_and_profiles_sql() -> str:
+    def permission_data(role: str) -> str:
+        return jsonb({
+            "dashboard_permissions": default_executive_permissions(role),
+        })
+
     users = [
         [
             quote(TENANT_ID),
-            quote("keycloak"),
-            quote("demo-chairman"),
-            quote("chairman_demo"),
+            quote("local"),
+            quote("local:ceo"),
+            quote("CEO-001"),
             quote(PARENT_ENTITY_CODE),
-            quote("Trần Quốc Bảo"),
+            quote("Demo CEO"),
             "1700000000",
             "900",
             "200",
-            quote("chairman@demo.enterprise.local"),
-            quote("demo-chairman"),
-            "NULL",
+            quote("ceo@demo.enterprise.local"),
+            quote("ceo"),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-ceo")),
             text_array(["read", "approve"]),
-            text_array(["executive", "investment_committee"]),
+            text_array(["CEO", "executive", "investment_committee"]),
             quote("Ban điều hành"),
             "TRUE",
+            permission_data("CEO"),
         ],
         [
             quote(TENANT_ID),
-            quote("keycloak"),
-            quote("demo-investment-analyst"),
-            quote("investment-analyst"),
+            quote("local"),
+            quote("local:director"),
+            quote("DIRECTOR-001"),
             quote(LEGAL_ENTITY_CODE),
-            quote("Nguyễn Minh Anh"),
+            quote("Demo Director"),
             "1700000000",
             "700",
             "200",
-            quote("investment@demo.enterprise.local"),
-            quote("demo-investment-analyst"),
-            "NULL",
+            quote("director@demo.enterprise.local"),
+            quote("director"),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-director")),
             text_array(["read", "write", "review"]),
-            text_array(["investment", "analyst"]),
+            text_array(["Director", "investment", "analyst"]),
             quote("Khối Đầu tư"),
             "TRUE",
+            permission_data("Director"),
         ],
         [
             quote(TENANT_ID),
-            quote("keycloak"),
-            quote("demo-sales-advisor"),
-            quote("sales-advisor"),
+            quote("local"),
+            quote("local:sales"),
+            quote("SALES-001"),
             quote(LEGAL_ENTITY_CODE),
-            quote("Lê Hoài Nam"),
+            quote("Demo Sales"),
             "1700000000",
             "600",
             "200",
             quote("sales@demo.enterprise.local"),
-            quote("demo-sales-advisor"),
-            "NULL",
+            quote("sales"),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-sales")),
             text_array(["read", "write", "handoff"]),
-            text_array(["sales", "advisor"]),
+            text_array(["Sales", "sales", "advisor"]),
             quote("Khối Kinh doanh"),
             "TRUE",
+            permission_data("Sales"),
         ],
     ]
     user_sql = insert(
@@ -255,9 +271,25 @@ def users_and_profiles_sql() -> str:
             "in_groups",
             "business_unit",
             "is_active",
+            "custom_data",
         ),
         users,
-        "ON CONFLICT (tenant_id, user_login) DO NOTHING",
+        """ON CONFLICT (tenant_id, user_login) DO UPDATE SET
+  auth_provider = EXCLUDED.auth_provider,
+  external_subject = EXCLUDED.external_subject,
+  employee_code = EXCLUDED.employee_code,
+  legal_entity_code = EXCLUDED.legal_entity_code,
+  display_name = EXCLUDED.display_name,
+  role = EXCLUDED.role,
+  status = EXCLUDED.status,
+  user_email = EXCLUDED.user_email,
+  user_pass = EXCLUDED.user_pass,
+  access_profile_fields = EXCLUDED.access_profile_fields,
+  in_groups = EXCLUDED.in_groups,
+  business_unit = EXCLUDED.business_unit,
+  is_active = EXCLUDED.is_active,
+  custom_data = EXCLUDED.custom_data,
+  updated_at = NOW()""",
     )
 
     profiles = [

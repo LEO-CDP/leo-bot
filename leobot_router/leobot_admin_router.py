@@ -3,8 +3,13 @@ import time
 import json
 import logging
 import secrets
+import asyncio
 import urllib3
 import httpx
+from typing import Literal
+from pydantic import BaseModel, Field, field_validator
+from psycopg import Error as PsycopgError
+from redis.exceptions import RedisError
 from uuid6 import uuid7
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, Query, Request, HTTPException, Header
@@ -13,6 +18,12 @@ from fastapi.templating import Jinja2Templates
 from fastapi_keycloak import FastAPIKeycloak
 from fastapi_keycloak.exceptions import KeycloakError
 from main_config import HOSTNAME, LEOBOT_DEV_MODE, TEMPLATES_DIR, REDIS_CLIENT
+from leoai.dashboard_user_service import DashboardUserService
+from leoai.tenant_knowledge_models import (
+    default_executive_permissions,
+    normalize_executive_permissions,
+    normalize_executive_role,
+)
 
 # ------------------------------------------------------------------------------
 # Setup & Config
@@ -22,11 +33,13 @@ load_dotenv(override=True)
 
 router = APIRouter()
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+dashboard_user_service = DashboardUserService()
 
 keycloak_enabled = os.getenv("KEYCLOAK_ENABLED", "false").lower() in {"true", "1", "yes"}
 verify_ssl = os.getenv("KEYCLOAK_VERIFY_SSL", "true").lower() not in {"false", "0", "no"}
 admin_role = os.getenv("KEYCLOAK_ADMIN_ROLE", "leo-admin").strip() or "leo-admin"
 tenant_claim = os.getenv("KEYCLOAK_TENANT_CLAIM", "tenant_id").strip() or "tenant_id"
+admin_session_ttl_seconds = 30 * 60
 
 
 def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
@@ -112,15 +125,18 @@ def create_redis_session(user_info: dict, token: dict) -> str:
     data = json.dumps(
         {"user": user_info, "token": token, "timestamp": int(time.time())}
     )
-    REDIS_CLIENT.setex(session_id, 3600, data)  # 1-hour TTL
+    REDIS_CLIENT.setex(session_id, admin_session_ttl_seconds, data)
     logger.info(f"💾 Created Redis session {session_id} for {user_info.get('preferred_username')}")
     return session_id
 
 
 def get_session_from_redis(session_id: str):
-    """Retrieve session data from Redis."""
+    """Retrieve session data and refresh the inactivity timeout."""
     data = REDIS_CLIENT.get(session_id)
-    return json.loads(data) if data else None
+    if not data:
+        return None
+    REDIS_CLIENT.expire(session_id, admin_session_ttl_seconds)
+    return json.loads(data)
 
 
 def _session_id_from_headers(
@@ -157,26 +173,90 @@ def _user_roles(user: dict) -> set[str]:
     return roles
 
 
+def _dashboard_executive_roles(principal: dict) -> list[str]:
+    available = {
+        role
+        for value in principal["roles"]
+        if (role := normalize_executive_role(value)) is not None
+    }
+    return [
+        role for role in ("CEO", "Director", "Sales") if role in available
+    ]
+
+
+def _active_executive_role(
+    principal: dict,
+    requested_role: str | None,
+) -> str | None:
+    available = _dashboard_executive_roles(principal)
+    if not available:
+        return None
+    if requested_role:
+        normalized = normalize_executive_role(requested_role)
+        if normalized not in available:
+            raise HTTPException(
+                status_code=403,
+                detail="The selected executive role is not available.",
+            )
+        return normalized
+    return next(
+        role
+        for role in ("CEO", "Director", "Sales")
+        if role in available
+    )
+
+
+def _active_executive_permissions(
+    principal: dict,
+    requested_role: str | None,
+) -> tuple[str, dict[str, dict[str, bool]]]:
+    role = _active_executive_role(principal, requested_role)
+    if role is None:
+        raise HTTPException(status_code=403, detail="An executive role is required.")
+    configured = principal.get("permissions")
+    if configured is None:
+        configured = principal.get("user", {}).get("dashboard_permissions")
+    try:
+        permissions = normalize_executive_permissions(role, configured)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=403, detail="Invalid dashboard permission configuration."
+        ) from exc
+    return role, permissions
+
+
 def require_authenticated_admin(
     sid: str | None = Query(None),
     authorization: str | None = Header(None),
 ) -> dict:
     """Require an authorized SSO user and return a tenant-bound principal."""
     if LEOBOT_DEV_MODE:
-        tenant_id = os.getenv("LEO_DEFAULT_TENANT_ID", "default").strip()
-        if not tenant_id:
-            tenant_id = "default"
+        session_id = _session_id_from_headers(sid, authorization)
+        if not session_id:
+            raise HTTPException(status_code=401, detail="Admin login is required.")
+        session = get_session_from_redis(session_id)
+        if not session or not isinstance(session.get("user"), dict):
+            raise HTTPException(status_code=401, detail="Invalid or expired admin session.")
+        user = session["user"]
+        roles = _user_roles(user)
+        if admin_role not in roles:
+            raise HTTPException(status_code=403, detail="Admin role is required.")
+        tenant_id = user.get("tenant_id")
+        subject = user.get("sub") or user.get("preferred_username")
+        if (
+            not isinstance(tenant_id, str)
+            or not tenant_id.strip()
+            or not isinstance(subject, str)
+            or not subject.strip()
+        ):
+            raise HTTPException(status_code=403, detail="Invalid development principal.")
         return {
-            "session_id": "development",
-            "user": {
-                "sub": "leo-dev-admin",
-                "preferred_username": "leo-dev-admin",
-                "name": "LEO Development Admin",
-                "tenant_id": tenant_id,
-            },
-            "subject": "leo-dev-admin",
-            "tenant_id": tenant_id,
-            "roles": [admin_role],
+            "session_id": session_id,
+            "user": user,
+            "subject": subject.strip(),
+            "tenant_id": tenant_id.strip(),
+            "roles": sorted(roles),
+            "permissions": user.get("dashboard_permissions"),
             "development": True,
         }
     if keycloak_openid is None:
@@ -205,7 +285,24 @@ def require_authenticated_admin(
         "subject": subject.strip(),
         "tenant_id": principal_tenant.strip(),
         "roles": sorted(_user_roles(user)),
+        "permissions": user.get("dashboard_permissions"),
     }
+
+
+def require_ceo_admin(
+    request: Request,
+    principal: dict = Depends(require_authenticated_admin),
+) -> dict:
+    active_role, permissions = _active_executive_permissions(
+        principal,
+        request.headers.get("x-dashboard-role"),
+    )
+    if (
+        active_role != "CEO"
+        or not permissions.get("user-management", {}).get("manage")
+    ):
+        raise HTTPException(status_code=403, detail="CEO role is required.")
+    return principal
 
 
 
@@ -251,6 +348,197 @@ async def get_user_info_from_token(access_token: str) -> dict:
     except Exception as e:
         logger.exception(f"[SSO] ⚠️ Unexpected error while fetching user info: {e}")
         return {}
+
+
+class DashboardLoginRequest(BaseModel):
+    tenant_id: str = Field(min_length=1, max_length=50)
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=256)
+
+    @field_validator("tenant_id", "username")
+    @classmethod
+    def require_nonblank_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value cannot be blank.")
+        return cleaned
+
+
+class DashboardUserCreateRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320)
+    username: str = Field(min_length=1, max_length=100)
+    role: Literal["CEO", "Director", "Sales"]
+    password: str = Field(min_length=8, max_length=256)
+    permissions: dict[str, dict[str, bool]] = Field(default_factory=dict)
+
+    @field_validator("display_name", "email", "username")
+    @classmethod
+    def require_nonblank_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value cannot be blank.")
+        return cleaned
+
+
+class DashboardUserUpdateRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320)
+    role: Literal["CEO", "Director", "Sales"]
+    is_active: bool
+    password: str | None = Field(default=None, min_length=8, max_length=256)
+    permissions: dict[str, dict[str, bool]] = Field(default_factory=dict)
+
+    @field_validator("display_name", "email")
+    @classmethod
+    def require_nonblank_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value cannot be blank.")
+        return cleaned
+
+
+@router.get("/admin/login", response_class=HTMLResponse)
+async def admin_login_page(request: Request):
+    if not LEOBOT_DEV_MODE:
+        if keycloak_openid is not None:
+            return RedirectResponse(url="/_leoai/sso/login")
+        return HTMLResponse(status_code=503, content="Admin SSO is not configured.")
+    return templates.TemplateResponse(
+        request,
+        "admin/login.html",
+        {
+            "request": request,
+            "timestamp": int(time.time()),
+            "tenant_id": os.getenv("LEO_DEFAULT_TENANT_ID", "enterprise_demo"),
+        },
+    )
+
+
+@router.post("/admin/login")
+async def admin_login(payload: DashboardLoginRequest):
+    if not LEOBOT_DEV_MODE:
+        raise HTTPException(status_code=404, detail="Local login is disabled.")
+    try:
+        user = await asyncio.to_thread(
+            dashboard_user_service.authenticate,
+            payload.tenant_id,
+            payload.username,
+            payload.password,
+        )
+    except PsycopgError:
+        logger.exception("Dashboard login database lookup failed.")
+        raise HTTPException(
+            status_code=503, detail="Dashboard login is temporarily unavailable."
+        ) from None
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    role = user["role"]
+    permissions = normalize_executive_permissions(
+        role,
+        user.get("permissions"),
+    )
+    try:
+        session_id = create_redis_session(
+            {
+                "sub": f"local:{user['id']}",
+                "preferred_username": user["username"],
+                "name": user["display_name"],
+                "email": user["email"],
+                "tenant_id": user["tenant_id"],
+                "auth_provider": "local",
+                "realm_access": {"roles": [admin_role, role]},
+                "dashboard_permissions": permissions,
+            },
+            {"auth_provider": "local"},
+        )
+    except RedisError:
+        logger.exception("Dashboard login session creation failed.")
+        raise HTTPException(
+            status_code=503, detail="Dashboard sessions are temporarily unavailable."
+        ) from None
+    return {"redirect": f"/admin?sid={session_id}&view=enterprise-chat"}
+
+
+@router.get("/api/v1/dashboard-users")
+async def list_dashboard_users(
+    principal: dict = Depends(require_ceo_admin),
+):
+    try:
+        return await asyncio.to_thread(
+            dashboard_user_service.list_users,
+            principal["tenant_id"],
+        )
+    except PsycopgError:
+        logger.exception("Dashboard user listing failed.")
+        raise HTTPException(
+            status_code=503, detail="User management is temporarily unavailable."
+        ) from None
+
+
+@router.post("/api/v1/dashboard-users", status_code=201)
+async def create_dashboard_user(
+    payload: DashboardUserCreateRequest,
+    principal: dict = Depends(require_ceo_admin),
+):
+    try:
+        return await asyncio.to_thread(
+            dashboard_user_service.create_user,
+            principal["tenant_id"],
+            payload.display_name.strip(),
+            payload.email.strip().lower(),
+            payload.username.strip(),
+            payload.role,
+            payload.password,
+            payload.permissions,
+        )
+    except PsycopgError as exc:
+        logger.warning("Dashboard user creation failed: %s", exc)
+        if exc.sqlstate == "23505":
+            raise HTTPException(
+                status_code=409, detail="Username or email is already in use."
+            ) from None
+        raise HTTPException(
+            status_code=503, detail="User management is temporarily unavailable."
+        ) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.patch("/api/v1/dashboard-users/{user_id}")
+async def update_dashboard_user(
+    user_id: int,
+    payload: DashboardUserUpdateRequest,
+    principal: dict = Depends(require_ceo_admin),
+):
+    try:
+        return await asyncio.to_thread(
+            dashboard_user_service.update_user,
+            principal["tenant_id"],
+            user_id,
+            payload.display_name.strip(),
+            payload.email.strip().lower(),
+            payload.role,
+            payload.is_active,
+            payload.password,
+            payload.permissions,
+            principal["user"].get("preferred_username", ""),
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except PsycopgError as exc:
+        logger.warning("Dashboard user update failed: %s", exc)
+        if exc.sqlstate == "23505":
+            raise HTTPException(
+                status_code=409, detail="Email is already in use."
+            ) from None
+        raise HTTPException(
+            status_code=503, detail="User management is temporarily unavailable."
+        ) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ------------------------------------------------------------------------------
@@ -377,7 +665,10 @@ if keycloak_openid:
             session_id = create_redis_session(user_info, token_data)
 
             # 7. Redirect to admin
-            return RedirectResponse(url=f"/admin?sid={session_id}", status_code=303)
+            return RedirectResponse(
+                url=f"/admin?sid={session_id}&view=enterprise-chat",
+                status_code=303,
+            )
 
         except KeycloakError as e:
             logger.error(f"[SSO] Token exchange failed: {e}")
@@ -397,7 +688,18 @@ if keycloak_openid:
     ):
         """Render admin dashboard using Redis session."""
         if LEOBOT_DEV_MODE:
-            principal = require_authenticated_admin()
+            session_id = sid or (
+                authorization.split("Bearer ")[-1] if authorization else None
+            )
+            if not session_id:
+                return RedirectResponse(url="/admin/login", status_code=303)
+            try:
+                principal = require_authenticated_admin(
+                    sid=session_id,
+                    authorization=None,
+                )
+            except HTTPException:
+                return RedirectResponse(url="/admin/login?expired=true", status_code=303)
             context = {
                 "request": request,
                 "HOSTNAME": HOSTNAME,
@@ -406,6 +708,10 @@ if keycloak_openid:
                 "user": principal["user"],
                 "session_id": principal["session_id"],
                 "tenant_id": principal["tenant_id"],
+                "executive_roles": _dashboard_executive_roles(principal),
+                "user_permissions": _active_executive_permissions(
+                    principal, None
+                )[1],
             }
             return _dashboard_response(request, context)
         
@@ -443,6 +749,19 @@ if keycloak_openid:
             # Pass the session ID to the template so it can be used for API calls
             "session_id": session_id,
             "tenant_id": user.get(tenant_claim),
+            "executive_roles": _dashboard_executive_roles({
+                "roles": sorted(_user_roles(user)),
+                "permissions": user.get("dashboard_permissions"),
+            }),
+            "user_permissions": normalize_executive_permissions(
+                _active_executive_role(
+                    {
+                        "roles": sorted(_user_roles(user)),
+                    },
+                    None,
+                ),
+                user.get("dashboard_permissions"),
+            ),
         }
         return _dashboard_response(request, context)
 
@@ -454,6 +773,7 @@ if keycloak_openid:
             "session_id": principal["session_id"],
             "tenant_id": principal["tenant_id"],
             "roles": principal["roles"],
+            "permissions": principal.get("permissions"),
         }
 
     @router.get("/_leoai/sso/logout")
@@ -499,7 +819,16 @@ else:
     @router.get("/admin", response_class=HTMLResponse)
     async def admin_panel_disabled(request: Request):
         if LEOBOT_DEV_MODE:
-            principal = require_authenticated_admin()
+            session_id = request.query_params.get("sid")
+            if not session_id:
+                return RedirectResponse(url="/admin/login", status_code=303)
+            try:
+                principal = require_authenticated_admin(
+                    sid=session_id,
+                    authorization=None,
+                )
+            except HTTPException:
+                return RedirectResponse(url="/admin/login?expired=true", status_code=303)
             return _dashboard_response(
                 request,
                 {
@@ -510,6 +839,10 @@ else:
                     "user": principal["user"],
                     "session_id": principal["session_id"],
                     "tenant_id": principal["tenant_id"],
+                    "executive_roles": _dashboard_executive_roles(principal),
+                    "user_permissions": _active_executive_permissions(
+                        principal, None
+                    )[1],
                 },
             )
         return HTMLResponse(
@@ -529,8 +862,13 @@ else:
 
     @router.get("/_leoai/sso/me", response_class=JSONResponse)
     async def get_me_disabled():
+        return JSONResponse(status_code=503, content={"error": "Keycloak not configured"})
+
+    @router.get("/_leoai/dev/me", response_class=JSONResponse)
+    async def get_development_me(
+        principal: dict = Depends(require_authenticated_admin),
+    ):
         if LEOBOT_DEV_MODE:
-            principal = require_authenticated_admin()
             return {
                 "user": principal["user"],
                 "session_id": principal["session_id"],
@@ -538,8 +876,12 @@ else:
                 "roles": principal["roles"],
                 "development": True,
             }
-        return JSONResponse(status_code=503, content={"error": "Keycloak not configured"})
+        raise HTTPException(status_code=404)
 
     @router.get("/_leoai/sso/logout")
-    async def logout_disabled():
+    async def logout_disabled(sid: str | None = None):
+        if sid:
+            REDIS_CLIENT.delete(sid)
+        if LEOBOT_DEV_MODE:
+            return RedirectResponse(url="/admin/login", status_code=303)
         return RedirectResponse(url="/")

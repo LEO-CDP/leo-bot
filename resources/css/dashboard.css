@@ -770,6 +770,225 @@ input {
   border-radius: 1rem;
 }
 
+.access-restricted-panel {
+  max-width: 42rem;
+  margin: 2rem auto;
+  padding: clamp(2.5rem, 6vw, 4.5rem);
+}
+
+.permission-editor {
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.9rem;
+  background: #f8fafc;
+}
+
+.dashboard-user-dialog {
+  max-width: min(880px, calc(100vw - 1.5rem));
+}
+
+.dashboard-user-modal {
+  border-radius: 1rem;
+}
+
+.dashboard-user-modal form {
+  display: flex;
+  max-height: min(90vh, 820px);
+  flex-direction: column;
+}
+
+.dashboard-user-modal .modal-header {
+  flex: 0 0 auto;
+  padding: 1rem 1.25rem;
+  color: #172033;
+  border-bottom: 1px solid #e7ecf3;
+  background: linear-gradient(135deg, #ffffff, #f4f7ff);
+}
+
+.dashboard-user-modal .modal-body {
+  padding: 1.15rem 1.25rem;
+}
+
+.dashboard-user-modal .modal-footer {
+  flex: 0 0 auto;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid #e7ecf3;
+  background: #fff;
+}
+
+.dashboard-user-modal .form-label {
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.dashboard-user-modal .input-group-text {
+  color: #64748b;
+  border-color: #dfe5ee;
+  background: #f8fafc;
+}
+
+.dashboard-user-modal .input-group .form-control,
+.dashboard-user-modal .input-group .form-select {
+  border-color: #dfe5ee;
+}
+
+.dashboard-user-modal-icon {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 2.75rem;
+  place-items: center;
+  color: #fff;
+  font-size: 1.2rem;
+  border-radius: 0.8rem;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  box-shadow: 0 0.45rem 1rem rgba(37, 99, 235, 0.2);
+}
+
+.dashboard-user-section-title {
+  margin-bottom: 0.8rem;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.dashboard-user-status {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0.75rem;
+  color: #475569;
+  border: 1px solid #dfe5ee;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+}
+
+.permission-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #fff;
+}
+
+.permission-editor .table-responsive {
+  max-height: 21rem;
+}
+
+.permission-matrix {
+  margin: 0;
+  background: #fff;
+}
+
+.permission-matrix thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 0.65rem 0.8rem;
+  color: #64748b;
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #dfe5ee;
+  background: #f8fafc;
+  text-transform: uppercase;
+}
+
+.permission-matrix tbody td {
+  padding: 0.38rem 0.8rem;
+  border-color: #edf1f6;
+}
+
+.permission-matrix tbody tr:hover {
+  background: #f8fbff;
+}
+
+.permission-matrix th:first-child,
+.permission-matrix td:first-child {
+  min-width: 12rem;
+}
+
+.permission-entity {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.permission-entity-icon {
+  display: grid;
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: 0 0 1.65rem;
+  place-items: center;
+  color: #2563eb;
+  font-size: 0.8rem;
+  border-radius: 0.45rem;
+  background: #eff6ff;
+}
+
+.permission-switch {
+  display: flex;
+  min-height: auto;
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+}
+
+.permission-switch .form-check-input {
+  width: 2rem;
+  height: 1rem;
+  margin: 0;
+}
+
+.permission-switch .form-check-input:disabled {
+  opacity: 0.35;
+}
+
+.access-restricted-icon {
+  display: grid;
+  width: 4rem;
+  height: 4rem;
+  margin: 0 auto 1rem;
+  place-items: center;
+  color: #2563eb;
+  font-size: 1.75rem;
+  border-radius: 50%;
+  background: #eff6ff;
+}
+
+.user-role-badge {
+  margin-left: 0.35rem;
+  font-size: 0.68rem;
+}
+
+.user-role-option {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.user-role-option .user-role-check {
+  visibility: hidden;
+}
+
+.user-role-option.is-active {
+  color: #0d6efd;
+  font-weight: 600;
+}
+
+.user-role-option.is-active .user-role-check {
+  visibility: visible;
+}
+
 .identity-avatar {
   display: grid;
   flex: 0 0 3.25rem;
