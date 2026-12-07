@@ -1,4 +1,5 @@
 #!/bin/bash
+# Removes LeoBot log files matching the dated leobot-YYYY-MM-DD.log filename pattern.
 
 # === CONFIGURATION ===
 LOG_DIR="."  # Adjust if logs are stored elsewhere

@@ -19,12 +19,18 @@ footer: "LEO Bot • Buổi 4"
 
 | Nguồn | Ví dụ trong LEO Bot | Vai trò |
 |---|---|---|
-| Conversation history | `chat_messages` | continuity |
+| Conversation history | `chat_sessions` + `chat_messages` | session continuity |
 | Retrieved evidence | semantic matches | hỗ trợ claim |
 | Tool/data result | nearby places | state tạm thời |
 | Persistent memory | `conversational_context` | summary/profile |
 
-`touchpoint_id` và `tenant_id` là boundary, không phải metadata trang trí.
+`tenant_id`, `user_id`, `chat_session_id`, và `touchpoint_id` là boundaries,
+không phải metadata trang trí. Mỗi chat mới có session ID riêng; hai chat
+cùng visitor không đọc hoặc ghi context lẫn nhau.
+
+Browser UI giữ tối đa 20 recent sessions và gọi
+`GET /_leoai/chat-sessions`/`GET /_leoai/chat-sessions/{chat_session_id}` để
+list/restore transcript. Server xác thực transcript bằng visitor scope.
 
 ---
 
@@ -102,7 +108,7 @@ Các assertion quan trọng:
 
 - touchpoint khác không thừa hưởng selection;
 - document mode không đọc location;
-- context summary được persist đúng tenant/user/touchpoint;
+- context summary được persist đúng tenant/user/touchpoint/session;
 - retrieval history không vượt scope conversation.
 
 ---

@@ -81,6 +81,34 @@ $$;
 -- 3. CUSTOMER / IDENTITY (created first: other tables reference it)
 -- ============================================================================
 
+CREATE TABLE IF NOT EXISTS legal_entities (
+    id                      UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id               VARCHAR(50) NOT NULL,
+    legal_entity_code       VARCHAR(100) NOT NULL,
+    legal_name              TEXT NOT NULL,
+    trading_name            TEXT,
+    registration_number     VARCHAR(100),
+    tax_code                VARCHAR(100),
+    country                 VARCHAR(100) NOT NULL DEFAULT 'VN',
+    timezone                VARCHAR(100) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+    default_currency        VARCHAR(10) NOT NULL DEFAULT 'VND',
+    parent_legal_entity_code VARCHAR(100),
+    status                  VARCHAR(20) NOT NULL DEFAULT 'active',
+    metadata                JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, legal_entity_code),
+    FOREIGN KEY (tenant_id, parent_legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    CHECK (legal_name <> ''),
+    CHECK (status IN ('active', 'inactive', 'merged', 'archived')),
+    CHECK (parent_legal_entity_code IS NULL OR parent_legal_entity_code <> legal_entity_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_legal_entities_tenant_status
+    ON legal_entities (tenant_id, status, legal_entity_code);
+
 -- ---------------------------------------------------------------------------
 -- customer_profile
 -- [TENANT FIX] PK was cdp_profile_id alone. Two tenants reusing the same id
@@ -89,23 +117,33 @@ $$;
 CREATE TABLE IF NOT EXISTS customer_profile (
     tenant_id         VARCHAR(50) NOT NULL,
     cdp_profile_id    VARCHAR(50) NOT NULL,
+    profile_kind      VARCHAR(30) NOT NULL DEFAULT 'customer',
+    profile_status    VARCHAR(30) NOT NULL DEFAULT 'active',
     full_name         TEXT,
     email             TEXT,
     phone             TEXT,
     country           TEXT,
     age               INT,
     gender            TEXT,
+    preferred_language VARCHAR(20),
+    last_contact_at   TIMESTAMPTZ,
+    data_classification VARCHAR(30) NOT NULL DEFAULT 'confidential',
     metadata          JSONB,
     profile_embedding VECTOR(768),
     created_at        TIMESTAMPTZ DEFAULT NOW(),
     updated_at        TIMESTAMPTZ DEFAULT NOW(),
-    PRIMARY KEY (tenant_id, cdp_profile_id)
+    PRIMARY KEY (tenant_id, cdp_profile_id),
+    CHECK (profile_kind IN ('customer', 'lead', 'partner', 'employee', 'anonymous')),
+    CHECK (profile_status IN ('active', 'inactive', 'archived', 'blocked')),
+    CHECK (data_classification IN ('public', 'internal', 'confidential', 'restricted'))
 );
 
 -- [FIX] pgvector has no default operator class for ivfflat; the original
 -- statement (no opclass) fails. Cosine added.
 CREATE INDEX IF NOT EXISTS idx_customer_profile_embedding
     ON customer_profile USING ivfflat (profile_embedding vector_cosine_ops) WITH (lists = 100);
+CREATE INDEX IF NOT EXISTS idx_customer_profile_project
+    ON customer_profile (tenant_id, (metadata ->> 'project_id'));
 
 -- ---------------------------------------------------------------------------
 -- customer_metrics (RFM / CLV snapshot per profile)
@@ -151,10 +189,14 @@ CREATE TABLE IF NOT EXISTS tenant_metrics_config (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS transactional_context (
     tenant_id         VARCHAR(50) NOT NULL,
-    user_id           VARCHAR(50) NOT NULL,
+    user_id           VARCHAR(255) NOT NULL,
     txn_id            VARCHAR(50) NOT NULL,
     cdp_profile_id    VARCHAR(50),
+    project_id        UUID,
+    unit_id           UUID,
     source_system     VARCHAR(255),
+    source_record_version TEXT,
+    event_idempotency_key TEXT,
     txn_type          VARCHAR(100) NOT NULL,
     txn_status        VARCHAR(50) DEFAULT 'completed',
     txn_timestamp     TIMESTAMPTZ DEFAULT NOW(),
@@ -168,6 +210,7 @@ CREATE TABLE IF NOT EXISTS transactional_context (
     created_at        TIMESTAMPTZ DEFAULT NOW(),
     updated_at        TIMESTAMPTZ DEFAULT NOW(),
     updated_by        TEXT DEFAULT 'system',
+    ingested_at       TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (tenant_id, user_id, txn_id),
     -- ON DELETE SET NULL (col): only the profile column is nulled, never tenant_id (PG15+)
     FOREIGN KEY (tenant_id, cdp_profile_id)
@@ -181,6 +224,9 @@ CREATE INDEX IF NOT EXISTS idx_txn_profile_time
     ON transactional_context (tenant_id, cdp_profile_id, txn_timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_txn_type_status
     ON transactional_context (tenant_id, txn_type, txn_status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_event_idempotency
+    ON transactional_context (tenant_id, source_system, event_idempotency_key)
+    WHERE event_idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_txn_context_gin
     ON transactional_context USING GIN (context_data jsonb_path_ops);
 -- [FIX] opclass added (see customer_profile)
@@ -327,25 +373,94 @@ CREATE INDEX IF NOT EXISTS idx_page_index_embedding
     ON page_index USING ivfflat (embedding vector_l2_ops) WITH (lists = 100);
 
 -- ---------------------------------------------------------------------------
+-- chat_sessions
+-- [NEW] A visitor-visible chat has one durable identity. Messages, contexts,
+--       and history APIs all use this composite session key.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    tenant_id       VARCHAR(50) NOT NULL,
+    user_id         VARCHAR(255) NOT NULL,
+    chat_session_id VARCHAR(64) NOT NULL,
+    cdp_profile_id  VARCHAR(50),
+    touchpoint_id   VARCHAR(64),
+    persona_id      VARCHAR(50),
+    channel         VARCHAR(50) NOT NULL DEFAULT 'webchat',
+    title           VARCHAR(128),
+    status          chat_status NOT NULL DEFAULT 'active',
+    metadata        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, user_id, chat_session_id),
+    FOREIGN KEY (tenant_id, cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id)
+        ON DELETE SET NULL (cdp_profile_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_recent
+    ON chat_sessions (tenant_id, user_id, updated_at DESC);
+
+CREATE OR REPLACE FUNCTION ensure_chat_session_before_message()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    resolved_session_id VARCHAR(64);
+BEGIN
+    resolved_session_id := NULLIF(BTRIM(NEW.chat_session_id), '');
+    IF resolved_session_id IS NULL THEN
+        resolved_session_id := LEFT(
+            MD5(
+                NEW.tenant_id || ':' || NEW.user_id || ':' || NEW.channel || ':' ||
+                COALESCE(NEW.touchpoint_id, 'no-touchpoint')
+            ) ||
+            MD5(
+                NEW.tenant_id || ':' || NEW.user_id || ':' || NEW.channel || ':' ||
+                COALESCE(NEW.touchpoint_id, 'no-touchpoint') || ':chat'
+            ),
+            64
+        );
+        NEW.chat_session_id := resolved_session_id;
+    END IF;
+
+    INSERT INTO chat_sessions (
+        tenant_id, user_id, chat_session_id, cdp_profile_id,
+        touchpoint_id, persona_id, channel, title
+    )
+    VALUES (
+        NEW.tenant_id, NEW.user_id, resolved_session_id, NEW.cdp_profile_id,
+        NEW.touchpoint_id, NEW.persona_id, NEW.channel,
+        CASE WHEN NEW.role = 'user' THEN LEFT(NEW.message, 128) ELSE NULL END
+    )
+    ON CONFLICT (tenant_id, user_id, chat_session_id) DO UPDATE
+    SET cdp_profile_id = COALESCE(EXCLUDED.cdp_profile_id, chat_sessions.cdp_profile_id),
+        touchpoint_id = COALESCE(EXCLUDED.touchpoint_id, chat_sessions.touchpoint_id),
+        persona_id = COALESCE(EXCLUDED.persona_id, chat_sessions.persona_id),
+        channel = CASE
+            WHEN chat_sessions.channel = 'webchat' THEN EXCLUDED.channel
+            ELSE chat_sessions.channel
+        END,
+        title = COALESCE(chat_sessions.title, EXCLUDED.title),
+        updated_at = NOW();
+    RETURN NEW;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- chat_messages
--- [TENANT FIX] PK was message_hash alone (global). Now (tenant_id, message_hash).
---   CAVEAT: if message_hash is computed from message text only, two users in
---   the same tenant sending "hi" will collide. Include user_id + timestamp in
---   the hash input (or change the PK to (tenant_id, user_id, message_hash)).
--- [TENANT FIX] Removed UNIQUE (user_id, message_hash): redundant and not tenant-scoped.
--- [TENANT FIX] composite FK to customer_profile.
+-- [TENANT FIX] PK is (tenant_id, message_hash); hash input includes visitor,
+--              session, role, message, and a timestamp for concurrent writes.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS chat_messages (
     tenant_id              VARCHAR(50) NOT NULL,
     message_hash           TEXT NOT NULL,
-    user_id                VARCHAR(50) NOT NULL,
+    user_id                VARCHAR(255) NOT NULL,
+    chat_session_id        VARCHAR(64) NOT NULL,
     cdp_profile_id         VARCHAR(50),
     persona_id             VARCHAR(50),
-    touchpoint_id          VARCHAR(50),
+    touchpoint_id          VARCHAR(64),
     channel                VARCHAR(50) NOT NULL DEFAULT 'webchat',
     status                 chat_status DEFAULT 'active',
     role                   TEXT CHECK (role IN ('user', 'bot')),
     message                TEXT NOT NULL,
+    metadata               JSONB NOT NULL DEFAULT '{}'::jsonb,
     keywords               TEXT[],
     created_at             TIMESTAMPTZ DEFAULT NOW(),
     last_intent_label      VARCHAR(255),
@@ -353,12 +468,23 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     last_updated           TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (tenant_id, message_hash),
     FOREIGN KEY (tenant_id, cdp_profile_id)
-        REFERENCES customer_profile (tenant_id, cdp_profile_id) ON DELETE SET NULL (cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id)
+        ON DELETE SET NULL (cdp_profile_id),
+    FOREIGN KEY (tenant_id, user_id, chat_session_id)
+        REFERENCES chat_sessions (tenant_id, user_id, chat_session_id)
+        ON DELETE CASCADE
 );
+
+DROP TRIGGER IF EXISTS trg_chat_messages_session ON chat_messages;
+CREATE TRIGGER trg_chat_messages_session
+    BEFORE INSERT ON chat_messages
+    FOR EACH ROW EXECUTE FUNCTION ensure_chat_session_before_message();
 
 -- [TENANT FIX] tenant_id leads every index so tenant filters use the index
 CREATE INDEX IF NOT EXISTS idx_chat_messages_user_created_at
-    ON chat_messages (tenant_id, user_id, created_at DESC);
+    ON chat_messages (tenant_id, user_id, chat_session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session
+    ON chat_messages (tenant_id, user_id, chat_session_id, touchpoint_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_cdp_profile
     ON chat_messages (tenant_id, cdp_profile_id);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_tenant_role
@@ -396,8 +522,9 @@ CREATE INDEX IF NOT EXISTS chat_message_embeddings_embedding_idx
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS conversational_context (
     tenant_id         VARCHAR(50) NOT NULL,
-    user_id           VARCHAR(50) NOT NULL,
-    touchpoint_id     VARCHAR(50) NOT NULL,
+    user_id           VARCHAR(255) NOT NULL,
+    touchpoint_id     VARCHAR(64) NOT NULL,
+    chat_session_id   VARCHAR(64) NOT NULL,
     cdp_profile_id    VARCHAR(50),
     context_data      JSONB NOT NULL,
     embedding         VECTOR(768),
@@ -406,15 +533,21 @@ CREATE TABLE IF NOT EXISTS conversational_context (
     updated_by        TEXT DEFAULT 'system',
     created_at        TIMESTAMPTZ DEFAULT NOW(),
     updated_at        TIMESTAMPTZ DEFAULT NOW(),
-    PRIMARY KEY (tenant_id, user_id, touchpoint_id),
+    PRIMARY KEY (tenant_id, user_id, touchpoint_id, chat_session_id),
     FOREIGN KEY (tenant_id, cdp_profile_id)
-        REFERENCES customer_profile (tenant_id, cdp_profile_id) ON DELETE SET NULL (cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id)
+        ON DELETE SET NULL (cdp_profile_id),
+    FOREIGN KEY (tenant_id, user_id, chat_session_id)
+        REFERENCES chat_sessions (tenant_id, user_id, chat_session_id)
+        ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_context_jsonb
     ON conversational_context USING GIN (context_data jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS idx_context_cdp_profile
     ON conversational_context (tenant_id, cdp_profile_id);
+CREATE INDEX IF NOT EXISTS idx_context_session
+    ON conversational_context (tenant_id, user_id, chat_session_id, touchpoint_id);
 -- (the old idx_context_user (user_id) is dropped: the PK now covers tenant+user lookups)
 
 -- Unchanged: vector index, filtered to rows that have an embedding.
@@ -436,7 +569,7 @@ CREATE INDEX IF NOT EXISTS idx_context_intent_confident
 CREATE TABLE IF NOT EXISTS touchpoints (
     tenant_id     VARCHAR(50) NOT NULL,
     touchpoint_id VARCHAR(64) NOT NULL,
-    user_id       VARCHAR(50) NOT NULL,
+    user_id       VARCHAR(255) NOT NULL,
     latitude      DECIMAL(9, 6) CHECK (latitude BETWEEN -90 AND 90),
     longitude     DECIMAL(9, 6) CHECK (longitude BETWEEN -180 AND 180),
     geom          GEOMETRY(Point, 4326),
@@ -537,20 +670,67 @@ CREATE INDEX IF NOT EXISTS idx_touchpoints_embedding
 CREATE TABLE IF NOT EXISTS knowledge_sources (
     id          UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id   VARCHAR(50) NOT NULL,
-    user_id     VARCHAR(50) NOT NULL,
+    user_id     VARCHAR(255) NOT NULL,
     source_type knowledge_source_type DEFAULT 'other',
     name        TEXT NOT NULL,            -- e.g. 'Q3 Financial Report.pdf'
     code_name   VARCHAR(50) DEFAULT '',
     uri         TEXT,                     -- original file location (e.g. s3://bucket/file.md)
     status      processing_status NOT NULL DEFAULT 'pending',
+    visibility_scope TEXT NOT NULL DEFAULT 'internal',
+    approval_status  TEXT NOT NULL DEFAULT 'draft',
+    owner_unit       TEXT,
+    content_version  INT NOT NULL DEFAULT 1,
+    effective_from   TIMESTAMPTZ,
+    effective_until  TIMESTAMPTZ,
+    approved_by      TEXT,
+    approved_at      TIMESTAMPTZ,
+    source_record_id TEXT,
+    legal_entity_code VARCHAR(100),
+    project_id       UUID,
+    opportunity_id   UUID,
+    checksum_sha256  TEXT,
     metadata    JSONB,                    -- author, source URL, ...
     created_at  TIMESTAMPTZ DEFAULT NOW(),
     updated_at  TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE (tenant_id, id)
+    UNIQUE (tenant_id, id),
+    CHECK (visibility_scope IN ('internal', 'partner', 'public')),
+    CHECK (approval_status IN (
+        'draft', 'pending_review', 'approved', 'rejected', 'expired', 'withdrawn'
+    )),
+    CONSTRAINT knowledge_sources_tenant_nonempty_chk CHECK (btrim(tenant_id) <> ''),
+    CHECK (content_version > 0),
+    CONSTRAINT knowledge_sources_checksum_sha256_chk CHECK (
+        checksum_sha256 IS NULL
+        OR checksum_sha256 ~ '^[0-9a-fA-F]{64}$'
+    ),
+    CHECK (effective_until IS NULL OR effective_from IS NULL OR effective_until > effective_from),
+    CHECK (
+        approval_status <> 'approved'
+        OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_user_tenant ON knowledge_sources (tenant_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_status      ON knowledge_sources (tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_retrieval_scope
+    ON knowledge_sources (
+        tenant_id, status, visibility_scope, approval_status,
+        legal_entity_code, project_id, opportunity_id,
+        effective_from, effective_until
+    );
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_public_scope
+    ON knowledge_sources (
+        tenant_id, project_id, approval_status, visibility_scope,
+        effective_from, effective_until
+    )
+    WHERE status = 'active' AND visibility_scope = 'public'
+      AND approval_status = 'approved';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_source_version
+    ON knowledge_sources (tenant_id, source_record_id, content_version)
+    WHERE source_record_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_checksum_version
+    ON knowledge_sources (tenant_id, checksum_sha256, content_version)
+    WHERE checksum_sha256 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_fts
     ON knowledge_sources USING GIN (
         to_tsvector('simple'::regconfig,
@@ -572,8 +752,16 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
     chunk_sequence INT,                                  -- order within the document
     metadata       JSONB,                                -- page number, section headers, ...
     created_at     TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT knowledge_chunks_tenant_id_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT knowledge_chunks_source_sequence_key
+        UNIQUE NULLS NOT DISTINCT (tenant_id, source_id, chunk_sequence),
     FOREIGN KEY (tenant_id, source_id)
-        REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE
+        REFERENCES knowledge_sources (tenant_id, id) ON DELETE CASCADE,
+    CHECK (btrim(tenant_id) <> ''),
+    CONSTRAINT knowledge_chunks_content_not_blank_chk CHECK (btrim(content) <> ''),
+    CHECK (chunk_sequence IS NULL OR chunk_sequence >= 0),
+    CONSTRAINT knowledge_chunks_metadata_object_chk
+        CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object')
 );
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source
@@ -718,6 +906,11 @@ CREATE INDEX IF NOT EXISTS idx_weather_embedding
 CREATE TABLE IF NOT EXISTS system_users (
     id                    SERIAL PRIMARY KEY,
     tenant_id             VARCHAR(50) NOT NULL,
+    auth_provider         VARCHAR(50) NOT NULL DEFAULT 'local',
+    external_subject      TEXT,
+    employee_code         TEXT,
+    legal_entity_code     VARCHAR(100),
+    is_active             BOOLEAN NOT NULL DEFAULT TRUE,
     activation_key        VARCHAR(64),
     avatar_url            TEXT,
     creation_time         BIGINT NOT NULL,
@@ -730,7 +923,7 @@ CREATE TABLE IF NOT EXISTS system_users (
     status                INTEGER NOT NULL,
     user_email            TEXT NOT NULL,
     user_login            TEXT NOT NULL,
-    user_pass             TEXT NOT NULL,
+    user_pass             TEXT,
     access_profile_fields TEXT[],
     action_logs           TEXT[],
     in_groups             TEXT[],
@@ -742,11 +935,17 @@ CREATE TABLE IF NOT EXISTS system_users (
     CONSTRAINT check_display_name_not_empty CHECK (display_name <> ''),
     CONSTRAINT check_user_email_not_empty   CHECK (user_email <> ''),
     CONSTRAINT check_user_login_not_empty   CHECK (user_login <> ''),
-    CONSTRAINT check_user_pass_not_empty    CHECK (user_pass <> '')
+    CONSTRAINT check_user_password_by_provider CHECK (
+        (auth_provider = 'local' AND user_pass IS NOT NULL AND user_pass <> '')
+        OR (auth_provider <> 'local' AND external_subject IS NOT NULL)
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_system_users_custom_data
     ON system_users USING GIN (custom_data jsonb_path_ops);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_system_users_external_subject
+    ON system_users (tenant_id, auth_provider, external_subject)
+    WHERE external_subject IS NOT NULL;
 
 
 -- ============================================================================
@@ -784,7 +983,7 @@ CREATE TABLE IF NOT EXISTS persona_schemas (
 CREATE TABLE IF NOT EXISTS persona_consents (
     id             UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id      VARCHAR(50) NOT NULL,
-    user_id        VARCHAR(50) NOT NULL,
+    user_id        VARCHAR(255) NOT NULL,
     cdp_profile_id VARCHAR(50),
     scope_type     TEXT NOT NULL CHECK (scope_type IN ('journey', 'data_source', 'interaction')),
     scope_key      TEXT NOT NULL,                  -- e.g. 'chat_text', 'location', 'mass_reminder'
@@ -831,7 +1030,7 @@ CREATE TABLE IF NOT EXISTS persona_goals (
     tenant_id                VARCHAR(50) NOT NULL,
     goal_key                 UUID NOT NULL,            -- stable across versions
     version                  INT NOT NULL DEFAULT 1,
-    user_id                  VARCHAR(50) NOT NULL,
+    user_id                  VARCHAR(255) NOT NULL,
     cdp_profile_id           VARCHAR(50),
     schema_id                UUID NOT NULL,
     title                    TEXT NOT NULL,
@@ -866,7 +1065,7 @@ CREATE INDEX IF NOT EXISTS idx_persona_goals_user ON persona_goals (tenant_id, u
 CREATE TABLE IF NOT EXISTS persona_evidence (
     id                  UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id           VARCHAR(50) NOT NULL,
-    user_id             VARCHAR(50) NOT NULL,
+    user_id             VARCHAR(255) NOT NULL,
     goal_id             UUID,
     kind                TEXT NOT NULL CHECK (kind IN (
         'event', 'assessment', 'self_report', 'human_review',
@@ -907,7 +1106,7 @@ CREATE INDEX IF NOT EXISTS idx_persona_evidence_goal ON persona_evidence (tenant
 CREATE TABLE IF NOT EXISTS persona_states (
     id                UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id         VARCHAR(50) NOT NULL,
-    user_id           VARCHAR(50) NOT NULL,
+    user_id           VARCHAR(255) NOT NULL,
     cdp_profile_id    VARCHAR(50),
     goal_id           UUID,
     schema_id         UUID NOT NULL,
@@ -966,8 +1165,8 @@ CREATE TABLE IF NOT EXISTS persona_gap_snapshots (
 CREATE TABLE IF NOT EXISTS persona_contexts (
     id            UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id     VARCHAR(50) NOT NULL,
-    user_id       VARCHAR(50) NOT NULL,
-    touchpoint_id VARCHAR(50),
+    user_id       VARCHAR(255) NOT NULL,
+    touchpoint_id VARCHAR(64),
     context_type  TEXT NOT NULL,                 -- 'availability','device','mobility','stage','budget' ...
     value         JSONB NOT NULL,
     source        TEXT NOT NULL DEFAULT 'self_report',
@@ -995,7 +1194,8 @@ CREATE TABLE IF NOT EXISTS recommendation_items (
         'explain', 'resource', 'place', 'practice', 'schedule_adjust',
         'ask_question', 'human_handoff', 'no_action')),
     ref_table         TEXT CHECK (ref_table IS NULL OR ref_table IN (
-        'knowledge_sources', 'knowledge_chunks', 'geo_places')),
+        'knowledge_sources', 'knowledge_chunks', 'geo_places',
+        'real_estate_projects', 'real_estate_units')),
     ref_id            UUID,
     title             TEXT NOT NULL,
     target_dims       TEXT[] NOT NULL DEFAULT '{}',
@@ -1020,8 +1220,8 @@ CREATE INDEX IF NOT EXISTS idx_reco_items_embedding
 CREATE TABLE IF NOT EXISTS recommendation_decisions (
     id               UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id        VARCHAR(50) NOT NULL,
-    user_id          VARCHAR(50) NOT NULL,
-    touchpoint_id    VARCHAR(50),
+    user_id          VARCHAR(255) NOT NULL,
+    touchpoint_id    VARCHAR(64),
     state_id         UUID,
     goal_id          UUID,
     context_ids      UUID[] NOT NULL DEFAULT '{}',
@@ -1069,12 +1269,695 @@ CREATE INDEX IF NOT EXISTS idx_reco_outcomes_decision
 
 
 -- ============================================================================
--- 10. updated_at / last_updated TRIGGERS
+-- 10. REAL ESTATE / INVESTMENT / EXECUTIVE OPERATIONS
+-- Fresh-install domain model. Existing customer, chat, knowledge, consent and
+-- recommendation tables remain the shared interaction and evidence layer.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS real_estate_projects (
+    id                    UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id             VARCHAR(50) NOT NULL,
+    project_code          VARCHAR(100) NOT NULL,
+    legal_entity_code     VARCHAR(100),
+    name                  TEXT NOT NULL,
+    project_type          VARCHAR(50),
+    status                VARCHAR(30) NOT NULL DEFAULT 'draft',
+    address               TEXT,
+    district              TEXT,
+    city                  TEXT,
+    region_id             TEXT,
+    latitude              NUMERIC(9, 6),
+    longitude             NUMERIC(9, 6),
+    geom                  GEOMETRY(Point, 4326),
+    description           TEXT,
+    attributes            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    sales_approval_status VARCHAR(30) NOT NULL DEFAULT 'draft',
+    published_at          TIMESTAMPTZ,
+    source_system         TEXT,
+    source_record_id      TEXT,
+    source_updated_at     TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, project_code),
+    CHECK (
+        (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
+        OR (latitude IS NOT NULL AND longitude IS NOT NULL AND geom IS NOT NULL)
+    ),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    CHECK (status IN ('draft', 'planning', 'selling', 'under_review', 'completed', 'archived')),
+    CHECK (sales_approval_status IN ('draft', 'pending_review', 'approved', 'suspended', 'withdrawn'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_real_estate_projects_scope
+    ON real_estate_projects (tenant_id, legal_entity_code, status, sales_approval_status);
+CREATE INDEX IF NOT EXISTS idx_real_estate_projects_geom
+    ON real_estate_projects USING GIST (geom);
+
+CREATE TABLE IF NOT EXISTS real_estate_units (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    project_id        UUID NOT NULL,
+    unit_code         VARCHAR(100) NOT NULL,
+    block_code        VARCHAR(50),
+    floor_number      INT,
+    unit_type         VARCHAR(50),
+    bedroom_count     SMALLINT,
+    bathroom_count    SMALLINT,
+    net_area_m2       NUMERIC(12, 2),
+    gross_area_m2     NUMERIC(12, 2),
+    orientation       TEXT,
+    view_description  TEXT,
+    list_price        NUMERIC(18, 2),
+    currency          VARCHAR(10) NOT NULL DEFAULT 'VND',
+    price_version     INT NOT NULL DEFAULT 1,
+    inventory_status  VARCHAR(30) NOT NULL DEFAULT 'draft',
+    status_as_of      TIMESTAMPTZ NOT NULL,
+    is_public         BOOLEAN NOT NULL DEFAULT FALSE,
+    attributes        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    source_system     TEXT,
+    source_record_id  TEXT,
+    source_updated_at TIMESTAMPTZ,
+    version           INT NOT NULL DEFAULT 1,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, project_id, unit_code),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    CHECK (net_area_m2 IS NULL OR net_area_m2 > 0),
+    CHECK (gross_area_m2 IS NULL OR gross_area_m2 > 0),
+    CHECK (list_price IS NULL OR list_price >= 0),
+    CHECK (price_version > 0 AND version > 0),
+    CHECK (inventory_status IN (
+        'draft', 'available', 'hold', 'reserved', 'booking',
+        'contracted', 'sold', 'blocked', 'withdrawn'
+    ))
+);
+
+CREATE INDEX IF NOT EXISTS idx_real_estate_units_public
+    ON real_estate_units (tenant_id, project_id, inventory_status, status_as_of)
+    WHERE is_public;
+CREATE INDEX IF NOT EXISTS idx_real_estate_units_code
+    ON real_estate_units (tenant_id, unit_code);
+
+CREATE TABLE IF NOT EXISTS access_grants (
+    id                    UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id             VARCHAR(50) NOT NULL,
+    principal_subject     TEXT NOT NULL,
+    resource_type         VARCHAR(50) NOT NULL,
+    resource_id           UUID,
+    legal_entity_code VARCHAR(100),
+    project_id            UUID,
+    role                  VARCHAR(50) NOT NULL,
+    permissions           TEXT[] NOT NULL,
+    valid_from            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until           TIMESTAMPTZ,
+    granted_by            TEXT,
+    revoked_at            TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    CHECK (cardinality(permissions) > 0),
+    CHECK (valid_until IS NULL OR valid_until > valid_from),
+    CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
+);
+
+CREATE INDEX IF NOT EXISTS idx_access_grants_principal
+    ON access_grants (
+        tenant_id, principal_subject, resource_type, legal_entity_code, project_id, valid_from DESC
+    );
+
+CREATE TABLE IF NOT EXISTS ai_work_runs (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    work_type           VARCHAR(50) NOT NULL,
+    resource_type       VARCHAR(50) NOT NULL,
+    resource_id         UUID NOT NULL,
+    external_run_id     TEXT,
+    requested_by        TEXT NOT NULL,
+    idempotency_key     TEXT,
+    input_snapshot_hash TEXT NOT NULL,
+    model_provider      TEXT,
+    model_name          TEXT,
+    prompt_version      TEXT,
+    policy_version      TEXT,
+    status              VARCHAR(30) NOT NULL DEFAULT 'queued',
+    progress            SMALLINT NOT NULL DEFAULT 0,
+    error_code          TEXT,
+    error_detail        TEXT,
+    started_at          TIMESTAMPTZ,
+    completed_at        TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    CHECK (work_type IN (
+        'investment_analysis', 'executive_brief', 'knowledge_ingestion', 'lead_handoff'
+    )),
+    CHECK (status IN (
+        'queued', 'running', 'needs_input', 'ready_for_review',
+        'failed', 'cancelled', 'completed', 'superseded'
+    )),
+    CHECK (progress BETWEEN 0 AND 100),
+    CHECK (completed_at IS NULL OR started_at IS NULL OR completed_at >= started_at)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_work_runs_idempotency
+    ON ai_work_runs (tenant_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_work_runs_external
+    ON ai_work_runs (tenant_id, external_run_id)
+    WHERE external_run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ai_work_runs_resource
+    ON ai_work_runs (tenant_id, resource_type, resource_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS investment_opportunities (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    project_id          UUID,
+    opportunity_code    VARCHAR(100) NOT NULL,
+    legal_entity_code   VARCHAR(100) NOT NULL,
+    name                TEXT NOT NULL,
+    address             TEXT NOT NULL,
+    latitude            NUMERIC(9, 6),
+    longitude           NUMERIC(9, 6),
+    geom                GEOMETRY(Point, 4326),
+    land_area_m2        NUMERIC(14, 2),
+    asking_price        NUMERIC(20, 2),
+    currency            VARCHAR(10) NOT NULL DEFAULT 'VND',
+    owner_subject       TEXT NOT NULL,
+    owner_unit          TEXT NOT NULL,
+    status              VARCHAR(30) NOT NULL DEFAULT 'new',
+    verification_status VARCHAR(30) NOT NULL DEFAULT 'unverified',
+    source_system       TEXT,
+    source_record_id    TEXT,
+    attributes          JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, opportunity_code),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    CHECK (
+        (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
+        OR (latitude IS NOT NULL AND longitude IS NOT NULL AND geom IS NOT NULL)
+    ),
+    CHECK (land_area_m2 IS NULL OR land_area_m2 > 0),
+    CHECK (asking_price IS NULL OR asking_price >= 0),
+    CHECK (status IN (
+        'new', 'screening', 'needs_input', 'ready_for_review',
+        'rejected', 'approved', 'converted', 'archived'
+    )),
+    CHECK (verification_status IN (
+        'unverified', 'partially_verified', 'verified', 'conflicting', 'stale'
+    ))
+);
+
+CREATE INDEX IF NOT EXISTS idx_investment_opportunities_owner
+    ON investment_opportunities (tenant_id, owner_subject, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_investment_opportunities_geom
+    ON investment_opportunities USING GIST (geom);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'fk_knowledge_sources_legal_entity'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT fk_knowledge_sources_legal_entity
+            FOREIGN KEY (tenant_id, legal_entity_code)
+            REFERENCES legal_entities (tenant_id, legal_entity_code);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'system_users'::regclass
+          AND conname = 'fk_system_users_legal_entity'
+    ) THEN
+        ALTER TABLE system_users
+            ADD CONSTRAINT fk_system_users_legal_entity
+            FOREIGN KEY (tenant_id, legal_entity_code)
+            REFERENCES legal_entities (tenant_id, legal_entity_code);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'fk_knowledge_sources_project'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT fk_knowledge_sources_project
+            FOREIGN KEY (tenant_id, project_id)
+            REFERENCES real_estate_projects (tenant_id, id);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'fk_knowledge_sources_opportunity'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT fk_knowledge_sources_opportunity
+            FOREIGN KEY (tenant_id, opportunity_id)
+            REFERENCES investment_opportunities (tenant_id, id);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'transactional_context'::regclass
+          AND conname = 'fk_transactional_context_project'
+    ) THEN
+        ALTER TABLE transactional_context
+            ADD CONSTRAINT fk_transactional_context_project
+            FOREIGN KEY (tenant_id, project_id)
+            REFERENCES real_estate_projects (tenant_id, id);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'transactional_context'::regclass
+          AND conname = 'fk_transactional_context_unit'
+    ) THEN
+        ALTER TABLE transactional_context
+            ADD CONSTRAINT fk_transactional_context_unit
+            FOREIGN KEY (tenant_id, unit_id)
+            REFERENCES real_estate_units (tenant_id, id);
+    END IF;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS investment_scenarios (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    opportunity_id      UUID NOT NULL,
+    scenario_code       VARCHAR(50) NOT NULL,
+    version             INT NOT NULL DEFAULT 1,
+    calculation_version TEXT NOT NULL,
+    assumptions         JSONB NOT NULL,
+    results             JSONB NOT NULL,
+    currency            VARCHAR(10) NOT NULL DEFAULT 'VND',
+    input_evidence_ids  UUID[] NOT NULL DEFAULT '{}',
+    status              VARCHAR(30) NOT NULL DEFAULT 'draft',
+    calculated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by          TEXT NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, opportunity_id, scenario_code, version),
+    FOREIGN KEY (tenant_id, opportunity_id)
+        REFERENCES investment_opportunities (tenant_id, id),
+    CHECK (version > 0),
+    CHECK (status IN ('draft', 'review', 'approved', 'rejected', 'superseded'))
+);
+
+CREATE TABLE IF NOT EXISTS investment_reports (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    opportunity_id      UUID NOT NULL,
+    version             INT NOT NULL DEFAULT 1,
+    analysis_run_id     UUID,
+    status              VARCHAR(30) NOT NULL DEFAULT 'draft',
+    title               TEXT NOT NULL,
+    content             JSONB NOT NULL,
+    citation_ids        UUID[] NOT NULL DEFAULT '{}',
+    source_snapshot     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    quality_summary     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    generated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    submitted_by        TEXT,
+    submitted_at       TIMESTAMPTZ,
+    reviewed_by         TEXT,
+    reviewed_at         TIMESTAMPTZ,
+    approved_by         TEXT,
+    approved_at         TIMESTAMPTZ,
+    rejection_reason    TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, opportunity_id, version),
+    FOREIGN KEY (tenant_id, opportunity_id)
+        REFERENCES investment_opportunities (tenant_id, id),
+    FOREIGN KEY (tenant_id, analysis_run_id)
+        REFERENCES ai_work_runs (tenant_id, id),
+    CHECK (version > 0),
+    CHECK (status IN ('draft', 'ready_for_review', 'approved', 'rejected', 'superseded')),
+    CHECK (status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS business_metric_definitions (
+    id                    UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id             VARCHAR(50) NOT NULL,
+    metric_code           VARCHAR(100) NOT NULL,
+    name                  TEXT NOT NULL,
+    category              VARCHAR(50),
+    unit                  VARCHAR(30),
+    direction             VARCHAR(20),
+    aggregation_rule      JSONB NOT NULL,
+    freshness_sla_minutes INT,
+    owner_unit            TEXT,
+    source_systems        TEXT[] NOT NULL DEFAULT '{}',
+    status                VARCHAR(20) NOT NULL DEFAULT 'active',
+    version               INT NOT NULL DEFAULT 1,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, metric_code, version),
+    CHECK (version > 0),
+    CHECK (freshness_sla_minutes IS NULL OR freshness_sla_minutes > 0),
+    CHECK (status IN ('draft', 'active', 'retired')),
+    CHECK (direction IS NULL OR direction IN ('higher', 'lower', 'target', 'none'))
+);
+
+CREATE TABLE IF NOT EXISTS business_metric_values (
+    id                    UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id             VARCHAR(50) NOT NULL,
+    metric_definition_id  UUID NOT NULL,
+    period_type           VARCHAR(20) NOT NULL,
+    period_start          DATE NOT NULL,
+    period_end            DATE NOT NULL,
+    legal_entity_code     VARCHAR(100),
+    project_id            UUID,
+    value                 NUMERIC(20, 6),
+    target_value          NUMERIC(20, 6),
+    previous_value        NUMERIC(20, 6),
+    unit                  VARCHAR(30),
+    currency              VARCHAR(10),
+    data_status           VARCHAR(20) NOT NULL,
+    quality_status        VARCHAR(20) NOT NULL,
+    as_of                 TIMESTAMPTZ NOT NULL,
+    source_system         TEXT NOT NULL,
+    source_record_id      TEXT NOT NULL,
+    source_updated_at     TIMESTAMPTZ NOT NULL,
+    ingested_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    snapshot_version      INT NOT NULL DEFAULT 1,
+    lineage               JSONB NOT NULL DEFAULT '{}'::jsonb,
+    UNIQUE (tenant_id, id),
+    UNIQUE NULLS NOT DISTINCT (
+        tenant_id, metric_definition_id, period_type, period_start, period_end,
+        legal_entity_code, project_id, source_system, source_record_id, snapshot_version
+    ),
+    FOREIGN KEY (tenant_id, metric_definition_id)
+        REFERENCES business_metric_definitions (tenant_id, id),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    CHECK (period_end >= period_start),
+    CHECK (snapshot_version > 0),
+    CHECK (data_status IN ('final', 'provisional', 'forecast', 'missing', 'restated')),
+    CHECK (quality_status IN ('fresh', 'stale', 'partial', 'conflict', 'failed'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_business_metric_values_scope
+    ON business_metric_values (
+        tenant_id, legal_entity_code, project_id, period_start DESC, as_of DESC
+    );
+CREATE INDEX IF NOT EXISTS idx_business_metric_values_latest
+    ON business_metric_values (
+        tenant_id, metric_definition_id, project_id, source_system,
+        snapshot_version DESC, source_updated_at DESC
+    );
+
+CREATE TABLE IF NOT EXISTS executive_briefs (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    brief_date          DATE NOT NULL,
+    audience_role       VARCHAR(100) NOT NULL,
+    legal_entity_code   VARCHAR(100),
+    project_id          UUID,
+    version             INT NOT NULL DEFAULT 1,
+    status              VARCHAR(30) NOT NULL DEFAULT 'generating',
+    title               TEXT NOT NULL,
+    content             JSONB NOT NULL,
+    source_snapshot     JSONB NOT NULL,
+    quality_summary     JSONB NOT NULL,
+    generated_by_run_id UUID,
+    generated_at        TIMESTAMPTZ,
+    reviewed_by         TEXT,
+    reviewed_at         TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE NULLS NOT DISTINCT (
+        tenant_id, brief_date, audience_role, legal_entity_code, project_id, version
+    ),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, legal_entity_code)
+        REFERENCES legal_entities (tenant_id, legal_entity_code),
+    FOREIGN KEY (tenant_id, generated_by_run_id)
+        REFERENCES ai_work_runs (tenant_id, id),
+    CHECK (version > 0),
+    CHECK (status IN ('generating', 'ready', 'published', 'failed', 'superseded'))
+);
+
+CREATE TABLE IF NOT EXISTS management_actions (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    brief_id            UUID,
+    project_id          UUID,
+    metric_value_id     UUID,
+    title               TEXT NOT NULL,
+    description         TEXT,
+    owner_subject       TEXT NOT NULL,
+    owner_unit          TEXT,
+    priority            VARCHAR(20) NOT NULL DEFAULT 'medium',
+    status              VARCHAR(30) NOT NULL DEFAULT 'open',
+    due_at              TIMESTAMPTZ,
+    source_ref          JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by          TEXT NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at         TIMESTAMPTZ,
+    resolution          TEXT,
+    external_system     TEXT,
+    external_task_id    TEXT,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, brief_id)
+        REFERENCES executive_briefs (tenant_id, id),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, metric_value_id)
+        REFERENCES business_metric_values (tenant_id, id),
+    CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+    CHECK (status IN ('open', 'assigned', 'in_progress', 'blocked', 'resolved', 'cancelled')),
+    CHECK (status <> 'resolved' OR (resolved_at IS NOT NULL AND resolution IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS sales_leads (
+    id                     UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id              VARCHAR(50) NOT NULL,
+    cdp_profile_id         VARCHAR(50),
+    visitor_id             VARCHAR(255),
+    chat_session_id        VARCHAR(64),
+    project_id             UUID,
+    unit_id                UUID,
+    source_channel         VARCHAR(50) NOT NULL,
+    source_campaign        TEXT,
+    requirements           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    budget_band            TEXT,
+    preferred_contact_time TEXT,
+    status                 VARCHAR(30) NOT NULL DEFAULT 'new',
+    qualification_status   VARCHAR(30),
+    assigned_owner_subject TEXT,
+    assigned_team          TEXT,
+    consent_id             UUID,
+    duplicate_group_id     UUID,
+    duplicate_status       VARCHAR(30) NOT NULL DEFAULT 'unchecked',
+    first_response_at      TIMESTAMPTZ,
+    handoff_at             TIMESTAMPTZ,
+    accepted_at            TIMESTAMPTZ,
+    closed_at              TIMESTAMPTZ,
+    close_reason           TEXT,
+    source_record_id       TEXT,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, cdp_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id),
+    FOREIGN KEY (tenant_id, project_id)
+        REFERENCES real_estate_projects (tenant_id, id),
+    FOREIGN KEY (tenant_id, unit_id)
+        REFERENCES real_estate_units (tenant_id, id),
+    FOREIGN KEY (tenant_id, consent_id)
+        REFERENCES persona_consents (tenant_id, id),
+    FOREIGN KEY (tenant_id, visitor_id, chat_session_id)
+        REFERENCES chat_sessions (tenant_id, user_id, chat_session_id),
+    CHECK (
+        (visitor_id IS NULL AND chat_session_id IS NULL)
+        OR (visitor_id IS NOT NULL AND chat_session_id IS NOT NULL)
+    ),
+    CHECK (status IN (
+        'new', 'contacted', 'qualified', 'assigned', 'meeting',
+        'viewing', 'proposal', 'won', 'lost', 'closed'
+    )),
+    CHECK (duplicate_status IN ('unchecked', 'unique', 'possible_duplicate', 'confirmed_duplicate'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_leads_assignment
+    ON sales_leads (tenant_id, assigned_owner_subject, status, handoff_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sales_leads_project
+    ON sales_leads (tenant_id, project_id, unit_id, status);
+CREATE INDEX IF NOT EXISTS idx_sales_leads_duplicate
+    ON sales_leads (tenant_id, duplicate_group_id, duplicate_status);
+
+CREATE TABLE IF NOT EXISTS domain_audit_events (
+    id             UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id      VARCHAR(50) NOT NULL,
+    actor_subject  TEXT NOT NULL,
+    action         VARCHAR(100) NOT NULL,
+    entity_type    VARCHAR(100) NOT NULL,
+    entity_id      UUID NOT NULL,
+    request_id     TEXT,
+    work_run_id    UUID,
+    before_hash    TEXT,
+    after_hash     TEXT,
+    detail         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    occurred_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, work_run_id)
+        REFERENCES ai_work_runs (tenant_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_domain_audit_events_entity
+    ON domain_audit_events (tenant_id, entity_type, entity_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_domain_audit_events_actor
+    ON domain_audit_events (tenant_id, actor_subject, occurred_at DESC);
+
+-- The public chat surface must query these views. They contain no private
+-- inventory, internal documents, investment opportunities or executive data.
+CREATE OR REPLACE VIEW public_real_estate_projects
+WITH (security_invoker = true) AS
+SELECT
+    tenant_id, id, project_code, name, project_type, status, address,
+    district, city, region_id, latitude, longitude, description,
+    published_at, source_system, source_updated_at, attributes
+FROM real_estate_projects
+WHERE sales_approval_status = 'approved'
+  AND status IN ('planning', 'selling', 'under_review', 'completed');
+
+CREATE OR REPLACE VIEW public_real_estate_units
+WITH (security_invoker = true) AS
+SELECT
+    u.tenant_id, u.id, u.project_id, p.project_code, u.unit_code,
+    u.block_code, u.floor_number, u.unit_type, u.bedroom_count,
+    u.bathroom_count, u.net_area_m2, u.gross_area_m2, u.orientation,
+    u.view_description, u.list_price, u.currency, u.price_version,
+    u.inventory_status, u.status_as_of, u.source_updated_at, u.attributes
+FROM real_estate_units AS u
+JOIN public_real_estate_projects AS p
+  ON p.tenant_id = u.tenant_id AND p.id = u.project_id
+WHERE u.is_public
+  AND u.inventory_status IN ('available', 'hold');
+
+CREATE OR REPLACE VIEW public_project_knowledge
+WITH (security_invoker = true) AS
+SELECT
+    ks.tenant_id,
+    ks.project_id,
+    kc.id AS chunk_id,
+    ks.id AS source_id,
+    ks.name AS source_name,
+    ks.uri,
+    ks.content_version,
+    ks.effective_from,
+    ks.effective_until,
+    kc.chunk_sequence,
+    kc.content,
+    kc.metadata,
+    kc.embedding,
+    ks.visibility_scope,
+    ks.approval_status,
+    ks.opportunity_id,
+    ks.legal_entity_code
+FROM knowledge_sources AS ks
+JOIN knowledge_chunks AS kc
+  ON kc.tenant_id = ks.tenant_id AND kc.source_id = ks.id
+WHERE ks.status = 'active'
+  AND ks.visibility_scope = 'public'
+  AND ks.approval_status = 'approved'
+  AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+  AND (ks.effective_until IS NULL OR ks.effective_until >= NOW());
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'knowledge_sources_tenant_nonempty_chk'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT knowledge_sources_tenant_nonempty_chk
+            CHECK (btrim(tenant_id) <> '');
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'knowledge_sources_checksum_sha256_chk'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT knowledge_sources_checksum_sha256_chk
+            CHECK (
+                checksum_sha256 IS NULL
+                OR checksum_sha256 ~ '^[0-9a-fA-F]{64}$'
+            );
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_tenant_id_id_key'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_tenant_id_id_key
+            UNIQUE (tenant_id, id);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_source_sequence_key'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_source_sequence_key
+            UNIQUE NULLS NOT DISTINCT (tenant_id, source_id, chunk_sequence);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_content_not_blank_chk'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_content_not_blank_chk
+            CHECK (btrim(content) <> '');
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'knowledge_chunks'::regclass
+          AND conname = 'knowledge_chunks_metadata_object_chk'
+    ) THEN
+        ALTER TABLE knowledge_chunks
+            ADD CONSTRAINT knowledge_chunks_metadata_object_chk
+            CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object');
+    END IF;
+END
+$$;
+
+
+-- ============================================================================
+-- 11. updated_at / last_updated TRIGGERS
 -- ============================================================================
 DROP TRIGGER IF EXISTS trg_chat_messages_timestamp ON chat_messages;
 CREATE TRIGGER trg_chat_messages_timestamp          -- [FIX] uses set_last_updated()
     BEFORE UPDATE ON chat_messages
     FOR EACH ROW EXECUTE FUNCTION set_last_updated();
+
+DROP TRIGGER IF EXISTS trg_chat_sessions_timestamp ON chat_sessions;
+CREATE TRIGGER trg_chat_sessions_timestamp
+    BEFORE UPDATE ON chat_sessions
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
 
 DROP TRIGGER IF EXISTS trg_places_timestamp ON geo_places;
 CREATE TRIGGER trg_places_timestamp
@@ -1101,16 +1984,41 @@ CREATE TRIGGER trg_reco_items_timestamp
     BEFORE UPDATE ON recommendation_items
     FOR EACH ROW EXECUTE FUNCTION update_timestamp();
 
+DO $$
+DECLARE
+    table_name TEXT;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY[
+        'legal_entities',
+        'real_estate_projects',
+        'real_estate_units',
+        'ai_work_runs',
+        'investment_opportunities',
+        'business_metric_definitions',
+        'management_actions',
+        'sales_leads'
+    ]
+    LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_timestamp ON %I', table_name, table_name);
+        EXECUTE format(
+            'CREATE TRIGGER trg_%I_timestamp BEFORE UPDATE ON %I
+             FOR EACH ROW EXECUTE FUNCTION update_timestamp()',
+            table_name, table_name
+        );
+    END LOOP;
+END
+$$;
+
 
 -- ============================================================================
--- 11. OPTIONAL: ROW-LEVEL SECURITY (database-enforced tenant isolation)
+-- 12. ROW-LEVEL SECURITY (database-enforced tenant isolation)
 -- ============================================================================
 -- Composite keys stop cross-tenant REFERENCES; RLS stops cross-tenant READS caused
 -- by a forgotten "WHERE tenant_id = ..." in application code.
 --
 -- Usage: the app runs, per transaction:   SET LOCAL app.tenant_id = 'acme';
--- RLS does not apply to superusers / BYPASSRLS roles: connect as a normal app role.
--- Nothing below is enabled until you uncomment the calls at the bottom.
+-- RLS does not apply to superusers / BYPASSRLS roles. Production must connect
+-- using a non-superuser app role and set app.tenant_id inside each transaction.
 -- ============================================================================
 CREATE OR REPLACE FUNCTION enable_tenant_rls(p_table REGCLASS, p_allow_global BOOLEAN DEFAULT FALSE)
 RETURNS VOID LANGUAGE plpgsql AS $$
@@ -1129,16 +2037,36 @@ BEGIN
 END;
 $$;
 
--- Per-tenant tables:
--- SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
---   'customer_profile','customer_metrics','tenant_metrics_config','transactional_context',
---   'chat_messages','chat_message_embeddings','conversational_context','touchpoints',
---   'knowledge_sources','knowledge_chunks','system_users',
---   'persona_schemas','persona_consents','persona_goals','persona_evidence','persona_states',
---   'persona_gap_snapshots','persona_contexts','recommendation_items',
---   'recommendation_decisions','recommendation_outcomes'
--- ]::text[]) AS t;
---
--- Shared reference tables (readable by every tenant):
--- SELECT enable_tenant_rls('geo_places', TRUE);
--- SELECT enable_tenant_rls('weather_data', TRUE);
+-- Per-tenant tables. The application must set app.tenant_id for every
+-- transaction. The API derives that value from the authenticated principal;
+-- public Demo 3 uses a server-configured public tenant, never a request value.
+SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
+  'legal_entities','customer_profile','customer_metrics','tenant_metrics_config','transactional_context',
+  'page_index','chat_sessions','chat_messages','chat_message_embeddings',
+  'conversational_context','touchpoints',
+  'system_users','persona_schemas','persona_consents','persona_goals',
+  'persona_evidence','persona_states','persona_gap_snapshots','persona_contexts',
+  'recommendation_items','recommendation_decisions','recommendation_outcomes',
+  'real_estate_projects','real_estate_units','access_grants','ai_work_runs',
+  'investment_opportunities','investment_scenarios','investment_reports',
+  'business_metric_definitions','business_metric_values','executive_briefs',
+  'management_actions','sales_leads','domain_audit_events'
+]::text[]) AS t;
+
+-- Shared reference tables are readable in addition to the active tenant.
+SELECT enable_tenant_rls('geo_places', TRUE);
+SELECT enable_tenant_rls('weather_data', TRUE);
+SELECT enable_tenant_rls('knowledge_sources', TRUE);
+SELECT enable_tenant_rls('knowledge_chunks', TRUE);
+
+-- Prevent future application changes from accidentally exporting private data
+-- through the public views. These checks also document the public contract.
+DO $$
+BEGIN
+    IF to_regclass('public.public_real_estate_projects') IS NULL
+       OR to_regclass('public.public_real_estate_units') IS NULL
+       OR to_regclass('public.public_project_knowledge') IS NULL THEN
+        RAISE EXCEPTION 'Public real-estate views were not created.';
+    END IF;
+END
+$$;

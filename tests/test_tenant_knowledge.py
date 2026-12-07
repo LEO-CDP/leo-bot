@@ -1,0 +1,1112 @@
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
+
+from leoai.tenant_knowledge_models import (
+    GovernanceAction,
+    GovernanceTransitionRequest,
+    TenantIdentity,
+)
+from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
+from leoai.enterprise_chat_cache import EnterpriseChatCache
+from leoai.tenant_knowledge_repository import (
+    ResourceQueryBuilder,
+    TenantKnowledgeRepository,
+    async_database_url,
+)
+from leoai.tenant_knowledge_service import (
+    EnterpriseChatService,
+    TenantKnowledgeService,
+)
+from leobot_router import leobot_admin_router as admin_routes
+from leobot_router.leobot_tenant_knowledge_router import router
+from leobot_router.leobot_admin_router import require_authenticated_admin
+
+
+def principal():
+    return {
+        "session_id": "test-session",
+        "subject": "admin@example.test",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "CEO"],
+    }
+
+
+def tenant_identity():
+    return TenantIdentity(
+        tenant_id="enterprise",
+        subject="admin@example.test",
+        roles=["leo-admin", "CEO"],
+    )
+
+
+def make_app():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = principal
+    return app
+
+
+def test_governance_contract_requires_visibility_for_set_action():
+    with pytest.raises(ValueError, match="visibility_scope"):
+        GovernanceTransitionRequest(action=GovernanceAction.SET_VISIBILITY)
+
+    request = GovernanceTransitionRequest(
+        action=GovernanceAction.SET_VISIBILITY,
+        visibility_scope="partner",
+    )
+    assert request.visibility_scope == "partner"
+
+
+def test_sqlalchemy_uses_asyncpg_database_driver():
+    url = async_database_url("postgresql+psycopg://user:secret@localhost/leo360")
+    assert url.startswith("postgresql+asyncpg://")
+    assert "user:secret@localhost" in url
+
+
+@pytest.mark.asyncio
+async def test_repository_sets_transaction_local_tenant_context():
+    captured: dict[str, Any] = {}
+
+    class Result:
+        pass
+
+    class SessionTransaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def begin(self):
+            return SessionTransaction()
+
+        async def execute(self, statement, parameters=None):
+            captured["statement"] = str(statement)
+            captured["parameters"] = parameters
+            captured["compiled_parameters"] = statement.compile(
+                dialect=postgresql.dialect()
+            ).params
+            return Result()
+
+    session = Session()
+    repository = TenantKnowledgeRepository(session_factory=lambda: session)
+
+    async with repository.transaction("enterprise") as unit:
+        assert unit.session is session
+
+    assert "set_config(" in captured["statement"]
+    assert "app.tenant_id" in captured["compiled_parameters"].values()
+    assert "enterprise" in captured["compiled_parameters"].values()
+    assert True in captured["compiled_parameters"].values()
+
+
+@pytest.mark.asyncio
+async def test_enterprise_vector_query_compiles_all_bind_parameters():
+    captured: dict[str, Any] = {}
+
+    class Rows:
+        def mappings(self):
+            return []
+
+    class Unit:
+        session = SimpleNamespace()
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def execute(self, statement, parameters):
+            captured["statement"] = statement
+            captured["parameters"] = parameters
+            return Rows()
+
+    class SessionTransaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    repository = TenantKnowledgeRepository(session_factory=lambda: Session())
+
+    @asynccontextmanager
+    async def transaction(_tenant_id):
+        session = Session()
+        session.begin = SessionTransaction
+        yield SimpleNamespace(session=session)
+
+    repository.transaction = transaction
+    result = await repository.retrieve_enterprise_chunks(
+        "enterprise",
+        [1.0] + [0.0] * 767,
+        "River Park inventory",
+    )
+
+    compiled = str(
+        captured["statement"].compile(dialect=PGDialect_asyncpg())
+    )
+    assert result == []
+    assert ":query_vector" not in compiled
+    assert ":search_text" not in compiled
+    assert "CAST($" in compiled
+    assert captured["parameters"]["search_text"] == "River Park inventory"
+
+
+@pytest.mark.asyncio
+async def test_tenant_list_uses_authenticated_tenant_and_server_filter():
+    captured: dict[str, Any] = {}
+    record_id = uuid4()
+
+    class Repository(TenantKnowledgeRepository):
+        def __init__(self):
+            pass
+
+        async def list_records(self, tenant_id, resource, **kwargs):
+            captured.update(
+                tenant_id=tenant_id,
+                resource=resource,
+                **kwargs,
+            )
+            return (
+                [
+                    {
+                        "id": record_id,
+                        "legal_entity_code": "ENT-01",
+                        "legal_name": "Enterprise One",
+                        "status": "active",
+                    }
+                ],
+                1,
+                {"status": "active"},
+            )
+
+    result = await TenantKnowledgeService(Repository()).list_records(
+        tenant_identity(),
+        "legal-entities",
+        search="Enterprise",
+        filters={"status": "active"},
+    )
+
+    assert captured["tenant_id"] == "enterprise"
+    assert captured["resource"] == "legal-entities"
+    assert captured["search"] == "Enterprise"
+    assert captured["filters"] == {"status": "active"}
+    assert result.total == 1
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_is_grounded_and_tenant_scoped():
+    captured: dict[str, Any] = {}
+    record_id = uuid4()
+
+    class Vector:
+        def tolist(self):
+            return [1.0] + [0.0] * 767
+
+    class Embedding:
+        def encode(self, question, *, normalize_embeddings):
+            captured["question"] = question
+            assert normalize_embeddings is True
+            return Vector()
+
+    class Repository:
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query
+        ):
+            captured["chunk_tenant"] = tenant_id
+            captured["retrieval_query"] = query
+            assert len(embedding) == 768
+            return [
+                {
+                    "id": uuid4(),
+                    "content": "Approved board paper: River Park has 12 units available.",
+                    "source_name": "Board inventory report",
+                    "uri": "internal://board-report",
+                }
+            ]
+
+        async def search_enterprise_records(self, tenant_id, resource, terms, *, limit):
+            captured.setdefault("record_calls", []).append(
+                (tenant_id, resource, terms, limit)
+            )
+            if resource == "projects":
+                return [
+                    {
+                        "id": record_id,
+                        "name": "River Park",
+                        "status": "selling",
+                    }
+                ]
+            return []
+
+        async def overview(self, tenant_id):
+            captured["overview_tenant"] = tenant_id
+            return SimpleNamespace(
+                counts={"projects": 1, "active_units": 12}
+            )
+
+        async def executive_brief(self, tenant_id):
+            return (None, [])
+
+        async def investment_pipeline(self, tenant_id):
+            return []
+
+        async def project_performance(self, tenant_id):
+            return [
+                {
+                    "id": record_id,
+                    "name": "River Park",
+                    "metrics": [],
+                }
+            ]
+
+        async def enterprise_metric_values(self, tenant_id):
+            return [
+                {
+                    "metric_code": "SALES_CONVERSION",
+                    "value": 18.5,
+                    "target_value": 20,
+                    "unit": "percent",
+                }
+            ]
+
+    class Client:
+        def generate_content(self, prompt, **kwargs):
+            captured["prompt"] = prompt
+            captured["generation_kwargs"] = kwargs
+            return "River Park has 12 available units [E1]."
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            captured["cache_lookup"] = (tenant_id, payload)
+            return None
+
+        async def set(self, tenant_id, payload, response):
+            captured["cache_store"] = (tenant_id, payload, response)
+            return True
+
+        async def invalidate_tenant(self, tenant_id):
+            return None
+
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client(), Cache()
+    ).answer(
+        tenant_identity(),
+        "How many units are available at River Park?",
+        "en",
+        "projects_inventory",
+    )
+
+    assert result.tenant_id == "enterprise"
+    assert result.agent_type == "projects_inventory"
+    assert result.answer.endswith("[E1].")
+    assert captured["chunk_tenant"] == "enterprise"
+    assert captured["retrieval_query"].startswith("How many units")
+    assert captured["overview_tenant"] == "enterprise"
+    assert all(call[0] == "enterprise" for call in captured["record_calls"])
+    assert "River Park has 12 units available" in captured["prompt"]
+    assert "River Park" in captured["prompt"]
+    assert "Internal Facts only" in captured["prompt"]
+    assert "parenthetical translations" in captured["generation_kwargs"][
+        "system_instruction"
+    ].lower()
+    assert "never add generic headings" in captured["generation_kwargs"][
+        "system_instruction"
+    ].lower()
+    assert "using only the supplied Internal" in captured[
+        "generation_kwargs"
+    ]["system_instruction"]
+    assert any(item.kind == "knowledge" for item in result.evidence)
+    assert any(item.kind == "record" for item in result.evidence)
+    assert {call[1] for call in captured["record_calls"]} == {"projects", "units"}
+    assert captured["cache_store"][2]["agent_type"] == "projects_inventory"
+    assert captured["generation_kwargs"]["max_output_tokens"] == 3200
+    normalized_instruction = " ".join(
+        captured["generation_kwargs"]["system_instruction"].lower().split()
+    )
+    assert "never emit a partial record" in normalized_instruction
+    assert not all(
+        item.snippet.lstrip().startswith(("{", "["))
+        for item in result.evidence
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Which project units are still available?", "projects_inventory"),
+        ("Compare the land investment pipeline and scenarios.", "investment_deals"),
+        ("Show parent legal entity ownership.", "legal_entities"),
+        ("Compare KPI actual, target and prior trend.", "business_kpis"),
+    ],
+)
+def test_enterprise_chat_classifies_specialist_agent(question, expected):
+    assert EnterpriseChatService._resolve_agent_type(question, "auto") == expected
+
+
+def test_enterprise_chat_detects_truncated_last_line():
+    assert EnterpriseChatService._looks_incomplete("* DEMO-")
+    assert EnterpriseChatService._looks_incomplete("- Item ends [E")
+    assert not EnterpriseChatService._looks_incomplete(
+        "- River Park: 12 units available [E4]."
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "agent_type"),
+    [
+        ("Director", "legal_entities"),
+        ("Sales", "investment_deals"),
+        ("Sales", "legal_entities"),
+    ],
+)
+async def test_enterprise_chat_rejects_questions_outside_role_scope(
+    role, agent_type
+):
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="admin@example.test",
+        roles=["leo-admin", role],
+    )
+    service = object.__new__(EnterpriseChatService)
+
+    with pytest.raises(
+        TenantKnowledgeValidationError,
+        match="cannot access this executive question",
+    ):
+        await service.answer(
+            identity,
+            "Show restricted executive data.",
+            "en",
+            agent_type,
+            role,
+        )
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_cache_is_tenant_scoped_and_revisioned():
+    class Redis:
+        def __init__(self):
+            self.values = {}
+
+        def mget(self, *keys):
+            return [self.values.get(key) for key in keys]
+
+        def get(self, key):
+            return self.values.get(key)
+
+        def incr(self, key):
+            value = int(self.values.get(key, "0")) + 1
+            self.values[key] = str(value)
+            return value
+
+        def eval(self, _script, _num_keys, revision_key, response_key, revision, encoded, ttl):
+            if self.values.get(revision_key, "0") != revision:
+                return 0
+            self.values[response_key] = encoded
+            return 1
+
+    redis = Redis()
+    cache = EnterpriseChatCache(redis, ttl_seconds=30)
+    payload = {"question": "inventory", "language": "en", "agent_type": "projects_inventory"}
+    response = {
+        "tenant_id": "enterprise-a",
+        "answer": "Cached answer",
+        "question": "inventory",
+        "agent_type": "projects_inventory",
+        "evidence": [],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    assert await cache.set("enterprise-a", payload, response)
+    assert (await cache.get("enterprise-a", payload))["answer"] == "Cached answer"
+    assert await cache.get("enterprise-b", payload) is None
+    await cache.invalidate_tenant("enterprise-a")
+    assert await cache.get("enterprise-a", payload) is None
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_returns_cached_response_before_database_or_model():
+    cached = {
+        "tenant_id": "enterprise",
+        "question": "Show project inventory.",
+        "agent_type": "projects_inventory",
+        "answer": "River Park has 12 units available [E1].",
+        "evidence": [],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            assert tenant_id == "enterprise"
+            return cached
+
+    class UnusedRepository:
+        def __getattr__(self, name):
+            raise AssertionError(f"repository method {name} should not run")
+
+    class UnusedEmbedding:
+        def encode(self, *_args, **_kwargs):
+            raise AssertionError("embedding should not run")
+
+    class UnusedClient:
+        def generate_content(self, *_args, **_kwargs):
+            raise AssertionError("generation should not run")
+
+    response = await EnterpriseChatService(
+        UnusedRepository(), UnusedEmbedding(), UnusedClient(), Cache()
+    ).answer(
+        tenant_identity(),
+        "Show project inventory.",
+        "en",
+        "auto",
+    )
+
+    assert response.agent_type == "projects_inventory"
+    assert response.answer.startswith("River Park")
+
+
+def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
+    async def fake_answer(identity, question, language, agent_type, executive_role):
+        assert identity.tenant_id == "enterprise"
+        assert identity.subject == "admin@example.test"
+        assert question == "Summarize inventory risk."
+        assert language == "en"
+        assert agent_type == "projects_inventory"
+        assert executive_role == "CEO"
+        return {
+            "tenant_id": "enterprise",
+            "question": question,
+            "agent_type": "projects_inventory",
+            "answer": "One project needs review [E1].",
+            "evidence": [
+                {
+                    "reference": "E1",
+                    "kind": "record",
+                    "title": "River Park",
+                    "resource": "projects",
+                    "record_id": str(uuid4()),
+                    "source_uri": None,
+                    "snippet": '{"status":"selling"}',
+                }
+            ],
+            "generated_at": datetime.now(timezone.utc),
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.enterprise_chat_service.answer",
+        fake_answer,
+    )
+    response = TestClient(make_app()).post(
+        "/api/v1/tenant-knowledge/enterprise-chat",
+        json={
+            "question": "Summarize inventory risk.",
+            "language": "en",
+            "agent_type": "projects_inventory",
+            "role": "CEO",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tenant_id"] == "enterprise"
+    assert response.json()["agent_type"] == "projects_inventory"
+    assert response.json()["evidence"][0]["reference"] == "E1"
+
+
+@pytest.mark.asyncio
+async def test_tenant_list_rejects_injected_identifiers_and_binds_search():
+    builder = ResourceQueryBuilder()
+    injected_search = "' OR 1=1; DROP TABLE legal_entities; --"
+    query = builder.build_list_query(
+        "legal-entities",
+        "enterprise",
+        page=1,
+        page_size=25,
+        search=injected_search,
+        filters={},
+    )
+    compiled = query.count_statement.compile(dialect=postgresql.dialect())
+
+    assert injected_search not in str(compiled)
+    assert any(
+        injected_search.replace("_", r"\_") in str(value)
+        for value in compiled.params.values()
+    )
+
+    with pytest.raises(TenantKnowledgeValidationError, match="Unsupported filter"):
+        builder.build_list_query(
+            "legal-entities",
+            "enterprise",
+            page=1,
+            page_size=25,
+            search=None,
+            filters={"status) = 'active' OR 1=1 --": "active"},
+        )
+    with pytest.raises(TenantKnowledgeValidationError, match="Unsupported value"):
+        builder.build_list_query(
+            "legal-entities",
+            "enterprise",
+            page=1,
+            page_size=25,
+            search=None,
+            filters={"status": "active' OR 1=1 --"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_governance_transition_is_tenant_scoped_and_audited():
+    source_id = uuid4()
+    updated_at = datetime.now(timezone.utc)
+    captured: dict[str, Any] = {"audits": []}
+
+    class UnitOfWork:
+        async def lock_source(self, requested_source_id):
+            assert requested_source_id == source_id
+            return {
+                "id": source_id,
+                "user_id": "document-owner",
+                "name": "Source",
+                "status": "active",
+                "approval_status": "pending_review",
+                "visibility_scope": "internal",
+                "approved_by": None,
+                "approved_at": None,
+                "updated_at": updated_at,
+            }
+
+        async def update_source(self, requested_source_id, **values):
+            assert requested_source_id == source_id
+            return {
+                "id": source_id,
+                "approval_status": values["approval_status"],
+                "visibility_scope": values["visibility_scope"],
+                "status": "active",
+                "approved_by": values["approved_by"],
+                "approved_at": values["approved_at"],
+                "updated_at": values["updated_at"],
+            }
+
+        async def append_audit_event(self, **values):
+            captured["audits"].append(values)
+
+    class Repository(TenantKnowledgeRepository):
+        def __init__(self):
+            pass
+
+        @asynccontextmanager
+        async def transaction(self, tenant_id):
+            captured["tenant_id"] = tenant_id
+            yield UnitOfWork()
+
+    service = TenantKnowledgeService(Repository())
+    result = await service.transition_source(
+        tenant_identity(),
+        source_id,
+        action=GovernanceAction.APPROVE,
+        reason="Reviewed",
+        visibility_scope=None,
+        expected_updated_at=updated_at,
+    )
+
+    assert result["approval_status"] == "approved"
+    assert len(captured["audits"]) == 1
+    assert captured["audits"][0]["action"] == "knowledge_source.approve"
+    assert captured["tenant_id"] == "enterprise"
+
+
+def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
+    overview = {
+        "tenant_id": "enterprise",
+        "tenant_name": "Enterprise",
+        "as_of": datetime.now(timezone.utc),
+        "counts": {
+            "legal_entities": 2,
+            "projects": 3,
+            "units": 4,
+            "active_units": 2,
+            "investment_opportunities": 1,
+            "knowledge_sources": 5,
+            "knowledge_chunks": 20,
+        },
+        "governance": {
+            "approval": {"approved": 2},
+            "ingestion": {"active": 2},
+            "visibility": {"internal": 2},
+            "versioned": 1,
+            "effective_dated": 1,
+            "with_citations": 0,
+            "with_audit": 1,
+        },
+        "recent_activity": [],
+    }
+
+    async def fake_overview(identity):
+        assert identity.tenant_id == "enterprise"
+        assert identity.subject == "admin@example.test"
+        return overview
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.overview",
+        fake_overview,
+    )
+    response = TestClient(make_app()).get("/api/v1/tenant-knowledge/overview")
+
+    assert response.status_code == 200
+    assert response.json()["counts"]["knowledge_chunks"] == 20
+    assert response.json()["tenant_id"] == "enterprise"
+
+
+def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
+    monkeypatch.setattr(admin_routes, "keycloak_openid", None)
+    monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin_routes,
+        "get_session_from_redis",
+        lambda session_id: {
+            "user": {
+                "sub": "local:1",
+                "preferred_username": "ceo",
+                "name": "Demo CEO",
+                "email": "ceo@example.test",
+                "tenant_id": "enterprise_demo",
+                "realm_access": {"roles": ["leo-admin", "CEO"]},
+            },
+            "token": {"auth_provider": "local"},
+        } if session_id == "test-session" else None,
+    )
+    app = FastAPI()
+    app.include_router(admin_routes.router)
+    client = TestClient(app)
+
+    login_response = client.get("/dashboard")
+    assert login_response.status_code == 200
+    assert "Seeded demo accounts" in login_response.text
+
+    response = client.get("/dashboard?sid=test-session")
+
+    assert response.status_code == 200
+    assert "Real Estate Data &amp; Knowledge" in response.text
+    assert "Portfolio Data" in response.text
+    assert "Source Governance" in response.text
+    assert "/resources/css/dashboard.css" in response.text
+    assert "/resources/js/dashboard.i18n.js" in response.text
+    assert "/resources/js/dashboard.js" in response.text
+    assert "<style" not in response.text
+    assert "<script nonce=" not in response.text
+    assert 'id="dashboard-language"' in response.text
+    assert 'data-i18n="tenantKnowledgeManagement"' in response.text
+    assert 'data-i18n-aria-label="language"' in response.text
+    assert 'id="executive-view"' in response.text
+    assert 'id="enterprise-chat-view"' in response.text
+    assert 'id="project-profiles-modal"' in response.text
+    assert 'id="access-restricted-view"' in response.text
+    assert 'id="enterprise-chat-form"' in response.text
+    assert 'data-view-link="enterprise-chat"' in response.text
+    platform_position = response.text.index('data-i18n="platform"')
+    workspace_position = response.text.index('data-i18n="ceoWorkspace"')
+    assert platform_position < workspace_position
+    assert 'data-agent-type="projects_inventory"' in response.text
+    assert 'data-agent-type="investment_deals"' in response.text
+    assert 'data-agent-type="legal_entities"' in response.text
+    assert 'data-agent-type="business_kpis"' in response.text
+    assert response.text.count('class="enterprise-agent-group"') == 4
+    assert '${apiBase}/enterprise-chat' in (
+        (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
+    )
+    assert '|| "enterprise-chat"' in (
+        (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
+    )
+    dashboard_js = (
+        Path(__file__).parents[1] / "resources/js/dashboard.js"
+    ).read_text()
+    assert "performance-summary-strip" in dashboard_js
+    assert "performanceActionAvailability" in dashboard_js
+    assert "performance-project-select" in dashboard_js
+    assert "performanceProjectId" in dashboard_js
+    assert "metricName" in dashboard_js
+    assert '"X-Dashboard-Role": state.role' in dashboard_js
+    assert "canAccessView" in dashboard_js
+    assert 'data-view-link="executive-brief"' in response.text
+    assert 'data-view-link="investment-pipeline"' in response.text
+    assert 'data-view-link="project-performance"' in response.text
+    assert "font-awesome" not in response.text.casefold()
+    assert "nonce-" in response.headers["content-security-policy"]
+    assert "unsafe-inline" not in response.headers["content-security-policy"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+
+
+@pytest.mark.parametrize(
+    ("role", "path"),
+    [
+        ("Director", "/api/v1/tenant-knowledge/resources/legal-entities"),
+        ("Sales", "/api/v1/tenant-knowledge/resources/opportunities"),
+        (
+            "Sales",
+            "/api/v1/tenant-knowledge/executive/investment-pipeline",
+        ),
+        ("Sales", "/api/v1/tenant-knowledge/resources/audit-events"),
+    ],
+)
+def test_restricted_roles_cannot_open_dashboard_data(role, path):
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": f"local:{role.lower()}",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", role],
+        "development": True,
+    }
+
+    response = TestClient(app).get(path)
+
+    assert response.status_code == 403
+    assert role in response.json()["detail"]
+
+
+def test_active_dashboard_role_is_used_for_authorization():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "keycloak:user",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "CEO", "Sales"],
+    }
+
+    response = TestClient(app).get(
+        "/api/v1/tenant-knowledge/resources/legal-entities",
+        headers={"X-Dashboard-Role": "Sales"},
+    )
+
+    assert response.status_code == 403
+    assert "Sales" in response.json()["detail"]
+
+
+def test_custom_user_permissions_override_role_defaults():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "local:1",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "CEO"],
+        "permissions": {
+            "legal-entities": {"view": False, "manage": False},
+        },
+        "development": True,
+    }
+
+    response = TestClient(app).get(
+        "/api/v1/tenant-knowledge/resources/legal-entities"
+    )
+
+    assert response.status_code == 403
+    assert "CEO" in response.json()["detail"]
+
+
+def test_manage_permission_is_required_for_knowledge_governance():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "local:2",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "Director"],
+        "permissions": {
+            "knowledge-sources": {"view": True, "manage": False},
+        },
+        "development": True,
+    }
+
+    response = TestClient(app).post(
+        f"/api/v1/tenant-knowledge/knowledge-sources/{uuid4()}/governance",
+        json={"action": "approve"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_development_identity_precedes_keycloak(monkeypatch):
+    monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(admin_routes, "keycloak_openid", object())
+    monkeypatch.setenv("LEO_DEFAULT_TENANT_ID", "enterprise_demo")
+    monkeypatch.setattr(
+        admin_routes,
+        "get_session_from_redis",
+        lambda session_id: {
+            "user": {
+                "sub": "local:1",
+                "preferred_username": "ceo",
+                "tenant_id": "enterprise_demo",
+                "realm_access": {"roles": ["leo-admin", "CEO"]},
+            },
+        } if session_id == "development-session" else None,
+    )
+
+    principal = admin_routes.require_authenticated_admin(
+        sid="development-session",
+        authorization=None,
+    )
+
+    assert principal["tenant_id"] == "enterprise_demo"
+    assert principal["session_id"] == "development-session"
+    assert principal["development"] is True
+
+
+def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
+    malicious = "<img src=x onerror=globalThis.injected=true>"
+
+    async def fake_list(identity, resource, **_kwargs):
+        assert identity.tenant_id == "enterprise"
+        return {
+            "items": [{"id": uuid4(), "name": malicious}],
+            "total": 1,
+            "page": 1,
+            "page_size": 25,
+            "has_next": False,
+            "filters": {},
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.list_records",
+        fake_list,
+    )
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/resources/knowledge-sources"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["items"][0]["name"] == malicious
+    assert "onerror=" in response.text
+    assert "text/html" not in response.headers["content-type"]
+
+
+def test_tenant_resource_list_ignores_session_query_parameter(monkeypatch):
+    captured = {}
+
+    async def fake_list(identity, resource, **kwargs):
+        captured["filters"] = kwargs["filters"]
+        return {
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "page_size": 25,
+            "has_next": False,
+            "filters": {},
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.list_records",
+        fake_list,
+    )
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/resources/metrics"
+        "?sid=test-session&page=1&page_size=25"
+    )
+
+    assert response.status_code == 200
+    assert captured["filters"] == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "method_name", "payload"),
+    [
+        (
+            "/api/v1/tenant-knowledge/executive/brief",
+            "executive_brief",
+            {
+                "tenant_id": "enterprise",
+                "as_of": datetime.now(timezone.utc),
+                "brief": {
+                    "id": uuid4(),
+                    "title": "Enterprise brief",
+                    "status": "published",
+                    "content": {"headline": "Portfolio stable"},
+                },
+                "actions": [],
+            },
+        ),
+        (
+            "/api/v1/tenant-knowledge/executive/investment-pipeline",
+            "investment_pipeline",
+            {
+                "tenant_id": "enterprise",
+                "as_of": datetime.now(timezone.utc),
+                "opportunities": [{"id": uuid4(), "name": "Land deal"}],
+            },
+        ),
+        (
+            "/api/v1/tenant-knowledge/executive/project-performance",
+            "project_performance",
+            {
+                "tenant_id": "enterprise",
+                "as_of": datetime.now(timezone.utc),
+                "projects": [{"id": uuid4(), "name": "River Park"}],
+            },
+        ),
+    ],
+)
+def test_executive_workspace_api_uses_authenticated_tenant(
+    monkeypatch, path, method_name, payload
+):
+    async def fake_workspace(identity):
+        assert identity.tenant_id == "enterprise"
+        assert identity.subject == "admin@example.test"
+        return payload
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service",
+        type("Service", (), {method_name: staticmethod(fake_workspace)})(),
+    )
+
+    response = TestClient(make_app()).get(path)
+
+    assert response.status_code == 200
+    assert response.json()["tenant_id"] == "enterprise"
+
+
+def test_opportunity_detail_api_returns_persisted_analysis(monkeypatch):
+    opportunity_id = uuid4()
+
+    async def fake_detail(identity, requested_id):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == opportunity_id
+        return {
+            "opportunity": {"id": opportunity_id, "name": "Land deal"},
+            "scenarios": [{"scenario_code": "base", "version": 1}],
+            "reports": [{"version": 1, "status": "ready_for_review"}],
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.investment_opportunity_detail",
+        fake_detail,
+    )
+
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/executive/investment-pipeline/{opportunity_id}"
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()["scenarios"]) == 1
+    assert response.json()["reports"][0]["status"] == "ready_for_review"
+
+
+def test_project_customer_profiles_api_returns_paginated_project_data(monkeypatch):
+    project_id = uuid4()
+
+    async def fake_profiles(
+        identity, requested_id, *, page, page_size, search, profile_kind
+    ):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == project_id
+        assert (page, page_size, search, profile_kind) == (
+            2, 20, "nguyen", "lead"
+        )
+        return {
+            "project_id": project_id,
+            "project_name": "ENTERPRISE River Park",
+            "items": [{
+                "cdp_profile_id": "real-estate-profile-0001",
+                "profile_kind": "lead",
+                "profile_status": "active",
+                "full_name": "Nguyen Minh An",
+                "metadata": {"project_id": str(project_id)},
+            }],
+            "total": 31,
+            "page": 2,
+            "page_size": 20,
+            "has_next": False,
+            "lead_count": 31,
+            "customer_count": 22,
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.project_customer_profiles",
+        fake_profiles,
+    )
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/executive/project-performance/{project_id}/profiles",
+        params={
+            "page": 2,
+            "page_size": 20,
+            "search": "nguyen",
+            "profile_kind": "lead",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["project_name"] == "ENTERPRISE River Park"
+    assert response.json()["items"][0]["metadata"]["project_id"] == str(project_id)
+
+
+def test_legal_entity_relationships_api(monkeypatch):
+    entity_id = uuid4()
+
+    async def fake_relationships(identity, requested_id):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == entity_id
+        return {
+            "entity": {"id": entity_id, "legal_entity_code": "ENT-001"},
+            "parent": None,
+            "subsidiaries": [],
+            "projects": [{
+                "id": uuid4(),
+                "name": "River Park",
+                "unit_count": 10,
+                "available_units": 4,
+            }],
+            "opportunities": [{"id": uuid4(), "name": "River land"}],
+            "metrics": {
+                "subsidiary_count": 0,
+                "project_count": 1,
+                "unit_count": 10,
+                "available_units": 4,
+                "sold_units": 2,
+                "opportunity_count": 1,
+                "opportunity_value": 720_000_000_000,
+            },
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.legal_entity_relationships",
+        fake_relationships,
+    )
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/legal-entities/{entity_id}/relationships"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["metrics"]["project_count"] == 1
+
+
+def test_admin_routes_fail_closed_outside_development(monkeypatch):
+    monkeypatch.setattr(admin_routes, "keycloak_openid", None)
+    monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", False)
+    app = FastAPI()
+    app.include_router(admin_routes.router)
+    response = TestClient(app).get("/dashboard")
+    assert response.status_code == 503

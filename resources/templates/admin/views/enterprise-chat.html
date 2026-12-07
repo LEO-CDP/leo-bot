@@ -1,0 +1,159 @@
+        <section id="enterprise-chat-view" class="d-none" aria-labelledby="enterprise-chat-title">
+          <div class="row g-3 g-xl-4 align-items-stretch">
+            <div class="col-12 col-xl-8 col-xxl-9">
+              <section class="enterprise-chat-card panel">
+                <header class="enterprise-chat-header">
+                  <div class="enterprise-chat-identity">
+                    <span class="enterprise-chat-avatar">
+                      <i class="bi bi-robot" aria-hidden="true"></i>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="enterprise-chat-title-row">
+                        <h2 id="enterprise-chat-title" class="h5 mb-0" data-i18n="enterpriseChatTitle">LEO Enterprise Assistant</h2>
+                        <span class="badge rounded-pill enterprise-live-badge">
+                          <i class="bi bi-circle-fill" aria-hidden="true"></i>
+                          <span data-i18n="online">Connected</span>
+                        </span>
+                      </div>
+                      <p class="small text-secondary mb-0" data-i18n="enterpriseChatSubtitle">
+                        A private executive agent grounded in this organization's approved data.
+                      </p>
+                    </div>
+                  </div>
+                  <div class="enterprise-chat-actions">
+                    <div class="enterprise-tenant-pill">
+                      <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                      <span>{{ tenant_id or "Tenant" }}</span>
+                    </div>
+                    <button id="enterprise-chat-new" class="btn btn-light border enterprise-chat-new" type="button">
+                      <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                      <span data-i18n="newChat">New chat</span>
+                    </button>
+                  </div>
+                </header>
+
+                <div id="enterprise-chat-messages" class="enterprise-chat-messages" role="log"
+                  aria-live="polite" aria-relevant="additions text" aria-label="LEO Enterprise conversation"
+                  data-i18n-aria-label="enterpriseConversation">
+                  <div class="enterprise-welcome-state">
+                    <div class="enterprise-welcome-mark" aria-hidden="true">
+                      <i class="bi bi-stars"></i>
+                    </div>
+                    <span class="enterprise-welcome-kicker" data-i18n="enterpriseWelcomeKicker">Your private executive copilot</span>
+                    <h3 data-i18n="enterpriseWelcomeTitle">What business decision can I help with?</h3>
+                    <p data-i18n="enterpriseChatWelcome">
+                      Ask about project inventory, land and investment deals, legal entities, or current business KPIs.
+                    </p>
+                    <div class="enterprise-scope-list" aria-label="Available executive knowledge">
+                      <span><i class="bi bi-layers" aria-hidden="true"></i><span data-i18n="projectsUnits">Projects &amp; Inventory</span></span>
+                      <span data-scope-agent="investment_deals"><i class="bi bi-bullseye" aria-hidden="true"></i><span data-i18n="investmentOpportunities">Land &amp; Investment Deals</span></span>
+                      <span data-scope-agent="legal_entities"><i class="bi bi-buildings" aria-hidden="true"></i><span data-i18n="legalEntities">Legal Entities</span></span>
+                      <span><i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span data-i18n="kpiCatalog">Business KPIs</span></span>
+                    </div>
+                    <div class="enterprise-trust-line">
+                      <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
+                      <span data-i18n="enterpriseGroundedOnly">Grounded in approved organization data with evidence references.</span>
+                    </div>
+                  </div>
+                </div>
+
+                <form id="enterprise-chat-form" class="enterprise-chat-composer">
+                  <label class="visually-hidden" for="enterprise-chat-input" data-i18n="enterpriseQuestion">Ask an enterprise question</label>
+                  <div class="enterprise-composer-shell">
+                    <textarea id="enterprise-chat-input" class="form-control" rows="2" maxlength="4000"
+                      placeholder="Ask about projects, deals, legal entities or KPIs…"
+                      data-i18n-placeholder="enterpriseQuestionPlaceholder"></textarea>
+                    <button id="enterprise-chat-send" class="btn btn-primary enterprise-chat-send" type="submit">
+                      <span data-i18n="sendQuestion">Ask LEO</span>
+                      <i class="bi bi-arrow-up" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                  <div class="enterprise-composer-footer">
+                    <small class="enterprise-chat-privacy">
+                      <i class="bi bi-shield-check" aria-hidden="true"></i>
+                      <span data-i18n="enterprisePrivacy">Answers use authenticated, organization-scoped facts only.</span>
+                    </small>
+                    <small class="enterprise-composer-hint">
+                      <kbd>Enter</kbd> <span data-i18n="toSend">to send</span>
+                      <span aria-hidden="true">·</span>
+                      <kbd>Shift</kbd> + <kbd>Enter</kbd> <span data-i18n="newLine">new line</span>
+                    </small>
+                  </div>
+                </form>
+              </section>
+            </div>
+
+            <aside class="col-12 col-xl-4 col-xxl-3">
+              <section class="panel enterprise-chat-guide" aria-labelledby="enterprise-chat-guide-title">
+                <div class="panel-header">
+                  <div class="enterprise-guide-heading">
+                    <span class="enterprise-guide-icon"><i class="bi bi-lightbulb" aria-hidden="true"></i></span>
+                    <div>
+                      <h2 id="enterprise-chat-guide-title" class="h6 mb-1" data-i18n="executiveQuestions">Executive questions</h2>
+                      <p class="mb-0" data-i18n="executiveQuestionsHint">Start from a proven decision prompt.</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="panel-body enterprise-agent-groups">
+                  <details class="enterprise-agent-group" data-agent-type="projects_inventory" open>
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="projectsUnits">Projects &amp; Inventory</strong><small data-i18n="agentProjectsScope">Inventory, sales and delivery</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="projects_inventory" data-enterprise-prompt-key="projectPromptRisk"><span data-i18n="projectPromptRisk">Which projects have inventory or sales risks that need attention?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="projects_inventory" data-enterprise-prompt-key="projectPromptAvailability"><span data-i18n="projectPromptAvailability">Compare available, held, reserved and sold units by project.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="projects_inventory" data-enterprise-prompt-key="projectPromptAction"><span data-i18n="projectPromptAction">What are the priority actions to improve project sales this month?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                  <details class="enterprise-agent-group" data-agent-type="investment_deals">
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-bullseye" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="investmentOpportunities">Land &amp; Investment Deals</strong><small data-i18n="agentDealsScope">Pipeline, scenarios and diligence</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="investment_deals" data-enterprise-prompt-key="dealPromptPipeline"><span data-i18n="dealPromptPipeline">Summarize the current land and investment deal pipeline.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="investment_deals" data-enterprise-prompt-key="dealPromptRisk"><span data-i18n="dealPromptRisk">Rank opportunities by verification risk and missing evidence.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="investment_deals" data-enterprise-prompt-key="dealPromptDecision"><span data-i18n="dealPromptDecision">Which investment scenarios require a committee decision now?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                  <details class="enterprise-agent-group" data-agent-type="legal_entities">
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-building-check" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="legalEntities">Legal Entities</strong><small data-i18n="agentEntitiesScope">Structure, ownership and status</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="legal_entities" data-enterprise-prompt-key="entityPromptStructure"><span data-i18n="entityPromptStructure">Show the legal entity structure and ownership links.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="legal_entities" data-enterprise-prompt-key="entityPromptGaps"><span data-i18n="entityPromptGaps">Identify missing registrations, tax details or inactive entities.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="legal_entities" data-enterprise-prompt-key="entityPromptExposure"><span data-i18n="entityPromptExposure">Map major projects and deals to their owning legal entities.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                  <details class="enterprise-agent-group" data-agent-type="business_kpis">
+                    <summary>
+                      <span class="enterprise-agent-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span>
+                      <span><strong data-i18n="kpiCatalog">Business KPIs</strong><small data-i18n="agentKpisScope">Targets, trends and data quality</small></span>
+                      <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="enterprise-agent-prompts">
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="business_kpis" data-enterprise-prompt-key="kpiPromptScorecard"><span data-i18n="kpiPromptScorecard">Compare the latest business KPIs with targets and prior periods.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="business_kpis" data-enterprise-prompt-key="kpiPromptVariance"><span data-i18n="kpiPromptVariance">Which KPI variances are most material and require action?</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                      <button class="enterprise-prompt-button" type="button" data-enterprise-agent="business_kpis" data-enterprise-prompt-key="kpiPromptQuality"><span data-i18n="kpiPromptQuality">Review KPI freshness, provisional data and source conflicts.</span><i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i></button>
+                    </div>
+                  </details>
+                </div>
+              </section>
+              <div class="enterprise-evidence-note mt-3">
+                <i class="bi bi-journal-check" aria-hidden="true"></i>
+                <div>
+                  <strong data-i18n="evidenceFirst">Evidence-first answers</strong>
+                  <p class="mb-0" data-i18n="enterpriseEvidenceNote">
+                    LEO labels each claim with evidence references from approved internal sources and current tenant records.
+                  </p>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>

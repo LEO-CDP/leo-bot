@@ -190,14 +190,39 @@ def test_text_format_remains_plain_numbered_text():
 
 def make_agent():
     agent = RAGAgent.__new__(RAGAgent)
+
+    async def resolve_location(touchpoint_id, *, user_id, latitude=None,
+                               longitude=None, tenant_id="default"):
+        return (
+            latitude if latitude is not None else 10.75,
+            longitude if longitude is not None else 106.62,
+        )
+
     agent.db = SimpleNamespace(
         find_nearby_places=AsyncMock(),
+        resolve_nearby_location=AsyncMock(side_effect=resolve_location),
         save_chat_message=AsyncMock(),
     )
     agent.context = SimpleNamespace(build_context_summary=AsyncMock())
     agent.create_geolocation_touchpoint = AsyncMock()
     agent._safe_generate = AsyncMock()
     return agent
+
+
+def test_prepare_touchpoint_preserves_qr_identity_with_browser_location():
+    async def scenario():
+        agent = make_agent()
+        result = await agent._prepare_touchpoint_node({
+            "touchpoint_id": "qr-touchpoint",
+            "touchpoint_type": "web_qr",
+            "latitude": 10.747904,
+            "longitude": 106.6467328,
+        })
+
+        assert result == {"touchpoint_id": "qr-touchpoint"}
+        agent.create_geolocation_touchpoint.assert_not_awaited()
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("count", [3, 10, 20])
@@ -420,11 +445,12 @@ def mock_connection(monkeypatch):
     conn = SimpleNamespace(
         fetch=AsyncMock(return_value=[]),
         fetchrow=AsyncMock(),
+        fetchval=AsyncMock(),
         execute=AsyncMock(),
     )
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
@@ -579,8 +605,28 @@ def test_direct_history_saving_does_not_call_embedding_provider(monkeypatch):
             "visitor", "bot", "<ol><li>Church</li></ol>", touchpoint_id="tp", embed=False
         )
         model.encode.assert_not_called()
-        conn.execute.assert_not_awaited()
+        conn.execute.assert_awaited_once()
         assert "INSERT INTO chat_messages" in conn.fetchrow.call_args.args[0]
+
+    asyncio.run(scenario())
+
+
+def test_chat_message_drops_orphan_google_profile(monkeypatch):
+    async def scenario():
+        conn = mock_connection(monkeypatch)
+        conn.fetchval.return_value = False
+        conn.fetchrow.return_value = {"message_hash": "hash"}
+
+        await ChatDBManager(None).save_chat_message(
+            "visitor",
+            "user",
+            "hello",
+            cdp_profile_id="google:104837433147810208490",
+            embed=False,
+        )
+
+        conn.fetchval.assert_awaited_once()
+        assert conn.fetchrow.call_args.args[3] is None
 
     asyncio.run(scenario())
 
@@ -604,6 +650,34 @@ def route_client(monkeypatch):
     app = FastAPI()
     app.include_router(routes.router)
     return TestClient(app), agent
+
+
+def test_reset_touchpoint_clears_visitor_context(route_client, monkeypatch):
+    from leobot_router import leobot_main_router as routes
+
+    client, _ = route_client
+    redis_hdel = Mock()
+    monkeypatch.setattr(
+        routes,
+        "REDIS_CLIENT",
+        SimpleNamespace(hdel=redis_hdel),
+    )
+
+    response = client.post("/_leoai/touchpoint/reset", json={
+        "visitor_id": "visitor",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["error_code"] == 0
+    redis_hdel.assert_called_once_with(
+        "visitor",
+        "touchpoint_id",
+        "touchpoint_name",
+        "touchpoint_description",
+        "touchpoint_type",
+        "touchpoint_full_url",
+    )
+    routes.chat_response_cache.invalidate_visitor.assert_awaited_once_with("visitor")
 
 
 def test_geolocation_endpoint_returns_recommended_action_array(route_client):
@@ -838,6 +912,9 @@ def test_handle_chat_returns_dynamic_linked_place_lists(route_client, count):
     assert all(link["href"].startswith("https://www.google.com/search?") for link in parser.links)
     assert all(link["target"] == "_blank" for link in parser.links)
     assert data["touchpoint_id"] == "cached-tp"
+    assert "similar_places" not in data
+    assert "similar_places_notice" not in data
+    assert "similar_places_answer" not in data
     assert agent.db.find_nearby_places.call_args.args[2] == count
     agent._safe_generate.assert_not_awaited()
 
@@ -898,9 +975,9 @@ def test_mien_name_matches_and_similar_suggestions_have_independent_api_keys(
     assert response.status_code == 200
     data = response.json()
     assert data["places"] == []
-    assert data["similar_places"] == suggestions
-    assert "không phải kết quả khớp tên" in data["similar_places_notice"]
-    assert data["similar_places_answer"].count("<li>") == 5
+    assert "similar_places" not in data
+    assert "similar_places_notice" not in data
+    assert "similar_places_answer" not in data
     assert all(row["name"] not in data["answer"] for row in suggestions)
     assert data["enrichment_run_id"] == "run-id"
     assert trigger.call_args.kwargs["name"] == "miến"
@@ -946,6 +1023,9 @@ def test_handle_chat_returns_queued_enrichment_notice_for_no_data(route_client, 
         "/_leoai/geo-places/enrichment/run-id/events"
     )
     assert data["touchpoint_id"] == "cached-tp"
+    assert "similar_places" not in data
+    assert "similar_places_notice" not in data
+    assert "similar_places_answer" not in data
     trigger.assert_called_once_with(
         name="coffee", latitude=10.75, longitude=106.62, radius=1000,
         count=3,
@@ -1137,8 +1217,8 @@ def test_unaccented_noodle_question_queues_dagster_enrichment(route_client, monk
         ["noodles", "mỳ", "mì"],
         5,
         user_id="visitor",
-        latitude=None,
-        longitude=None,
+        latitude=10.75,
+        longitude=106.62,
         radius_meters=rag_db_manager.NEARBY_PLACES_RADIUS_METERS,
         tenant_id="default",
         similar_places=[],
@@ -1235,7 +1315,7 @@ def test_real_postgis_filters_orders_and_returns_requested_counts(monkeypatch):
             )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
@@ -1276,3 +1356,32 @@ def test_count_and_radius_come_from_request_text_not_ai_defaults(
 
     assert nearby_result_limit(question, intent_limit=3) == expected_count
     assert nearby_radius_meters(question, 1_000) == expected_meters
+
+
+@pytest.mark.parametrize(
+    "radius_meters",
+    [True, 0, -1, float("inf"), float("nan")],
+)
+def test_find_nearby_places_rejects_invalid_direct_radius(radius_meters):
+    with pytest.raises(ValueError, match="radius_meters"):
+        asyncio.run(ChatDBManager(None).find_nearby_places(
+            None,
+            ["coffee"],
+            3,
+            user_id="visitor",
+            latitude=10.75,
+            longitude=106.62,
+            radius_meters=radius_meters,
+        ))
+
+
+def test_find_nearby_places_rejects_non_string_search_terms():
+    with pytest.raises(ValueError, match="search_terms"):
+        asyncio.run(ChatDBManager(None).find_nearby_places(
+            None,
+            ["coffee", 123],
+            3,
+            user_id="visitor",
+            latitude=10.75,
+            longitude=106.62,
+        ))

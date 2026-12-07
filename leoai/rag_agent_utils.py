@@ -19,12 +19,7 @@ from leoai.rag_db_manager import (
 
 logger = logging.getLogger(__name__)
 GEO_PLACES_PIPELINE_JOB = "geo_places_pipeline"
-GEO_PLACES_PIPELINE_ASSETS = [
-    "process_places",
-    "process_brave_search",
-    "process_mass_schedule",
-    "process_knowledge",
-]
+
 MAX_GEO_PLACES_ENRICHMENT = 5
 NEARBY_RADIUS_PATTERN = re.compile(
     r"\b(?:within|in|trong)\s+(?:(?:a|the)\s+)?(?:(?:radius\s+of|bán\s+kính)\s+)?"
@@ -395,7 +390,6 @@ def trigger_geo_places_enrichment(
         ),
         repository_name=repository or os.getenv("DAGSTER_REPOSITORY", "__repository__"),
         run_config=run_config,
-        asset_selection=GEO_PLACES_PIPELINE_ASSETS,
     )
     logger.info("Submitted %s run %s for %s", GEO_PLACES_PIPELINE_JOB, run_id, name)
     return run_id

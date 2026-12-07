@@ -1,0 +1,94 @@
+:root {
+  color-scheme: light;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  color: #1e293b;
+  background:
+    radial-gradient(circle at top left, rgba(59, 130, 246, 0.16), transparent 35%),
+    linear-gradient(135deg, #f8fafc, #eef4ff);
+}
+
+.login-shell {
+  display: grid;
+  min-height: 100vh;
+  padding: 2rem 1rem;
+  place-items: center;
+}
+
+.login-card {
+  width: min(100%, 30rem);
+  padding: 2rem;
+  border: 1px solid #dbe4f0;
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 1.5rem 4rem rgba(15, 23, 42, 0.12);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.login-mark {
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: 0 0 3.5rem;
+  place-items: center;
+  color: #fff;
+  font-size: 1.5rem;
+  border-radius: 1rem;
+  background: #2563eb;
+}
+
+.login-brand h1 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.login-brand p {
+  margin: 0.2rem 0 0;
+  color: #64748b;
+}
+
+.demo-accounts {
+  padding: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+}
+
+.demo-accounts-title {
+  margin-bottom: 0.65rem;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.demo-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.demo-account button {
+  border: 0;
+  padding: 0;
+  color: #2563eb;
+  background: transparent;
+  font-weight: 600;
+}
+
+.demo-accounts p {
+  margin: 0.75rem 0 0;
+  color: #64748b;
+  font-size: 0.82rem;
+}

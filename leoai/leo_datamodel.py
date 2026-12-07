@@ -1,10 +1,8 @@
 
-from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from datetime import datetime
 from typing import List, Optional
-from pydantic import AliasChoices, BaseModel, HttpUrl
-from datetime import datetime, timezone
-from enum import Enum
+
+from pydantic import AliasChoices, BaseModel, Field, HttpUrl
 
 
 DEFAULT_TEMPERATURE_SCORE = 0.68
@@ -17,6 +15,9 @@ class Message(BaseModel):
     question: str = Field("", description="the question for Q&A ")
     temperature_score: float = Field(DEFAULT_TEMPERATURE_SCORE, description="the temperature score of LLM ")
     visitor_id: str = Field("", description="the visitor id ")
+    chat_session_id: Optional[str] = Field(
+        None, min_length=1, max_length=64, description="the client chat session id"
+    )
     persona_id: str = Field("web_user", description="the persona id ")
     touchpoint_id: Optional[str] = Field(None, description="the touchpoint id ")
     latitude: Optional[float] = Field(None, ge=-90, le=90)
@@ -32,10 +33,23 @@ class Message(BaseModel):
 
 
 class GoogleOneTapRequest(BaseModel):
-    """Credential returned by the Google Identity Services One Tap prompt."""
+    """Credential returned by a Google Identity Services sign-in button or One Tap prompt."""
 
     credential: str = Field(..., min_length=1, max_length=8192)
     visitor_id: str = Field(..., min_length=1, max_length=255)
+
+
+class GoogleSignOutRequest(BaseModel):
+    """Visitor identity whose local Google profile should be cleared."""
+
+    visitor_id: str = Field(..., min_length=1, max_length=255)
+
+
+class GooglePopupCallbackRequest(BaseModel):
+    """Google OIDC popup response returned by the callback page."""
+
+    credential: str = Field(..., min_length=1, max_length=8192)
+    state: str = Field(..., min_length=16, max_length=255)
 
 
 class GeolocationTouchpointRequest(BaseModel):
@@ -53,6 +67,17 @@ class WebQrTouchpointRequest(BaseModel):
     visitor_id: str = Field(..., min_length=1, max_length=50)
     full_url: HttpUrl = Field(validation_alias=AliasChoices("full_url", "url"))
     touchpoint_id: Optional[str] = Field(None, max_length=64)
+
+
+class ResetTouchpointRequest(BaseModel):
+    visitor_id: str = Field(..., min_length=1, max_length=255)
+
+
+class ChatSessionUpdateRequest(BaseModel):
+    visitor_id: str = Field(..., min_length=1, max_length=255)
+    title: Optional[str] = Field(None, min_length=1, max_length=128)
+    pinned: Optional[bool] = None
+    group: Optional[str] = Field(None, max_length=80)
 
     
     

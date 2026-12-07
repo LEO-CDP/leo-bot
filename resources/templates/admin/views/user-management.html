@@ -1,0 +1,32 @@
+        <section id="user-management-view" class="d-none">
+          <div class="panel">
+            <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
+              <div>
+                <h2 class="h4 mb-1" data-i18n="userManagement">User management</h2>
+                <p class="text-secondary small mb-0" data-i18n="userManagementDescription">
+                  Manage dashboard access and executive roles for this organization.
+                </p>
+              </div>
+              <button id="new-dashboard-user" class="btn btn-primary btn-sm" type="button">
+                <i class="bi bi-person-plus me-1" aria-hidden="true"></i><span data-i18n="addUser">Add user</span>
+              </button>
+            </div>
+            <div class="panel-body">
+              <div id="user-management-state" class="py-4 text-center text-secondary" role="status"></div>
+              <div id="user-management-table-wrap" class="table-responsive d-none">
+                <table class="table table-hover align-middle workspace-table mb-0">
+                  <thead>
+                    <tr>
+                      <th data-i18n="name">Name</th>
+                      <th data-i18n="username">Username</th>
+                      <th data-i18n="role">Role</th>
+                      <th data-i18n="identityStatus">Status</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="user-management-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>

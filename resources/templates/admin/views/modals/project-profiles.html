@@ -1,0 +1,63 @@
+  <div class="modal fade" id="project-profiles-modal" tabindex="-1"
+    aria-labelledby="project-profiles-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content border-0 shadow-lg project-profiles-modal">
+        <div class="modal-header">
+          <div class="d-flex align-items-center gap-3 min-w-0">
+            <span class="project-profiles-modal-icon">
+              <i class="bi bi-people" aria-hidden="true"></i>
+            </span>
+            <div class="min-w-0">
+              <h2 id="project-profiles-title" class="modal-title h5 mb-1" data-i18n="projectCustomerProfiles">Project customer profiles</h2>
+              <small id="project-profiles-subtitle" class="text-secondary d-block text-truncate"></small>
+            </div>
+          </div>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close" data-i18n-aria-label="close"></button>
+        </div>
+        <div class="modal-body">
+          <form id="project-profiles-search-form" class="project-profiles-toolbar mb-3">
+            <div class="input-group">
+              <span class="input-group-text bg-white"><i class="bi bi-search" aria-hidden="true"></i></span>
+              <input id="project-profiles-search" class="form-control" type="search"
+                placeholder="Search customer name, email or phone…"
+                data-i18n-placeholder="projectProfilesSearchPlaceholder">
+              <button class="btn btn-primary" type="submit">
+                <i class="bi bi-search me-1" aria-hidden="true"></i><span data-i18n="search">Search</span>
+              </button>
+            </div>
+            <div class="project-profile-kind-filter" role="group" aria-label="Profile kind">
+              <button class="project-profile-kind-option active" type="button" data-profile-kind="">
+                <i class="bi bi-people" aria-hidden="true"></i>
+                <span data-i18n="allProfiles">All</span>
+                <strong id="project-profiles-all-count">0</strong>
+              </button>
+              <button class="project-profile-kind-option" type="button" data-profile-kind="lead">
+                <i class="bi bi-megaphone" aria-hidden="true"></i>
+                <span data-i18n="digitalLeads">Leads</span>
+                <strong id="project-profiles-lead-count">0</strong>
+              </button>
+              <button class="project-profile-kind-option" type="button" data-profile-kind="customer">
+                <i class="bi bi-key-fill" aria-hidden="true"></i>
+                <span data-i18n="realCustomers">Customers</span>
+                <strong id="project-profiles-customer-count">0</strong>
+              </button>
+            </div>
+          </form>
+          <div id="project-profiles-state" class="py-5 text-center text-secondary" role="status"></div>
+          <div id="project-profiles-list" class="project-profiles-grid d-none"></div>
+          <div id="project-profiles-pagination"
+            class="d-flex justify-content-between align-items-center mt-3 d-none">
+            <small id="project-profiles-count" class="text-secondary"></small>
+            <div class="btn-group">
+              <button id="project-profiles-previous" class="btn btn-sm btn-outline-secondary" type="button">
+                <i class="bi bi-chevron-left" aria-hidden="true"></i><span class="visually-hidden" data-i18n="previousPage">Previous</span>
+              </button>
+              <button id="project-profiles-next" class="btn btn-sm btn-outline-secondary" type="button">
+                <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden" data-i18n="nextPage">Next</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>

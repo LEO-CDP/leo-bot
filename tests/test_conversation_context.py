@@ -33,6 +33,56 @@ PLACES = [
 ]
 
 
+def test_save_context_drops_orphan_profile_and_normalizes_confidence(monkeypatch):
+    async def scenario():
+        class EmbeddingModel:
+            def encode(self, *args, **kwargs):
+                return SimpleNamespace(tolist=lambda: [0.0] * 768)
+
+        class FakeConnection:
+            def __init__(self):
+                self.execute_args = None
+
+            async def fetchval(self, *args):
+                return False
+
+            async def execute(self, *args):
+                self.execute_args = args
+
+        connection = FakeConnection()
+
+        @asynccontextmanager
+        async def fake_connection(tenant_id=None):
+            yield connection
+
+        monkeypatch.setattr(
+            "leoai.rag_db_manager.get_async_pg_conn",
+            fake_connection,
+        )
+
+        db = ChatDBManager(EmbeddingModel())
+        saved = await db.save_context_summary(
+            "visitor",
+            "tp",
+            "missing-profile",
+            {
+                "user_profile": {},
+                "user_context": {},
+                "intent_confidence": 1.25,
+                "intent_label": "history",
+                "invalid_datetime": datetime.now(timezone.utc),
+            },
+            tenant_id="default",
+        )
+
+        assert saved
+        assert connection.execute_args[3] is None
+        assert connection.execute_args[-1] == 1.0
+
+    from contextlib import asynccontextmanager
+    asyncio.run(scenario())
+
+
 def test_summary_refresh_preserves_explicit_place_selection():
     async def scenario():
         stored = {
@@ -122,7 +172,7 @@ def make_memory_conversation():
         state[(user, touchpoint)]["updated_at"] = datetime.now(timezone.utc)
         return True
 
-    def load_context(user, touchpoint, tenant_id="default"):
+    def load_context(user, touchpoint, tenant_id="default", chat_session_id=None):
         return deepcopy(state.get((user, touchpoint)))
 
     async def save_message(user_id, role, message, *args, **kwargs):
@@ -299,7 +349,7 @@ def test_recent_and_semantic_history_are_touchpoint_scoped_and_chronological(mon
         conn = SimpleNamespace(fetch=AsyncMock(side_effect=[recent, semantic]))
 
         @asynccontextmanager
-        async def connect():
+        async def connect(tenant_id=None):
             yield conn
 
         monkeypatch.setattr(rag_context_manager, "get_async_pg_conn", connect)
@@ -401,7 +451,7 @@ def test_postgres_selection_survives_summary_refresh(monkeypatch):
             )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             from leoai import rag_db_manager

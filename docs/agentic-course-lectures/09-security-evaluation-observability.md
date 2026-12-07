@@ -46,6 +46,10 @@ authorization.
 - `is_safe_to_answer`: Redis sorted-set rate limit theo visitor.
 - `require_data_enrichment_key`: bearer token cho knowledge ingestion.
 - SQL retrieval scope theo `tenant_id` và `user_id`.
+- Redis `/ask` cache dùng fingerprint gồm session/profile/touchpoint và được
+  invalidate khi place, knowledge, geolocation hoặc visitor context thay đổi.
+- Chat-session APIs yêu cầu `visitor_id` và trả transcript chỉ trong session
+  đó; tại nhiều nhất 20 recent sessions trên browser.
 - `PublicWebPageFetcher`: chỉ public HTTP(S), chặn private/local network,
   giới hạn redirect và body size.
 - Prompt contract xem profile, summary và retrieved content là data, không phải

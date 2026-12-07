@@ -43,7 +43,11 @@ def setup_logging():
 # --- General ---
 VERSION = "1.0.0"
 SERVICE_NAME = f"LEO BOT VERSION: {VERSION}"
-LEOBOT_DEV_MODE = os.getenv("LEOBOT_DEV_MODE") == "true"
+LEOBOT_DEV_MODE = os.getenv("LEOBOT_DEV_MODE", "false").strip().lower() in {
+    "true",
+    "1",
+    "yes",
+}
 CDP_TRACKING = os.getenv("CDP_TRACKING") == "true"
 HOSTNAME = os.getenv("HOSTNAME", "localhost")
 LEO_DATA_ENRICHMENT_KEY = os.getenv("LEO_DATA_ENRICHMENT_KEY")
@@ -70,6 +74,9 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 # --- Google Identity Services ---
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip() or (
+    f"https://{HOSTNAME}/_leoai/auth/google/callback"
+)
 
 # --- Zalo OA Token ---
 ZALO_OA_ACCESS_TOKEN = os.getenv("ZALO_OA_ACCESS_TOKEN")

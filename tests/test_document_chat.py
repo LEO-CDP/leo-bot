@@ -106,10 +106,16 @@ def test_exact_document_agent_payload_never_uses_cached_geolocation(api_client):
     prompt = agent._safe_generate.call_args.args[0]
     assert prompt.system_instruction == DOCUMENT_CHAT_INSTRUCTIONS
     assert "### Selected Place" not in prompt.prompt_text
-    agent.context.build_context_summary.assert_awaited_once_with(
-        "7e7c56b6b2a74869a1b79659711f44d5", DOCUMENT_CHAT_TOUCHPOINT_ID, None, "hi ",
-        include_location=False, tenant_id="default",
+    context_call = agent.context.build_context_summary.await_args
+    assert context_call.args[:4] == (
+        "7e7c56b6b2a74869a1b79659711f44d5",
+        DOCUMENT_CHAT_TOUCHPOINT_ID,
+        None,
+        "hi ",
     )
+    assert context_call.kwargs["include_location"] is False
+    assert context_call.kwargs["tenant_id"] == "default"
+    assert len(context_call.kwargs["chat_session_id"]) == 64
 
 
 @pytest.mark.parametrize("question", ["4", "history", "top 0 churches near me"])
@@ -198,7 +204,7 @@ def test_document_retriever_uses_asyncpg_and_scopes_active_sources_to_visitor(mo
         }]))
 
         @asynccontextmanager
-        async def connect():
+        async def connect(tenant_id=None):
             yield conn
 
         monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)
@@ -231,7 +237,7 @@ def test_selected_place_retriever_uses_place_metadata_and_returns_three_results(
         ]))
 
         @asynccontextmanager
-        async def connect():
+        async def connect(tenant_id=None):
             yield conn
 
         monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)
@@ -256,6 +262,49 @@ def test_selected_place_retriever_uses_place_metadata_and_returns_three_results(
         assert "ks.metadata->>'geo_place_id'" in sql
         assert "plainto_tsquery" in sql
         assert vector.startswith("[") and limit == 3
+
+    asyncio.run(scenario())
+
+
+def test_public_project_retriever_uses_approved_view_and_returns_citations(monkeypatch):
+    async def scenario():
+        project_id = uuid7()
+        chunk_id = uuid7()
+        source_id = uuid7()
+        conn = SimpleNamespace(fetch=AsyncMock(return_value=[{
+            "chunk_id": chunk_id,
+            "source_id": source_id,
+            "source_name": "Approved payment policy",
+            "uri": "https://example.com/payment-policy",
+            "content_version": 3,
+            "effective_from": "2026-01-01T00:00:00+00:00",
+            "effective_until": None,
+            "content": "The approved payment policy is effective.",
+        }]))
+
+        @asynccontextmanager
+        async def connect(tenant_id=None):
+            yield conn
+
+        monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)
+        model = SimpleNamespace(encode=lambda *args, **kwargs: np.ones(768))
+        result = await KnowledgeRetriever(model).retrieve_public_project(
+            "payment policy",
+            tenant_id="enterprise_demo",
+            project_id=project_id,
+        )
+
+        assert "The approved payment policy is effective." in result
+        assert f"Chunk ID: {chunk_id}" in result
+        assert f"Source ID: {source_id}" in result
+        assert "Content version: 3" in result
+        sql, tenant, queried_project_id, vector, limit = conn.fetch.call_args.args
+        assert tenant == "enterprise_demo"
+        assert queried_project_id == project_id
+        assert "FROM public_project_knowledge" in sql
+        assert "tenant_id = $1 AND project_id = $2" in sql
+        assert "embedding <=>" in sql
+        assert vector.startswith("[") and limit == 5
 
     asyncio.run(scenario())
 
@@ -301,7 +350,7 @@ def test_postgres_document_retrieval_excludes_other_users_tenants_and_inactive_s
                 )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             monkeypatch.setattr(rag_knowledge_manager, "get_async_pg_conn", connect)

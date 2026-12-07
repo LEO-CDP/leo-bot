@@ -85,7 +85,8 @@ retriever, prompt builder, Redis profile cache, and generation client.
 
 `ChatMessageState` carries identifiers, message and touchpoint metadata,
 `primary_intent`, location, retrieved context, place-selection state, prompt
-routing data, and the final response.
+session isolation (`chat_session_id`), routing data, and the final response.
+Every exchange is persisted under tenant, visitor, and chat-session boundaries.
 
 # Public helpers
 
@@ -176,12 +177,12 @@ Validation and rate limiting still run on every request. An identical cached
 request returns the complete original JSON before intent detection, search,
 generation, history writes, or another Dagster submission.
 
-Cache fingerprints include the normalized visitor ID, full validated payload,
-effective touchpoint, and current profile ID. Changes to the question, context,
-persona, coordinates, count, language, or output format cause a miss. Each
-visitor retains only their latest request, avoiding reuse of an old answer after
-an intervening question. The explicit document-agent mode remains isolated from
-the visitor's cached geolocation.
+Cache fingerprints include the normalized visitor ID, chat session ID, full
+validated payload, effective touchpoint, and current profile ID. Changes to the
+question, context, persona, session, coordinates, count, language, or output
+format cause a miss. Identical messages in separate chats never share a cached
+answer. The explicit document-agent mode remains isolated from the visitor's
+cached geolocation.
 
 Discovery increments the cache's place-data revision in the same Redis
 transaction that stores and publishes `PLACES_READY`, **after PostgreSQL has
@@ -427,6 +428,9 @@ use the same category/radius scope. `process_mass_schedule` executes as part of
 the full job but skips non-church categories. Knowledge enrichment creates the
 place-owned `knowledge_sources` row and vectorized `knowledge_chunks`.
 Provider and database failures remain visible as failed Dagster assets/runs.
+For a touchpoint-based search, the chat path resolves the visitor-owned
+coordinates once and reuses them for both the nearby query and Dagster
+submission.
 
 Example interaction:
 

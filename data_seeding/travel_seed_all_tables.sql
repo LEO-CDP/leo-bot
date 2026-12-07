@@ -584,6 +584,7 @@ COMMIT;
 SELECT 'customer_profile' AS bang, count(*) FROM customer_profile WHERE tenant_id='leo_travel'
 UNION ALL SELECT 'transactional_context', count(*) FROM transactional_context WHERE tenant_id='leo_travel'
 UNION ALL SELECT 'customer_metrics', count(*) FROM customer_metrics WHERE tenant_id='leo_travel'
+UNION ALL SELECT 'chat_sessions', count(*) FROM chat_sessions WHERE tenant_id='leo_travel'
 UNION ALL SELECT 'chat_messages', count(*) FROM chat_messages WHERE tenant_id='leo_travel'
 UNION ALL SELECT 'chat_message_embeddings', count(*) FROM chat_message_embeddings WHERE tenant_id='leo_travel'
 UNION ALL SELECT 'conversational_context', count(*) FROM conversational_context WHERE tenant_id='leo_travel'

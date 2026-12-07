@@ -36,8 +36,16 @@ visitor ─has─► touchpoint
 touchpoint ─near─► geo_place
 geo_place ─has─► knowledge_source
 knowledge_source ─contains─► knowledge_chunk
-chat_message ─belongs_to─► touchpoint
+visitor ─owns─► chat_session
+chat_session ─contains─► chat_message
+chat_session ─uses─► touchpoint
 ```
+
+Trong implementation hiện tại, `chat_sessions` là owner/composite-key boundary
+cho history và context. Bảng `chat_messages` và `conversational_context` đều
+có `chat_session_id`; UI có thể liệt kê tối đa 20 recent sessions và lấy
+transcript theo visitor. Đây là graph-like relationship cần preserve khi thiết kế
+session-aware retrieval hoặc intent prediction.
 
 Mỗi cạnh cần provenance: tenant, user, source URI, timestamp hoặc query scope.
 

@@ -98,7 +98,14 @@ def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, miss
 
 def test_both_startup_paths_initialize_sql_before_application_launch():
     production = (ROOT / "start_app.sh").read_text()
-    development = (ROOT / "start_dev.sh").read_text()
+    development = (ROOT / "dev_start.sh").read_text()
+    requirements = (ROOT / "requirements.txt").read_text()
+    assert "sqlalchemy[asyncio]==2.1.10" in requirements
+    assert "greenlet>=3.2,<4" in requirements
+    assert 'APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"' in production
+    assert 'from sqlalchemy.ext.asyncio import create_async_engine' in production
+    assert "Installing missing SQLAlchemy asyncio/runtime dependencies..." in production
+    assert 'find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete' in production
     assert production.index(
         'bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh"'
     ) < production.index('echo "Starting Dagster cluster')
@@ -108,3 +115,99 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert execution.index("git pull --quiet") < execution.index("wait_for_postgres")
     assert execution.index("wait_for_postgres") < execution.index('uvicorn "${UVICORN_ARGS[@]}"')
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
+
+
+def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
+    schema = (ROOT / "sql_scripts/leo360_schema.sql").read_text()
+
+    assert "CONSTRAINT knowledge_chunks_tenant_id_id_key" in schema
+    assert "CONSTRAINT knowledge_chunks_source_sequence_key" in schema
+    assert (
+        "FOREIGN KEY (tenant_id, source_id)\n"
+        "        REFERENCES knowledge_sources (tenant_id, id)"
+    ) in schema
+    assert "SELECT enable_tenant_rls('knowledge_sources', TRUE);" in schema
+    assert "SELECT enable_tenant_rls('knowledge_chunks', TRUE);" in schema
+
+    public_view = schema.split(
+        "CREATE OR REPLACE VIEW public_project_knowledge", 1
+    )[1].split("-- ==", 1)[0]
+    assert "kc.embedding" in public_view
+    assert "kc.id AS chunk_id" in public_view
+    assert "ks.id AS source_id" in public_view
+    assert "ks.visibility_scope = 'public'" in public_view
+    assert "ks.approval_status = 'approved'" in public_view
+    assert "ks.status = 'active'" in public_view
+
+
+def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
+    project = tmp_path / "leo-bot"
+    (project / "sql_scripts").mkdir(parents=True)
+    (project / "data_seeding").mkdir()
+    script = project / "start-seeding-data.sh"
+    script.write_text((ROOT / "start-seeding-data.sh").read_text())
+    script.chmod(0o755)
+    (project / ".env").write_text(
+        "PGSQL_DB_NAME=leo360\n"
+        "PGSQL_DB_URL=postgresql://postgres:password@localhost:5433/leo360\n"
+    )
+    for relative in (
+        "sql_scripts/leo360_schema.sql",
+        "sql_scripts/clear_all_data.sql",
+        "sql_scripts/sample_places.sql",
+        "data_seeding/real_estate_seed_all_tables.sql",
+    ):
+        content = "-- test\n"
+        if relative == "data_seeding/real_estate_seed_all_tables.sql":
+            content = "-- Tenant: enterprise_demo\n-- test\n"
+        (project / relative).write_text(content)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    psql = bin_dir / "psql"
+    psql.write_text(
+        """#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if "-f" in args:
+    with Path(os.environ["MOCK_PSQL_LOG"]).open("a") as log:
+        log.write(args[args.index("-f") + 1] + "\\n")
+    raise SystemExit(0)
+query = next((arg for arg in args if "SELECT" in arg or "SET app." in arg), "")
+if "current_database" in query:
+    print("leo360")
+elif "to_regclass" in query:
+    print("legal_entities" if "legal_entities" in query else "geo_places")
+elif "investment_opportunities" in query:
+    print("t")
+else:
+    print("1")
+"""
+    )
+    psql.chmod(0o755)
+    log = tmp_path / "psql.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "MOCK_PSQL_LOG": str(log),
+    }
+
+    result = subprocess.run(
+        ["bash", str(script), "--demo-real-estate"],
+        cwd=project,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        str(project / "sql_scripts/leo360_schema.sql"),
+        str(project / "sql_scripts/sample_places.sql"),
+        str(project / "data_seeding/real_estate_seed_all_tables.sql"),
+    ]
+    assert "Real-estate demo seed applied and validated." in result.stdout

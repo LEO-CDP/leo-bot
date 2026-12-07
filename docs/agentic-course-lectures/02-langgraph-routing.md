@@ -25,9 +25,12 @@ footer: "LEO Bot • Buổi 2"
 - retrieval: `terms`, `matching_places`, `summarized_context`
 - decision: `selected_place`, `prompt_router`
 - output: `response`, `enrichment_run_id_sink`
+- session: `chat_session_id` cô lập persisted history/context; web cache
+  fingerprint cũng chứa session ID
 
-**Nguyên tắc:** node đọc state, trả phần state thay đổi; không tạo một
-“global conversation state” ngoài contract này.
+**Nguyên tắc:** node đọc state, trả phần state thay đổi. Conversation state
+không được chia ngoài `chat_session_id`; durable values chỉ được lưu qua
+persistence/context boundary.
 
 ---
 
@@ -78,8 +81,14 @@ workflow.add_conditional_edges(
   location. Với legacy caller thiếu entities, fallback chỉ trích xuất terms
   nhưng vẫn giữ intent location. Nearby parser chỉ xử lý tham số radius/count.
 - `build_context` quyết định picker, selection hay generate answer.
+- ở web `/ask`, cache lookup diễn ra trước intent detection; session, profile
+  hoặc active touchpoint thay đổi sẽ tạo fingerprint khác. Place, knowledge,
+  geolocation và visitor-context changes có invalidation path riêng.
 - `purpose` được truyền nguyên vẹn vào `build_prompt`, không chạy một bộ
   keyword classifier thứ hai.
+- Với QR touchpoint, web router đổi `DOCUMENT_CHAT` thành `TOUCHPOINT_CHAT`
+  trước khi vào graph, nên request tiếp tục qua standard branch và dùng active
+  QR page làm evidence.
 - Câu hỏi phân loại chỉ nhận channel/context/persona cần thiết; visitor, tenant
   và touchpoint IDs không gửi tới model intent.
 
@@ -161,6 +170,10 @@ START
 
 **Input document chat** đi thẳng qua `document_chat` và không đi vào geo path.
 
+`generate_report` dùng client report path nhưng `_save_answer_node` cố ý không
+lưu report text vào `chat_messages`; đây là persistence policy khác với câu trả
+lời thông thường.
+
 ---
 
 # Vì sao route này đúng?
@@ -169,6 +182,8 @@ START
 - `is_nearby_search` chỉ dẫn tới geo query sau validation.
 - thiếu location trả lời yêu cầu chia sẻ vị trí, không giả làm empty result.
 - `matching_places` thiếu so với `result_limit` mới được queue enrichment.
+- `similar_places` là nhóm vector recommendations riêng và không làm giảm số
+  lexical name match còn thiếu.
 - mỗi side effect nằm ở node cụ thể nên có thể assert và mock độc lập.
 
 Đây là agentic routing có giới hạn: model có thể giúp classify, nhưng invariant

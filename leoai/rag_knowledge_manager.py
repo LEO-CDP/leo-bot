@@ -332,7 +332,7 @@ class KnowledgeCreator:
             )
             for index, (chunk, vector) in enumerate(zip(chunks, embeddings))
         ]
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             async with conn.transaction():
                 # The upsert's row lock serializes concurrent replacements of this source.
                 await conn.execute("""
@@ -382,7 +382,7 @@ class KnowledgeRetriever:
         )
         vector = to_pgvector(embedding.tolist())
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch("""
                 SELECT kc.content, ks.name AS source_name, ks.uri
                 FROM knowledge_chunks AS kc
@@ -442,7 +442,7 @@ class KnowledgeRetriever:
         )
         vector = to_pgvector(embedding.tolist())
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             rows = await conn.fetch(
                 """
                 SELECT kc.content, ks.name AS source_name, ks.uri
@@ -483,6 +483,57 @@ class KnowledgeRetriever:
             f"Source: {row['source_name']}\n"
             + (f"URI: {row['uri']}\n" if row["uri"] else "")
             + row["content"].strip()
+            for row in rows
+            if row["content"]
+        ]
+        return "\n\n---\n\n".join(chunks)[:MAX_DOC_TEXT_LENGTH]
+
+    async def retrieve_public_project(
+        self,
+        user_message: str,
+        *,
+        tenant_id: str,
+        project_id: UUID,
+        limit: int = 5,
+    ) -> str:
+        """Retrieve approved, effective public project knowledge with citations."""
+        if limit <= 0:
+            raise ValueError("Project knowledge retrieval limit must be positive.")
+        embedding = await asyncio.to_thread(
+            self.embedding_model.encode,
+            user_message,
+            normalize_embeddings=True,
+        )
+        vector = to_pgvector(embedding.tolist())
+
+        async with get_async_pg_conn(tenant_id) as conn:
+            rows = await conn.fetch(
+                """
+                SELECT
+                    chunk_id, source_id, source_name, uri, content_version,
+                    effective_from, effective_until, content
+                FROM public_project_knowledge
+                WHERE tenant_id = $1 AND project_id = $2
+                ORDER BY embedding <=> $3::vector
+                LIMIT $4;
+                """,
+                tenant_id,
+                project_id,
+                vector,
+                limit,
+            )
+
+        chunks = [
+            (
+                f"Source: {row['source_name']}\n"
+                f"Chunk ID: {row['chunk_id']}\n"
+                f"Source ID: {row['source_id']}\n"
+                f"Content version: {row['content_version']}\n"
+                f"Effective from: {row['effective_from'] or 'not set'}\n"
+                f"Effective until: {row['effective_until'] or 'open-ended'}\n"
+                + (f"URI: {row['uri']}\n" if row["uri"] else "")
+                + row["content"].strip()
+            )
             for row in rows
             if row["content"]
         ]

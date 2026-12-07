@@ -8,6 +8,31 @@
 codebase thực tế để học cách thiết kế, xây dựng, kiểm thử và vận hành một
 agentic application.
 
+## Repository snapshot — 2026-12-01
+
+Các lecture được cập nhật bám theo source code hiện tại trong repository:
+
+- Trên web route, thứ tự chính là request filtering, derive session, rate
+  limiting, profile/touchpoint resolution rồi cache lookup, trước intent
+  detection. `IntentDetector` trả `IntentDetectionResult`; legacy location
+  fallback chỉ bổ sung search fields cho intent đã được chọn.
+- Chat exchanges được cô lập theo tenant, visitor và `chat_session_id`. UI lưu
+  tối đa 20 recent sessions; `chat_sessions`/`chat_messages`/`conversational_context`
+  cùng ràng buộc session boundary.
+- `/ask` dùng Redis latest-request cache trong 300 giây. Fingerprint gồm payload,
+  visitor, active touchpoint, profile và `chat_session_id`; place, knowledge,
+  geolocation và visitor-context changes đều có thể invalidate cache.
+- Nearby-place search phân biệt lexical full-text name matches trong `places`
+  và vector recommendations trong `similar_places`. Hai nhóm không được cộng
+  gộp thành một exact-match count; enrichment chỉ tính số `places` còn thiếu.
+- Dagster commit discovery trước enrichment chậm hơn; event Redis `PLACES_READY`
+  invalidate place-cache revision và cho SSE/browser refresh kết quả sớm.
+- Google One Tap/popup sign-in, reset touchpoint, QR touchpoint và chat-session
+  transcript APIs là các runtime surface đã có, không phải thiết kế tương lai.
+- PostgreSQL 18 fresh database dùng UUIDv7 cho knowledge source/chunk,
+  `geo_places`, `weather_data` và Python-generated model/touchpoint/chat-session
+  identifiers theo implementation tương ứng.
+
 ## Định hướng khóa học
 
 Khóa học dùng LEO Bot làm hệ thống xuyên suốt. Học viên đọc, chạy và mở rộng
@@ -180,8 +205,8 @@ orchestration và retrieval contract.
   question priority, selected-place continuity và evidence boundaries.
 - Redis visitor state: name, touchpoint, profile/session data và sorted-set
   rate limiting.
-- Database conversation state: `chat_messages`, `chat_message_embeddings` và
-  `conversational_context`.
+- Database conversation state: `chat_sessions`, `chat_messages`,
+  `chat_message_embeddings` và `conversational_context`.
 
 **Lab**
 
@@ -294,6 +319,9 @@ retry và persistence rõ ràng.
 - Website endpoints trong
   [leobot_router/leobot_main_router.py](../../leobot_router/leobot_main_router.py):
   `/ask`, `/visitor-info`, `/touchpoint/geolocation`, `/ping` và readiness.
+- `/ask` fingerprint cache theo payload/session/profile/touchpoint; browser có
+  recent-session list/transcript, lexical `places` và vector
+  `similar_places`.
 - `resources/`: Jinja2 templates, browser geolocation, visitor profile,
   touchpoint cache và chat transport.
 - Facebook Messenger và Zalo OA webhook adapters:

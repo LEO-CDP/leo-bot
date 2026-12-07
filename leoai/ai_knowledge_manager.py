@@ -89,8 +89,17 @@ class KnowledgeManager:
         """
         sql = """
         INSERT INTO knowledge_sources
-            (id, user_id, tenant_id, source_type, name, code_name, uri, status, metadata, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())
+            (
+                id, user_id, tenant_id, source_type, name, code_name, uri, status,
+                visibility_scope, approval_status, owner_unit, content_version,
+                effective_from, effective_until, approved_by, approved_at,
+                source_record_id, legal_entity_code, project_id, opportunity_id,
+                checksum_sha256, metadata, created_at, updated_at
+            )
+        VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+            $15, $16, $17, $18, $19, $20, $21, $22, NOW(), NOW()
+        )
         RETURNING id, created_at, updated_at;
         """
         try:
@@ -98,7 +107,7 @@ class KnowledgeManager:
             source_type = getattr(source.source_type, "value", source.source_type)
             status_value = getattr(source.status, "value", source.status)
             #
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(source.tenant_id) as conn:
                 row = await conn.fetchrow(
                     sql,
                     str(source.id),
@@ -109,6 +118,19 @@ class KnowledgeManager:
                     source.code_name or "",
                     source.uri,
                     status_value,
+                    source.visibility_scope,
+                    source.approval_status,
+                    source.owner_unit,
+                    source.content_version,
+                    source.effective_from,
+                    source.effective_until,
+                    source.approved_by,
+                    source.approved_at,
+                    source.source_record_id,
+                    source.legal_entity_code,
+                    str(source.project_id) if source.project_id else None,
+                    str(source.opportunity_id) if source.opportunity_id else None,
+                    source.checksum_sha256,
                     json.dumps(source.metadata) if source.metadata else None,
                 )
                 if not row:
@@ -126,17 +148,22 @@ class KnowledgeManager:
         self, source_id: Union[UUID, str], *, tenant_id: str
     ) -> Optional[KnowledgeSource]:
         sql = """
-        SELECT id, user_id, tenant_id, source_type, name, code_name, uri, status, metadata, created_at, updated_at
+        SELECT
+            id, user_id, tenant_id, source_type, name, code_name, uri, status,
+            visibility_scope, approval_status, owner_unit, content_version,
+            effective_from, effective_until, approved_by, approved_at,
+            source_record_id, legal_entity_code, project_id, opportunity_id,
+            checksum_sha256, metadata, created_at, updated_at
         FROM knowledge_sources
         WHERE id = $1 AND tenant_id = $2;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(sql, str(source_id), tenant_id)
                 if not row:
                     return None
                 src = KnowledgeSource(
-                    id=UUID(row["id"]),
+                    id=UUID(str(row["id"])),
                     user_id=row["user_id"],
                     tenant_id=row["tenant_id"],
                     source_type=KnowledgeSourceType(row["source_type"]),
@@ -144,6 +171,19 @@ class KnowledgeManager:
                     code_name=row.get("code_name"),
                     uri=row.get("uri"),
                     status=ProcessingStatus(row["status"]),
+                    visibility_scope=row["visibility_scope"],
+                    approval_status=row["approval_status"],
+                    owner_unit=row.get("owner_unit"),
+                    content_version=row["content_version"],
+                    effective_from=row.get("effective_from"),
+                    effective_until=row.get("effective_until"),
+                    approved_by=row.get("approved_by"),
+                    approved_at=row.get("approved_at"),
+                    source_record_id=row.get("source_record_id"),
+                    legal_entity_code=row.get("legal_entity_code"),
+                    project_id=row.get("project_id"),
+                    opportunity_id=row.get("opportunity_id"),
+                    checksum_sha256=row.get("checksum_sha256"),
                     metadata=row.get("metadata"),
                     created_at=row["created_at"],
                     updated_at=row["updated_at"],
@@ -164,7 +204,12 @@ class KnowledgeManager:
         offset: int = 0,
     ) -> List[KnowledgeSource]:
         base = """
-        SELECT id, user_id, tenant_id, source_type, name, code_name, uri, status, metadata, created_at, updated_at
+        SELECT
+            id, user_id, tenant_id, source_type, name, code_name, uri, status,
+            visibility_scope, approval_status, owner_unit, content_version,
+            effective_from, effective_until, approved_by, approved_at,
+            source_record_id, legal_entity_code, project_id, opportunity_id,
+            checksum_sha256, metadata, created_at, updated_at
         FROM knowledge_sources
         WHERE user_id = $1 AND tenant_id = $2
         """
@@ -182,12 +227,12 @@ class KnowledgeManager:
         params.extend([limit, offset])
 
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(base, *params)
                 result = []
                 for row in rows:
                     result.append(KnowledgeSource(
-                        id=UUID(row["id"]),
+                        id=UUID(str(row["id"])),
                         user_id=row["user_id"],
                         tenant_id=row["tenant_id"],
                         source_type=KnowledgeSourceType(row["source_type"]),
@@ -195,6 +240,19 @@ class KnowledgeManager:
                         code_name=row.get("code_name"),
                         uri=row.get("uri"),
                         status=ProcessingStatus(row["status"]),
+                        visibility_scope=row["visibility_scope"],
+                        approval_status=row["approval_status"],
+                        owner_unit=row.get("owner_unit"),
+                        content_version=row["content_version"],
+                        effective_from=row.get("effective_from"),
+                        effective_until=row.get("effective_until"),
+                        approved_by=row.get("approved_by"),
+                        approved_at=row.get("approved_at"),
+                        source_record_id=row.get("source_record_id"),
+                        legal_entity_code=row.get("legal_entity_code"),
+                        project_id=row.get("project_id"),
+                        opportunity_id=row.get("opportunity_id"),
+                        checksum_sha256=row.get("checksum_sha256"),
                         metadata=row.get("metadata"),
                         created_at=row["created_at"],
                         updated_at=row["updated_at"],
@@ -215,7 +273,7 @@ class KnowledgeManager:
         RETURNING id;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(
                     sql, status.value, str(source_id), tenant_id
                 )
@@ -237,7 +295,7 @@ class KnowledgeManager:
         RETURNING id;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(sql, str(source_id), tenant_id)
                 return bool(row)
         except Exception as exc:
@@ -260,6 +318,9 @@ class KnowledgeManager:
         chunks = list(chunks)
         if not chunks:
             return 0
+        tenant_id = chunks[0].tenant_id
+        if any(chunk.tenant_id != tenant_id for chunk in chunks):
+            raise ValueError("All chunks in a batch must belong to the same tenant.")
 
         # validate embeddings
         for c in chunks:
@@ -273,7 +334,7 @@ class KnowledgeManager:
         ON CONFLICT (id) DO NOTHING;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 # Use transaction for batch safety
                 async with conn.transaction():
                     for i in range(0, len(chunks), batch_size):
@@ -316,7 +377,7 @@ class KnowledgeManager:
         LIMIT $3 OFFSET $4;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(
                     sql, tenant_id, str(source_id), limit, offset
                 )
@@ -371,6 +432,7 @@ class KnowledgeManager:
         where_clauses: List[str] = [
             f"kc.tenant_id = ${len(params)}",
             f"ks.tenant_id = ${len(params)}",
+            "ks.status = 'active'",
         ]
         if user_id:
             params.append(user_id)
@@ -382,7 +444,7 @@ class KnowledgeManager:
         params.append(top_k)
 
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(base_sql, *params)
                 results: List[Tuple[KnowledgeChunk, float]] = []
                 for r in rows:
@@ -416,7 +478,7 @@ class KnowledgeManager:
         WHERE tenant_id = $1 AND source_id = $2;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchval(sql, tenant_id, str(source_id))
                 return int(row or 0)
         except Exception as exc:
@@ -433,7 +495,7 @@ class KnowledgeManager:
         RETURNING id;
         """
         try:
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 rows = await conn.fetch(sql, tenant_id, str(source_id))
                 return len(rows)
         except Exception as exc:
@@ -550,7 +612,7 @@ class KnowledgeManager:
             WHERE id = $3 AND tenant_id = $4
             RETURNING id;
             """
-            async with get_async_pg_conn() as conn:
+            async with get_async_pg_conn(tenant_id) as conn:
                 row = await conn.fetchrow(
                     sql,
                     ProcessingStatus.FAILED.value,

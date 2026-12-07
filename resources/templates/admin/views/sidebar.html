@@ -1,0 +1,84 @@
+    <aside id="sidebar" class="sidebar" aria-label="CEO and sales workspace navigation" data-i18n-aria-label="ceoNavigation">
+      <div class="brand">
+        <a class="brand-link text-dark" href="/dashboard?sid={{ session_id }}" data-i18n-aria-label="dashboardHome">
+          <span class="brand-mark"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+          <span>
+            <span class="d-block fw-bold" data-i18n="chatPlatform">Real Estate Intelligence</span>
+            <small class="text-secondary" data-i18n="realEstateWorkspace">LEO Real Estate Command Center</small>
+          </span>
+        </a>
+        <button id="sidebar-close" class="btn btn-light btn-sm sidebar-close" type="button"
+          aria-label="Close navigation" data-i18n-aria-label="closeNavigation">
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="tenant-card rounded-3 p-3">
+        <div class="d-flex align-items-start gap-2">
+          <i class="bi bi-buildings text-primary fs-5" aria-hidden="true"></i>
+          <div class="min-w-0">
+            <strong id="tenant-name-sidebar" class="d-block text-truncate">{{ tenant_id or "Tenant" }}</strong>
+            <small class="text-secondary d-block" data-i18n="realEstateGroup">Real Estate Group</small>
+          </div>
+        </div>
+        <div class="badge text-bg-light text-primary-emphasis mt-2 fw-normal">
+          <i class="bi bi-shield-check me-1" aria-hidden="true"></i><span data-i18n="tenantIsolated">Organization data protected</span>
+        </div>
+      </div>
+
+      <div class="nav-label" data-i18n="platform">PLATFORM</div>
+      <nav class="workspace-nav">
+        <a href="/dashboard?sid={{ session_id }}&view=enterprise-chat" data-view-link="enterprise-chat">
+          <i class="bi bi-robot" aria-hidden="true"></i><span data-i18n="aiAgents">LEO AI</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=work-runs" data-view-link="work-runs">
+          <i class="bi bi-diagram-3" aria-hidden="true"></i><span data-i18n="workflows">Processing Jobs</span>
+        </a>
+      </nav>
+
+      <div class="nav-label" data-i18n="ceoWorkspace">CEO &amp; SALES WORKSPACE</div>
+      <nav class="workspace-nav">
+        <a href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-nav-exclude="true">
+          <i class="bi bi-house" aria-hidden="true"></i><span data-i18n="dashboard">Dashboard</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=executive-brief" data-view-link="executive-brief">
+          <i class="bi bi-journal-richtext" aria-hidden="true"></i><span data-i18n="executiveBrief">Executive Overview</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=investment-pipeline" data-view-link="investment-pipeline">
+          <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span data-i18n="investmentPipeline">Deal Pipeline</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=project-performance" data-view-link="project-performance">
+          <i class="bi bi-speedometer2" aria-hidden="true"></i><span data-i18n="projectPerformance">Sales &amp; Project Performance</span>
+        </a>
+      </nav>
+
+      <div class="nav-label" data-i18n="dataKnowledge">PORTFOLIO &amp; KNOWLEDGE</div>
+      <nav class="workspace-nav">
+        <button id="tenant-nav-toggle" class="workspace-nav-group active" type="button"
+          aria-expanded="true" aria-controls="tenant-nav-children">
+          <i class="bi bi-layers" aria-hidden="true"></i><span data-i18n="tenantKnowledge">Business Knowledge</span>
+          <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
+        </button>
+        <div id="tenant-nav-children" class="workspace-subnav">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-i18n="overview">Overview</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=legal-entities" data-view-link="legal-entities" data-i18n="legalEntities">Legal Entities</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=projects" data-view-link="projects" data-i18n="projectsUnits">Projects &amp; Inventory</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=opportunities" data-view-link="opportunities" data-i18n="investmentOpportunities">Land &amp; Investment Deals</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=metrics" data-view-link="metrics" data-i18n="kpiCatalog">Business KPIs</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources" data-i18n="knowledgeSources">Approved Sources</a>
+        </div>
+      </nav>
+
+      <div class="nav-label" data-i18n="administration">ADMINISTRATION</div>
+      <nav class="workspace-nav">
+        <a href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events">
+          <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
+        </a>
+        <a href="/dashboard?sid={{ session_id }}&view=user-management" data-view-link="user-management">
+          <i class="bi bi-people-gear" aria-hidden="true"></i><span data-i18n="userManagement">User management</span>
+        </a>
+        <button id="sidebar-account-details" class="workspace-nav-link" type="button"
+          data-bs-toggle="modal" data-bs-target="#identity-modal">
+          <i class="bi bi-person-lock" aria-hidden="true"></i><span data-i18n="currentUser">Account</span>
+        </button>
+      </nav>
+    </aside>

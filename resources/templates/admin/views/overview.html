@@ -1,0 +1,86 @@
+        <section id="overview-view">
+          <div id="overview-loading" class="loading-placeholder d-flex align-items-center justify-content-center">
+            <div class="text-center text-secondary" role="status">
+              <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+              <div data-i18n="loadingOverview">Preparing the executive overview…</div>
+            </div>
+          </div>
+          <div id="overview-content" class="d-none">
+            <div id="stat-cards" class="row g-3 mb-4"></div>
+            <div class="row g-4 mb-4">
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="core-data-title">
+                  <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                      <span class="stat-icon"><i class="bi bi-layers" aria-hidden="true"></i></span>
+                      <div>
+                        <h2 id="core-data-title" class="h5 mb-1" data-i18n="coreDataManagement">Portfolio Data</h2>
+                        <small class="text-secondary" data-i18n="coreDataDescription">Manage the verified business data that supports decisions across the real estate group.</small>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm btn-link" type="button" data-go-view="projects" data-i18n="manageMasterData">Manage portfolio</button>
+                  </div>
+                  <div id="core-data-cards" class="panel-body row g-3"></div>
+                </section>
+              </div>
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="governance-title">
+                  <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                      <span class="stat-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+                      <div>
+                        <h2 id="governance-title" class="h5 mb-1" data-i18n="knowledgeGovernance">Source Governance</h2>
+                        <small class="text-secondary" data-i18n="governanceDescription">Review, approve and control access to the knowledge used by LEO.</small>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm btn-link" type="button" data-go-view="knowledge-sources" data-i18n="manageGovernance">Manage sources</button>
+                  </div>
+                  <div class="panel-body">
+                    <div id="governance-totals" class="row g-2 mb-2"></div>
+                    <div id="governance-rows"></div>
+                  </div>
+                </section>
+              </div>
+            </div>
+            <div class="row g-4">
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="recent-activity-title">
+                  <div class="panel-header d-flex align-items-center justify-content-between">
+                    <div class="d-flex align-items-center gap-3">
+                      <span class="stat-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
+                      <div>
+                        <h2 id="recent-activity-title" class="h5 mb-1" data-i18n="recentActivity">Recent Activity</h2>
+                        <small class="text-secondary" data-i18n="recentActivityDescription">Latest authorized portfolio and governance actions.</small>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm btn-link" type="button" data-go-view="audit-events" data-i18n="viewAll">View all</button>
+                  </div>
+                  <div id="recent-activity" class="panel-body activity-list"></div>
+                </section>
+              </div>
+              <div class="col-12 col-xl-6">
+                <section class="panel h-100" aria-labelledby="ai-workspace-title">
+                  <div class="panel-header d-flex align-items-center gap-3">
+                    <span class="stat-icon"><i class="bi bi-stars" aria-hidden="true"></i></span>
+                    <div>
+                      <h2 id="ai-workspace-title" class="h5 mb-1" data-i18n="aiWorkspace">Ask LEO</h2>
+                      <small class="text-secondary" data-i18n="aiWorkspaceDescription">Explore portfolio records and approved evidence with the LEO AI workspace.</small>
+                    </div>
+                  </div>
+                  <div class="panel-body">
+                    <p class="text-secondary" data-i18n="aiWorkspaceHint">Ask about project availability, unit inventory, land deals, investment scenarios, sales performance or approved documents.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                      <button class="btn btn-primary" type="button" data-go-view="enterprise-chat">
+                        <i class="bi bi-chat-dots me-1" aria-hidden="true"></i><span data-i18n="askAi">Ask LEO</span>
+                      </button>
+                      <button class="btn btn-outline-primary" type="button" data-go-view="work-runs">
+                        <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><span data-i18n="openWorkflows">View processing jobs</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </section>
+

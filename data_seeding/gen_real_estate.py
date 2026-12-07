@@ -1,0 +1,2330 @@
+#!/usr/bin/env python3
+"""Generate synthetic Vietnamese real-estate seed data for Leo Bot.
+
+The generated SQL is a development/demo dataset for the three use cases in
+``docs/enterprise-ai-agents/use_case_demo.md``. It contains no real customer,
+employee, legal, or transaction records.
+
+Usage:
+    env/bin/python data_seeding/gen_real_estate.py
+    env/bin/python data_seeding/gen_real_estate.py data_seeding/real_estate_seed.sql
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import random
+import re
+import sys
+import uuid
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from leoai.dashboard_auth import hash_password
+from leoai.tenant_knowledge_models import default_executive_permissions
+
+# The generated sample data must cover Demo use cases 1, 2, and 3 in
+# docs/enterprise-ai-agents/use_case_demo.md. All seeded people and
+# organizations are synthetic and all locations are in Vietnam.
+
+DEFAULT_DEMO_TENANT_ID = "enterprise_demo"
+DEMO_LOGIN_PASSWORD = "Leo@2026"
+PORTFOLIO_PROJECT_LOCATIONS = [
+    ("Nam Sài Gòn", "Quận 7", "TP. Hồ Chí Minh", 10.7300, 106.7210, "căn hộ gần khu thương mại"),
+    ("Thủ Đức Garden", "Thủ Đức", "TP. Hồ Chí Minh", 10.8500, 106.7700, "căn hộ gần khu công nghệ"),
+    ("Bình Chánh Green", "Bình Chánh", "TP. Hồ Chí Minh", 10.6900, 106.6100, "căn hộ gần công viên"),
+    ("Nhà Bè Riverside", "Nhà Bè", "TP. Hồ Chí Minh", 10.6900, 106.7300, "căn hộ hướng sông"),
+    ("Bình Dương Central", "Thủ Dầu Một", "Bình Dương", 10.9800, 106.6500, "căn hộ gần trung tâm hành chính"),
+    ("Dĩ An Station", "Dĩ An", "Bình Dương", 10.9100, 106.7700, "căn hộ gần đầu mối giao thông"),
+    ("Biên Hòa Park", "Biên Hòa", "Đồng Nai", 10.9500, 106.8300, "căn hộ gần công viên"),
+    ("Long Thành Gateway", "Long Thành", "Đồng Nai", 10.7900, 106.9200, "căn hộ gần khu thương mại"),
+    ("Đà Nẵng Bay", "Hải Châu", "Đà Nẵng", 16.0600, 108.2200, "căn hộ gần trung tâm"),
+    ("Hà Đông Residence", "Hà Đông", "Hà Nội", 20.9700, 105.7800, "căn hộ gần trường học"),
+    ("Gia Lâm Lake", "Gia Lâm", "Hà Nội", 21.0300, 105.9500, "căn hộ gần hồ cảnh quan"),
+]
+
+
+def configured_tenant_id() -> str:
+    tenant_id = os.getenv("LEO_DEFAULT_TENANT_ID", DEFAULT_DEMO_TENANT_ID).strip()
+    if not tenant_id or len(tenant_id) > 50:
+        raise ValueError(
+            "LEO_DEFAULT_TENANT_ID must contain 1 to 50 characters."
+        )
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", tenant_id):
+        raise ValueError(
+            "LEO_DEFAULT_TENANT_ID may contain only letters, numbers, '_' and '-'."
+        )
+    return tenant_id
+
+
+TENANT_ID = configured_tenant_id()
+LEGAL_ENTITY_CODE = "ENT_RE_DVL"
+PARENT_ENTITY_CODE = "ENTERPRISE_VN"
+PROJECT_CODE = "HCM_TP_RIVER_01"
+SOURCE_SYSTEM = "real_estate_demo_generator"
+TIMEZONE = "Asia/Ho_Chi_Minh"
+AS_OF = "2026-12-04T07:30:00+07:00"
+NAMESPACE = uuid.UUID("7d9c6ea7-c9c8-4ca4-8e16-0e3b0d74c2a1")
+
+DEFAULT_OUTPUT = Path(__file__).with_name("real_estate_seed_all_tables.sql")
+
+
+def stable_uuid(name: str) -> uuid.UUID:
+    namespace = (
+        NAMESPACE
+        if TENANT_ID == DEFAULT_DEMO_TENANT_ID
+        else uuid.uuid5(NAMESPACE, f"tenant:{TENANT_ID}")
+    )
+    return uuid.uuid5(namespace, name)
+
+
+def quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def nullable(value: Any) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return quote(str(value))
+
+
+def jsonb(value: Any) -> str:
+    return quote(json.dumps(value, ensure_ascii=False, sort_keys=True)) + "::jsonb"
+
+
+def text_array(values: Iterable[str]) -> str:
+    items = list(values)
+    if not items:
+        return "'{}'::text[]"
+    return "ARRAY[" + ", ".join(quote(str(item)) for item in items) + "]::text[]"
+
+
+def uuid_array(values: Iterable[uuid.UUID]) -> str:
+    items = list(values)
+    if not items:
+        return "'{}'::uuid[]"
+    return "ARRAY[" + ", ".join(quote(str(item)) for item in items) + "]::uuid[]"
+
+
+def insert(
+    table: str,
+    columns: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    conflict: str | None = None,
+) -> str:
+    if not rows:
+        return ""
+    values = ",\n".join(
+        "  (" + ", ".join(row) + ")" for row in rows
+    )
+    sql = f"INSERT INTO {table} ({', '.join(columns)})\nVALUES\n{values}"
+    if conflict:
+        sql += "\n" + conflict
+    return sql.rstrip() + ";\n"
+
+
+def section(title: str, body: str) -> str:
+    separator = "-" * 75
+    return f"\n-- {separator}\n-- {title}\n-- {separator}\n{body.rstrip()}\n"
+
+
+def point(longitude: float, latitude: float) -> str:
+    return (
+        "ST_SetSRID(ST_MakePoint("
+        f"{longitude}, {latitude}), 4326)"
+    )
+
+
+def legal_entities_sql() -> str:
+    columns = (
+        "id",
+        "tenant_id",
+        "legal_entity_code",
+        "legal_name",
+        "trading_name",
+        "registration_number",
+        "tax_code",
+        "country",
+        "timezone",
+        "default_currency",
+        "parent_legal_entity_code",
+        "status",
+        "metadata",
+    )
+    rows = [
+        [
+            quote(str(stable_uuid("legal:enterprise"))),
+            quote(TENANT_ID),
+            quote(PARENT_ENTITY_CODE),
+            quote("Công ty Cổ phần Tập đoàn ENTERPRISE Việt Nam"),
+            quote("ENTERPRISE Việt Nam"),
+            quote("DEMO-0100000001"),
+            quote("DEMO-0100000001"),
+            quote("VN"),
+            quote(TIMEZONE),
+            quote("VND"),
+            "NULL",
+            quote("active"),
+            jsonb({"synthetic": True, "scope": "group"}),
+        ],
+        [
+            quote(str(stable_uuid("legal:development"))),
+            quote(TENANT_ID),
+            quote(LEGAL_ENTITY_CODE),
+            quote("Công ty Cổ phần Phát triển Bất động sản ENTERPRISE Demo"),
+            quote("ENTERPRISE Real Estate Demo"),
+            quote("DEMO-0312345678"),
+            quote("DEMO-0312345678"),
+            quote("VN"),
+            quote(TIMEZONE),
+            quote("VND"),
+            quote(PARENT_ENTITY_CODE),
+            quote("active"),
+            jsonb({"synthetic": True, "scope": "legal-entity"}),
+        ],
+    ]
+    return insert(
+        "legal_entities",
+        columns,
+        rows,
+        "ON CONFLICT (tenant_id, legal_entity_code) DO NOTHING",
+    )
+
+
+def users_and_profiles_sql() -> str:
+    def permission_data(role: str) -> str:
+        return jsonb({
+            "dashboard_permissions": default_executive_permissions(role),
+        })
+
+    users = [
+        [
+            quote(TENANT_ID),
+            quote("local"),
+            quote("local:ceo"),
+            quote("CEO-001"),
+            quote(PARENT_ENTITY_CODE),
+            quote("Demo CEO"),
+            "1700000000",
+            "900",
+            "200",
+            quote("ceo@demo.enterprise.local"),
+            quote("ceo"),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-ceo")),
+            text_array(["read", "approve"]),
+            text_array(["CEO", "executive", "investment_committee"]),
+            quote("Ban điều hành"),
+            "TRUE",
+            permission_data("CEO"),
+        ],
+        [
+            quote(TENANT_ID),
+            quote("local"),
+            quote("local:director"),
+            quote("DIRECTOR-001"),
+            quote(LEGAL_ENTITY_CODE),
+            quote("Demo Director"),
+            "1700000000",
+            "700",
+            "200",
+            quote("director@demo.enterprise.local"),
+            quote("director"),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-director")),
+            text_array(["read", "write", "review"]),
+            text_array(["Director", "investment", "analyst"]),
+            quote("Khối Đầu tư"),
+            "TRUE",
+            permission_data("Director"),
+        ],
+        [
+            quote(TENANT_ID),
+            quote("local"),
+            quote("local:sales"),
+            quote("SALES-001"),
+            quote(LEGAL_ENTITY_CODE),
+            quote("Demo Sales"),
+            "1700000000",
+            "600",
+            "200",
+            quote("sales@demo.enterprise.local"),
+            quote("sales"),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-sales")),
+            text_array(["read", "write", "handoff"]),
+            text_array(["Sales", "sales", "advisor"]),
+            quote("Khối Kinh doanh"),
+            "TRUE",
+            permission_data("Sales"),
+        ],
+    ]
+    user_sql = insert(
+        "system_users",
+        (
+            "tenant_id",
+            "auth_provider",
+            "external_subject",
+            "employee_code",
+            "legal_entity_code",
+            "display_name",
+            "creation_time",
+            "role",
+            "status",
+            "user_email",
+            "user_login",
+            "user_pass",
+            "access_profile_fields",
+            "in_groups",
+            "business_unit",
+            "is_active",
+            "custom_data",
+        ),
+        users,
+        """ON CONFLICT (tenant_id, user_login) DO UPDATE SET
+  auth_provider = EXCLUDED.auth_provider,
+  external_subject = EXCLUDED.external_subject,
+  employee_code = EXCLUDED.employee_code,
+  legal_entity_code = EXCLUDED.legal_entity_code,
+  display_name = EXCLUDED.display_name,
+  role = EXCLUDED.role,
+  status = EXCLUDED.status,
+  user_email = EXCLUDED.user_email,
+  user_pass = EXCLUDED.user_pass,
+  access_profile_fields = EXCLUDED.access_profile_fields,
+  in_groups = EXCLUDED.in_groups,
+  business_unit = EXCLUDED.business_unit,
+  is_active = EXCLUDED.is_active,
+  custom_data = EXCLUDED.custom_data,
+  updated_at = NOW()""",
+    )
+
+    profiles = [
+        [
+            quote(TENANT_ID),
+            quote("customer_demo_anonym_001"),
+            quote("anonymous"),
+            quote("active"),
+            quote("Khách tham quan demo 001"),
+            "NULL",
+            "NULL",
+            quote("VN"),
+            "NULL",
+            "NULL",
+            quote("vi"),
+            "NULL",
+            quote("internal"),
+            jsonb({"synthetic": True, "acquisition_channel": "website"}),
+            "seed_vec768('anonymous-customer-001')",
+        ],
+        [
+            quote(TENANT_ID),
+            quote("customer_demo_lead_001"),
+            quote("lead"),
+            quote("active"),
+            quote("Khách hàng demo Hồng Phúc"),
+            quote("hongphuc.demo@example.invalid"),
+            quote("0900000001"),
+            quote("VN"),
+            "NULL",
+            "NULL",
+            quote("vi"),
+            quote(AS_OF),
+            quote("confidential"),
+            jsonb({"synthetic": True, "consent_scope": "sales_handoff"}),
+            "seed_vec768('lead-customer-001')",
+        ],
+    ]
+    profile_sql = insert(
+        "customer_profile",
+        (
+            "tenant_id",
+            "cdp_profile_id",
+            "profile_kind",
+            "profile_status",
+            "full_name",
+            "email",
+            "phone",
+            "country",
+            "age",
+            "gender",
+            "preferred_language",
+            "last_contact_at",
+            "data_classification",
+            "metadata",
+            "profile_embedding",
+        ),
+        profiles,
+        "ON CONFLICT (tenant_id, cdp_profile_id) DO NOTHING",
+    )
+    return user_sql + "\n" + profile_sql
+
+
+def project_and_units_sql() -> str:
+    project_id = stable_uuid("project:river-park")
+    project = insert(
+        "real_estate_projects",
+        (
+            "id",
+            "tenant_id",
+            "project_code",
+            "legal_entity_code",
+            "name",
+            "project_type",
+            "status",
+            "address",
+            "district",
+            "city",
+            "region_id",
+            "latitude",
+            "longitude",
+            "geom",
+            "description",
+            "attributes",
+            "sales_approval_status",
+            "published_at",
+            "source_system",
+            "source_record_id",
+            "source_updated_at",
+        ),
+        [[
+            quote(str(project_id)),
+            quote(TENANT_ID),
+            quote(PROJECT_CODE),
+            quote(LEGAL_ENTITY_CODE),
+            quote("Khu đô thị ENTERPRISE River Park"),
+            quote("mixed_use"),
+            quote("selling"),
+            quote("Khu đô thị mới, xã Bình Hưng, huyện Bình Chánh"),
+            quote("Bình Chánh"),
+            quote("TP. Hồ Chí Minh"),
+            quote("VN-HO-CHI-MINH"),
+            "10.702600",
+            "106.674800",
+            point(106.674800, 10.702600),
+            quote(
+                "Dự án tổng hợp căn hộ, shophouse và tiện ích nội khu tại "
+                "cửa ngõ phía Nam TP. Hồ Chí Minh."
+            ),
+            jsonb({
+                "developer": "ENTERPRISE Real Estate Demo",
+                "phase": "Giai đoạn 1",
+                "amenities": [
+                    "công viên ven sông",
+                    "trường mầm non",
+                    "trung tâm thương mại",
+                    "bến xe buýt",
+                ],
+                "legal_summary": "Bộ tài liệu pháp lý demo đã được phê duyệt để trình diễn.",
+                "public_notice": "Dữ liệu tổng hợp chỉ dành cho demo; không phải chào bán thực tế.",
+                "handoff_year": 2028,
+            }),
+            quote("approved"),
+            quote("2026-11-20T09:00:00+07:00"),
+            quote(SOURCE_SYSTEM),
+            quote("PROJECT-HCM-TP-RIVER-01"),
+            quote(AS_OF),
+        ]],
+        "ON CONFLICT (tenant_id, project_code) DO NOTHING",
+    )
+
+    unit_specs = [
+        ("A-1205", "A", 12, "apartment", 2, 2, 74.50, 82.10, "Đông Bắc", "Công viên ven sông", 5_100_000_000, "available"),
+        ("A-1808", "A", 18, "apartment", 3, 2, 91.20, 101.40, "Nam", "Hồ cảnh quan", 6_450_000_000, "hold"),
+        ("S-003", "S", 1, "shophouse", 0, 3, 118.00, 132.00, "Tây Nam", "Phố thương mại", 12_800_000_000, "available"),
+        ("A-0902", "A", 9, "apartment", 2, 2, 74.50, 82.10, "Đông", "Đường nội khu", 4_950_000_000, "sold"),
+        ("A-1501", "A", 15, "apartment", 3, 2, 91.20, 101.40, "Bắc", "Không gian xanh", 6_200_000_000, "withdrawn"),
+    ]
+    rows = []
+    for code, block, floor, unit_type, bedrooms, bathrooms, net_area, gross_area, orientation, view, price, status in unit_specs:
+        rows.append([
+            quote(str(stable_uuid(f"unit:{code}"))),
+            quote(TENANT_ID),
+            quote(str(project_id)),
+            quote(code),
+            quote(block),
+            str(floor),
+            quote(unit_type),
+            str(bedrooms),
+            str(bathrooms),
+            str(net_area),
+            str(gross_area),
+            quote(orientation),
+            quote(view),
+            str(price),
+            quote("VND"),
+            "3",
+            quote(status),
+            quote(AS_OF),
+            "TRUE" if status != "withdrawn" else "FALSE",
+            jsonb({
+                "synthetic": True,
+                "delivery_condition": "Hoàn thiện cơ bản theo hồ sơ dự án demo",
+                "payment_policy_version": "PAYMENT-ERP-2026-03",
+            }),
+            quote("demo_inventory"),
+            quote(f"UNIT-{code}"),
+            quote(AS_OF),
+            "1",
+        ])
+    units = insert(
+        "real_estate_units",
+        (
+            "id",
+            "tenant_id",
+            "project_id",
+            "unit_code",
+            "block_code",
+            "floor_number",
+            "unit_type",
+            "bedroom_count",
+            "bathroom_count",
+            "net_area_m2",
+            "gross_area_m2",
+            "orientation",
+            "view_description",
+            "list_price",
+            "currency",
+            "price_version",
+            "inventory_status",
+            "status_as_of",
+            "is_public",
+            "attributes",
+            "source_system",
+            "source_record_id",
+            "source_updated_at",
+            "version",
+        ),
+        rows,
+        "ON CONFLICT (tenant_id, project_id, unit_code) DO NOTHING",
+    )
+    return project + "\n" + units
+
+
+def knowledge_sql() -> str:
+    project_id = stable_uuid("project:river-park")
+    opportunity_id = stable_uuid("opportunity:land-binh-chanh-01")
+    documents = [
+        {
+            "id": stable_uuid("knowledge:project-overview"),
+            "record": "DOC-PROJECT-OVERVIEW-2026-03",
+            "name": "Hồ sơ giới thiệu ENTERPRISE River Park",
+            "type": "knowledge_base_article",
+            "scope": "public",
+            "project_id": project_id,
+            "opportunity_id": None,
+            "content": (
+                "ENTERPRISE River Park là dự án tổng hợp tại Bình Chánh, "
+                "TP. Hồ Chí Minh. Dự án có căn hộ, shophouse, công viên ven "
+                "sông, trường mầm non, trung tâm thương mại và bến xe buýt. "
+                "Căn A-1205 có 2 phòng ngủ, diện tích thông thủy 74,5 m2 và "
+                "giá tham khảo 5,1 tỷ VND; tình trạng còn hàng tại ngày 04/12/2026. "
+                "Thông tin bảng hàng demo cập nhật ngày 04/12/2026. Đây là dữ liệu "
+                "tổng hợp để trình diễn, không phải chào bán thực tế."
+            ),
+        },
+        {
+            "id": stable_uuid("knowledge:payment-policy"),
+            "record": "DOC-PAYMENT-POLICY-2026-03",
+            "name": "Chính sách thanh toán tham khảo – phiên bản demo 3",
+            "type": "knowledge_base_article",
+            "scope": "public",
+            "project_id": project_id,
+            "opportunity_id": None,
+            "content": (
+                "Ví dụ thanh toán tham khảo: đặt cọc 5%, thanh toán 25% khi ký "
+                "hợp đồng, 20% trong thời gian xây dựng theo tiến độ, 45% khi "
+                "nhận nhà và 5% khi làm hồ sơ sổ. Lãi suất, phí vay, ưu đãi và "
+                "điều khoản cuối phải được chuyên viên xác nhận theo hợp đồng. "
+                "Mô phỏng chỉ là ước tính, không phải thẩm định tín dụng."
+            ),
+        },
+        {
+            "id": stable_uuid("knowledge:land-planning"),
+            "record": "DOC-LAND-PLANNING-2026-01",
+            "name": "Tóm tắt hồ sơ quy hoạch cơ hội Bình Chánh",
+            "type": "report_analytics",
+            "scope": "internal",
+            "project_id": None,
+            "opportunity_id": opportunity_id,
+            "content": (
+                "Hồ sơ demo ghi nhận khu vực thuộc định hướng phát triển đô thị "
+                "phía Nam. Thông tin quy hoạch cụ thể, chỉ giới đường đỏ, hệ số "
+                "sử dụng đất và nghĩa vụ đầu tư cần cán bộ pháp lý xác nhận lại "
+                "từ nguồn chính thức trước khi trình duyệt đầu tư. Giá đất còn "
+                "phải đối chiếu với giao dịch tương đương."
+            ),
+        },
+    ]
+
+    source_rows: list[list[str]] = []
+    chunk_rows: list[list[str]] = []
+    for index, doc in enumerate(documents, start=1):
+        source_rows.append([
+            quote(str(doc["id"])),
+            quote(TENANT_ID),
+            quote("demo-knowledge-admin"),
+            quote(str(doc["type"])),
+            quote(str(doc["name"])),
+            quote(str(doc["record"])),
+            quote(f"demo://real-estate/{doc['record']}"),
+            quote("active"),
+            quote(str(doc["scope"])),
+            quote("approved"),
+            quote("Khối Đầu tư & Kinh doanh"),
+            str(1),
+            quote("2026-01-01T00:00:00+07:00"),
+            quote("2027-12-31T23:59:59+07:00"),
+            quote("demo-reviewer"),
+            quote(AS_OF if doc["record"] == "DOC-PROJECT-OVERVIEW-2026-03"
+                  else "2026-11-20T09:00:00+07:00"),
+            quote(str(doc["record"])),
+            quote(LEGAL_ENTITY_CODE),
+            quote(str(doc["project_id"])) if doc["project_id"] else "NULL",
+            quote(str(doc["opportunity_id"])) if doc["opportunity_id"] else "NULL",
+            quote(hashlib.sha256(str(doc["content"]).encode("utf-8")).hexdigest()),
+            jsonb({
+                "synthetic": True,
+                "source": SOURCE_SYSTEM,
+                "language": "vi",
+                "content_version": 1,
+                "embedding_status": "pending_semantic",
+            }),
+        ])
+        chunk_id = stable_uuid(f"knowledge-chunk:{doc['record']}")
+        chunk_rows.append([
+            quote(str(chunk_id)),
+            quote(TENANT_ID),
+            quote(str(doc["id"])),
+            quote(str(doc["content"])),
+            f"seed_vec768('knowledge-{index}')",
+            "0",
+            jsonb({
+                "project_id": str(doc["project_id"]) if doc["project_id"] else None,
+                "opportunity_id": str(doc["opportunity_id"]) if doc["opportunity_id"] else None,
+                "document_id": str(doc["id"]),
+                "page_number": 1,
+                "section": "Tài liệu demo",
+                "source_url": f"demo://real-estate/{doc['record']}",
+                "effective_from": "2026-01-01T00:00:00+07:00",
+                "effective_until": "2027-12-31T23:59:59+07:00",
+                "approval_status": "approved",
+                "visibility_scope": doc["scope"],
+                "content_hash": hashlib.sha256(str(doc["content"]).encode("utf-8")).hexdigest(),
+                "synthetic": True,
+                "embedding_seed": "deterministic",
+            }),
+        ])
+
+    sources = insert(
+        "knowledge_sources",
+        (
+            "id",
+            "tenant_id",
+            "user_id",
+            "source_type",
+            "name",
+            "code_name",
+            "uri",
+            "status",
+            "visibility_scope",
+            "approval_status",
+            "owner_unit",
+            "content_version",
+            "effective_from",
+            "effective_until",
+            "approved_by",
+            "approved_at",
+            "source_record_id",
+            "legal_entity_code",
+            "project_id",
+            "opportunity_id",
+            "checksum_sha256",
+            "metadata",
+        ),
+        source_rows,
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    chunks = insert(
+        "knowledge_chunks",
+        (
+            "id",
+            "tenant_id",
+            "source_id",
+            "content",
+            "embedding",
+            "chunk_sequence",
+            "metadata",
+        ),
+        chunk_rows,
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return sources + "\n" + chunks
+
+
+def investment_sql() -> str:
+    project_id = stable_uuid("project:river-park")
+    opportunity_id = stable_uuid("opportunity:land-binh-chanh-01")
+    run_id = stable_uuid("run:investment-001")
+    scenario_ids = [
+        stable_uuid("scenario:land-binh-chanh:base"),
+        stable_uuid("scenario:land-binh-chanh:upside"),
+        stable_uuid("scenario:land-binh-chanh:downside"),
+    ]
+    report_id = stable_uuid("report:investment-001")
+
+    opportunity = insert(
+        "investment_opportunities",
+        (
+            "id",
+            "tenant_id",
+            "project_id",
+            "opportunity_code",
+            "legal_entity_code",
+            "name",
+            "address",
+            "latitude",
+            "longitude",
+            "geom",
+            "land_area_m2",
+            "asking_price",
+            "currency",
+            "owner_subject",
+            "owner_unit",
+            "status",
+            "verification_status",
+            "source_system",
+            "source_record_id",
+            "attributes",
+        ),
+        [[
+            quote(str(opportunity_id)),
+            quote(TENANT_ID),
+            quote(str(project_id)),
+            quote("LAND-BC-2026-001"),
+            quote(LEGAL_ENTITY_CODE),
+            quote("Cơ hội quỹ đất Bình Chánh – cửa ngõ phía Nam"),
+            quote("Xã Bình Hưng, huyện Bình Chánh, TP. Hồ Chí Minh"),
+            "10.707400",
+            "106.650900",
+            point(106.650900, 10.707400),
+            "48500.00",
+            "720000000000",
+            quote("VND"),
+            quote("demo-investment-analyst"),
+            quote("Khối Đầu tư"),
+            quote("ready_for_review"),
+            quote("partially_verified"),
+            quote(SOURCE_SYSTEM),
+            quote("LAND-BC-2026-001"),
+            jsonb({
+                "synthetic": True,
+                "proposed_land_use": "khu đô thị nhà ở thấp tầng và căn hộ",
+                "missing_information": [
+                    "xác nhận chỉ giới đường đỏ",
+                    "hồ sơ pháp lý và lịch sử sử dụng đất",
+                    "đánh giá giao dịch tương đương từ nguồn chính thức",
+                ],
+                "planning_status": "cần chuyên gia xác nhận",
+            }),
+        ]],
+        "ON CONFLICT (tenant_id, opportunity_code) DO NOTHING",
+    )
+
+    work_run = insert(
+        "ai_work_runs",
+        (
+            "id",
+            "tenant_id",
+            "work_type",
+            "resource_type",
+            "resource_id",
+            "external_run_id",
+            "requested_by",
+            "idempotency_key",
+            "input_snapshot_hash",
+            "model_provider",
+            "model_name",
+            "prompt_version",
+            "policy_version",
+            "status",
+            "progress",
+            "started_at",
+            "completed_at",
+        ),
+        [[
+            quote(str(run_id)),
+            quote(TENANT_ID),
+            quote("investment_analysis"),
+            quote("investment_opportunity"),
+            quote(str(opportunity_id)),
+            quote("demo-dagster-investment-001"),
+            quote("demo-investment-analyst"),
+            quote("investment:LAND-BC-2026-001:v1"),
+            quote(hashlib.sha256(b"LAND-BC-2026-001:v1").hexdigest()),
+            quote("demo"),
+            quote("investment-demo-model"),
+            quote("investment-report-v1"),
+            quote("investment-guardrail-v1"),
+            quote("ready_for_review"),
+            "100",
+            quote("2026-12-04T07:00:00+07:00"),
+            quote(AS_OF),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+
+    scenario_data = [
+        (
+            "base",
+            {
+                "asking_price": 720_000_000_000,
+                "development_cost": 1_850_000_000_000,
+                "exit_value": 3_350_000_000_000,
+                "finance_rate": 0.105,
+                "holding_years": 5,
+            },
+            {
+                "estimated_total_cost": 2_570_000_000_000,
+                "estimated_nominal_margin": 780_000_000_000,
+                "estimated_margin_pct": 30.35,
+                "indicative_price_ceiling": 805_000_000_000,
+                "warning": "Giá trần chỉ theo giả định demo, không phải định giá.",
+            },
+        ),
+        (
+            "upside",
+            {
+                "asking_price": 720_000_000_000,
+                "development_cost": 1_790_000_000_000,
+                "exit_value": 3_650_000_000_000,
+                "finance_rate": 0.095,
+                "holding_years": 4.5,
+            },
+            {
+                "estimated_total_cost": 2_510_000_000_000,
+                "estimated_nominal_margin": 1_140_000_000_000,
+                "estimated_margin_pct": 45.42,
+                "indicative_price_ceiling": 940_000_000_000,
+                "warning": "Kịch bản upside phụ thuộc mạnh vào giá bán và tiến độ.",
+            },
+        ),
+        (
+            "downside",
+            {
+                "asking_price": 720_000_000_000,
+                "development_cost": 1_950_000_000_000,
+                "exit_value": 2_950_000_000_000,
+                "finance_rate": 0.125,
+                "holding_years": 6,
+            },
+            {
+                "estimated_total_cost": 2_670_000_000_000,
+                "estimated_nominal_margin": 280_000_000_000,
+                "estimated_margin_pct": 10.49,
+                "indicative_price_ceiling": 610_000_000_000,
+                "warning": "Kịch bản downside chưa tính chi phí phát sinh ngoài giả định.",
+            },
+        ),
+    ]
+    scenarios = insert(
+        "investment_scenarios",
+        (
+            "id",
+            "tenant_id",
+            "opportunity_id",
+            "scenario_code",
+            "version",
+            "calculation_version",
+            "assumptions",
+            "results",
+            "currency",
+            "input_evidence_ids",
+            "status",
+            "calculated_at",
+            "created_by",
+        ),
+        [
+            [
+                quote(str(scenario_id)),
+                quote(TENANT_ID),
+                quote(str(opportunity_id)),
+                quote(code),
+                "1",
+                quote("financial-engine-demo-v1"),
+                jsonb(assumptions),
+                jsonb(results),
+                quote("VND"),
+                uuid_array([stable_uuid("knowledge-chunk:DOC-LAND-PLANNING-2026-01")]),
+                quote("review"),
+                quote(AS_OF),
+                quote("demo-investment-analyst"),
+            ]
+            for scenario_id, (code, assumptions, results) in zip(scenario_ids, scenario_data)
+        ],
+        "ON CONFLICT (tenant_id, opportunity_id, scenario_code, version) DO NOTHING",
+    )
+
+    report_content = {
+        "summary": (
+            "Cơ hội phù hợp để đưa vào vòng thẩm định nhưng chưa đủ căn cứ để "
+            "phê duyệt đầu tư."
+        ),
+        "verified_facts": [
+            {
+                "claim": "Diện tích thông tin đầu vào là 48.500 m2.",
+                "status": "unverified",
+                "evidence_id": None,
+            },
+            {
+                "claim": "Giá chào là 720 tỷ VND.",
+                "status": "partially_verified",
+                "evidence_id": None,
+            },
+        ],
+        "missing_information": [
+            "Giấy tờ pháp lý đất và lịch sử sử dụng",
+            "Quy hoạch/chỉ giới chính thức",
+            "Nguồn giao dịch so sánh có kiểm chứng",
+        ],
+        "risks": [
+            {
+                "code": "LEGAL-001",
+                "severity": "high",
+                "description": "Chưa xác nhận đủ căn cứ pháp lý để tự kết luận quyền sử dụng đất.",
+                "owner": "Pháp chế",
+            },
+            {
+                "code": "PLAN-001",
+                "severity": "high",
+                "description": "Hệ số, chỉ giới và quy mô phát triển chưa được xác minh.",
+                "owner": "Khối Đầu tư",
+            },
+        ],
+        "scenario_ids": [str(item) for item in scenario_ids],
+        "disclaimer": (
+            "Bản nháp do AI hỗ trợ. Không phải kết luận pháp lý, định giá "
+            "hoặc phê duyệt đầu tư."
+        ),
+    }
+    report = insert(
+        "investment_reports",
+        (
+            "id",
+            "tenant_id",
+            "opportunity_id",
+            "version",
+            "analysis_run_id",
+            "status",
+            "title",
+            "content",
+            "citation_ids",
+            "source_snapshot",
+            "quality_summary",
+            "generated_at",
+            "submitted_by",
+            "submitted_at",
+        ),
+        [[
+            quote(str(report_id)),
+            quote(TENANT_ID),
+            quote(str(opportunity_id)),
+            "1",
+            quote(str(run_id)),
+            quote("ready_for_review"),
+            quote("Bản tóm tắt đầu tư – Cơ hội Bình Chánh"),
+            jsonb(report_content),
+            uuid_array([stable_uuid("knowledge-chunk:DOC-LAND-PLANNING-2026-01")]),
+            jsonb({
+                "opportunity_version": 1,
+                "scenario_versions": ["base-v1", "upside-v1", "downside-v1"],
+                "knowledge_versions": ["DOC-LAND-PLANNING-2026-01-v1"],
+            }),
+            jsonb({
+                "coverage": "partial",
+                "legal_confirmed": False,
+                "financial_engine": "financial-engine-demo-v1",
+            }),
+            quote(AS_OF),
+            quote("demo-investment-analyst"),
+            quote(AS_OF),
+        ]],
+        "ON CONFLICT (tenant_id, opportunity_id, version) DO NOTHING",
+    )
+    audit = insert(
+        "domain_audit_events",
+        (
+            "id",
+            "tenant_id",
+            "actor_subject",
+            "action",
+            "entity_type",
+            "entity_id",
+            "request_id",
+            "work_run_id",
+            "before_hash",
+            "after_hash",
+            "detail",
+        ),
+        [[
+            quote(str(stable_uuid("audit:report-submitted"))),
+            quote(TENANT_ID),
+            quote("demo-investment-analyst"),
+            quote("investment_report.submitted"),
+            quote("investment_report"),
+            quote(str(report_id)),
+            quote("demo-request-investment-001"),
+            quote(str(run_id)),
+            "NULL",
+            quote(hashlib.sha256(json.dumps(report_content, sort_keys=True).encode()).hexdigest()),
+            jsonb({"synthetic": True, "report_version": 1}),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return opportunity + "\n" + work_run + "\n" + scenarios + "\n" + report + "\n" + audit
+
+
+def executive_sql() -> str:
+    project_id = stable_uuid("project:river-park")
+    brief_run_id = stable_uuid("run:executive-001")
+    brief_id = stable_uuid("brief:2026-12-04")
+    metric_definitions = [
+        ("sales_contract_value", "Giá trị hợp đồng bán hàng", "sales", "VND", "higher"),
+        ("cash_collected", "Tiền đã thu", "cash", "VND", "higher"),
+        ("overdue_receivable", "Công nợ quá hạn", "receivables", "VND", "lower"),
+        ("project_progress", "Tiến độ dự án", "project", "percent", "target"),
+        ("project_cost_variance", "Sai lệch chi phí dự án", "cost", "percent", "lower"),
+        ("legal_due_obligations", "Nghĩa vụ pháp lý sắp đến hạn", "legal", "count", "lower"),
+    ]
+    definitions = []
+    for code, name, category, unit, direction in metric_definitions:
+        definitions.append([
+            quote(str(stable_uuid(f"metric:{code}"))),
+            quote(TENANT_ID),
+            quote(code),
+            quote(name),
+            quote(category),
+            quote(unit),
+            quote(direction),
+            jsonb({
+                "grain": ["tenant", "legal_entity", "project", "period"],
+                "timezone": TIMEZONE,
+                "missing_is_zero": False,
+                "aggregation": "sum" if unit != "percent" else "weighted_or_latest",
+            }),
+            "240",
+            quote(
+                "Khối Tài chính"
+                if category in {"cash", "receivables", "cost"}
+                else "Ban Quản lý Dự án"
+                if category == "project"
+                else "Pháp chế"
+                if category == "legal"
+                else "Khối Kinh doanh"
+            ),
+            text_array(["crm_demo", "accounting_demo", "project_control_demo"]),
+            quote("active"),
+            "1",
+        ])
+    definition_sql = insert(
+        "business_metric_definitions",
+        (
+            "id",
+            "tenant_id",
+            "metric_code",
+            "name",
+            "category",
+            "unit",
+            "direction",
+            "aggregation_rule",
+            "freshness_sla_minutes",
+            "owner_unit",
+            "source_systems",
+            "status",
+            "version",
+        ),
+        definitions,
+        "ON CONFLICT (tenant_id, metric_code, version) DO NOTHING",
+    )
+
+    values = [
+        ("sales_contract_value", 185_000_000_000, 170_000_000_000, 168_000_000_000, "VND", "final", "fresh"),
+        ("cash_collected", 72_500_000_000, 68_000_000_000, 61_200_000_000, "VND", "final", "fresh"),
+        ("overdue_receivable", 8_750_000_000, 5_000_000_000, 6_100_000_000, "VND", "provisional", "fresh"),
+        ("project_progress", 42.30, 40.00, 37.80, "percent", "final", "fresh"),
+        ("project_cost_variance", 3.80, 2.00, 2.70, "percent", "provisional", "fresh"),
+        ("legal_due_obligations", 3, 0, 2, "count", "final", "fresh"),
+    ]
+    metric_rows = []
+    metric_value_ids: dict[str, uuid.UUID] = {}
+    for code, value, target, previous, unit, data_status, quality_status in values:
+        value_id = stable_uuid(f"metric-value:{code}:2026-12-04")
+        metric_value_ids[code] = value_id
+        metric_rows.append([
+            quote(str(value_id)),
+            quote(TENANT_ID),
+            quote(str(stable_uuid(f"metric:{code}"))),
+            quote("day"),
+            quote("2026-12-04"),
+            quote("2026-12-04"),
+            quote(LEGAL_ENTITY_CODE),
+            quote(str(project_id)),
+            str(value),
+            str(target),
+            str(previous),
+            quote(unit),
+            "NULL" if unit in {"percent", "count"} else quote("VND"),
+            quote(data_status),
+            quote(quality_status),
+            quote(AS_OF),
+            quote(
+                "crm_demo"
+                if code == "sales_contract_value"
+                else "project_control_demo"
+                if code in {"project_progress", "project_cost_variance"}
+                else "legal_demo"
+                if code == "legal_due_obligations"
+                else "accounting_demo"
+            ),
+            quote(f"METRIC-{code.upper()}-20261204"),
+            quote("2026-12-04T07:15:00+07:00"),
+            "1",
+            jsonb({
+                "synthetic": True,
+                "timezone": TIMEZONE,
+                "source_batch": "DEMO-20261204-AM",
+                "reconciled": True,
+            }),
+        ])
+    value_sql = insert(
+        "business_metric_values",
+        (
+            "id",
+            "tenant_id",
+            "metric_definition_id",
+            "period_type",
+            "period_start",
+            "period_end",
+            "legal_entity_code",
+            "project_id",
+            "value",
+            "target_value",
+            "previous_value",
+            "unit",
+            "currency",
+            "data_status",
+            "quality_status",
+            "as_of",
+            "source_system",
+            "source_record_id",
+            "source_updated_at",
+            "snapshot_version",
+            "lineage",
+        ),
+        metric_rows,
+        (
+            "ON CONFLICT (tenant_id, metric_definition_id, period_type, period_start, "
+            "period_end, legal_entity_code, project_id, source_system, source_record_id, "
+            "snapshot_version) DO NOTHING"
+        ),
+    )
+
+    run_sql = insert(
+        "ai_work_runs",
+        (
+            "id",
+            "tenant_id",
+            "work_type",
+            "resource_type",
+            "resource_id",
+            "external_run_id",
+            "requested_by",
+            "idempotency_key",
+            "input_snapshot_hash",
+            "model_provider",
+            "model_name",
+            "prompt_version",
+            "policy_version",
+            "status",
+            "progress",
+            "started_at",
+            "completed_at",
+        ),
+        [[
+            quote(str(brief_run_id)),
+            quote(TENANT_ID),
+            quote("executive_brief"),
+            quote("executive_brief"),
+            quote(str(brief_id)),
+            quote("demo-dagster-brief-20261204"),
+            quote("demo-chairman"),
+            quote("executive-brief:2026-12-04:v1"),
+            quote(hashlib.sha256("executive-brief-2026-12-04-v1".encode()).hexdigest()),
+            quote("demo"),
+            quote("executive-demo-model"),
+            quote("executive-brief-v1"),
+            quote("executive-guardrail-v1"),
+            quote("completed"),
+            "100",
+            quote("2026-12-04T07:20:00+07:00"),
+            quote(AS_OF),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+
+    changes = [
+        {
+            "title": "Tiền đã thu vượt kế hoạch",
+            "value": 72_500_000_000,
+            "target": 68_000_000_000,
+            "variance": 4_500_000_000,
+            "metric_id": str(metric_value_ids["cash_collected"]),
+        },
+        {
+            "title": "Công nợ quá hạn vượt ngưỡng",
+            "value": 8_750_000_000,
+            "target": 5_000_000_000,
+            "variance": 3_750_000_000,
+            "metric_id": str(metric_value_ids["overdue_receivable"]),
+        },
+        {
+            "title": "Chi phí dự án đang vượt kế hoạch 3,8%",
+            "value": 3.80,
+            "target": 2.00,
+            "variance": 1.80,
+            "metric_id": str(metric_value_ids["project_cost_variance"]),
+        },
+    ]
+    risks = [
+        {
+            "title": "3 nghĩa vụ pháp lý đến hạn trong 14 ngày",
+            "severity": "high",
+            "metric_id": str(metric_value_ids["legal_due_obligations"]),
+            "owner": "Pháp chế",
+        },
+        {
+            "title": "Công nợ quá hạn đòi hỏi kế hoạch theo dõi trong ngày",
+            "severity": "medium",
+            "metric_id": str(metric_value_ids["overdue_receivable"]),
+            "owner": "Khối Tài chính",
+        },
+    ]
+    source_snapshot = {
+        "as_of": AS_OF,
+        "metric_value_ids": [str(item) for item in metric_value_ids.values()],
+        "missing_metrics": [],
+        "synthetic": True,
+    }
+    brief_content = {
+        "headline": "Thanh khoản tốt hơn kế hoạch; cần xử lý công nợ và nghĩa vụ pháp lý.",
+        "material_changes": changes,
+        "risks": risks,
+        "decisions_required": [
+            "Phê duyệt kế hoạch xử lý 8,75 tỷ VND công nợ quá hạn.",
+            "Xác nhận người chịu trách nhiệm cho 3 nghĩa vụ pháp lý đến hạn.",
+            "Duyệt rà soát gói chi phí vượt 2% ngưỡng kế hoạch.",
+        ],
+        "source_disclosure": "Tất cả số liệu là dữ liệu tổng hợp demo.",
+    }
+    brief_sql = insert(
+        "executive_briefs",
+        (
+            "id",
+            "tenant_id",
+            "brief_date",
+            "audience_role",
+            "legal_entity_code",
+            "project_id",
+            "version",
+            "status",
+            "title",
+            "content",
+            "source_snapshot",
+            "quality_summary",
+            "generated_by_run_id",
+            "generated_at",
+            "reviewed_by",
+            "reviewed_at",
+        ),
+        [[
+            quote(str(brief_id)),
+            quote(TENANT_ID),
+            quote("2026-12-04"),
+            quote("chairman"),
+            quote(LEGAL_ENTITY_CODE),
+            quote(str(project_id)),
+            "1",
+            quote("published"),
+            quote("Bản tin điều hành 04/12/2026 – ENTERPRISE River Park"),
+            jsonb(brief_content),
+            jsonb(source_snapshot),
+            jsonb({"fresh_metrics": 6, "stale_metrics": 0, "missing_metrics": 0}),
+            quote(str(brief_run_id)),
+            quote(AS_OF),
+            quote("demo-chairman"),
+            quote(AS_OF),
+        ]],
+        (
+            "ON CONFLICT (tenant_id, brief_date, audience_role, legal_entity_code, project_id, version) "
+            "DO NOTHING"
+        ),
+    )
+
+    actions = insert(
+        "management_actions",
+        (
+            "id",
+            "tenant_id",
+            "brief_id",
+            "project_id",
+            "metric_value_id",
+            "title",
+            "description",
+            "owner_subject",
+            "owner_unit",
+            "priority",
+            "status",
+            "due_at",
+            "source_ref",
+            "created_by",
+            "external_system",
+            "external_task_id",
+        ),
+        [[
+            quote(str(stable_uuid("action:overdue-receivable"))),
+            quote(TENANT_ID),
+            quote(str(brief_id)),
+            quote(str(project_id)),
+            quote(str(metric_value_ids["overdue_receivable"])),
+            quote("Lập phương án thu hồi công nợ quá hạn"),
+            quote("Đề xuất danh sách khách hàng/case cần ưu tiên và kế hoạch theo dõi."),
+            quote("demo-finance-owner"),
+            quote("Khối Tài chính"),
+            quote("high"),
+            quote("open"),
+            quote("2026-12-05T17:00:00+07:00"),
+            jsonb({"metric_code": "overdue_receivable", "synthetic": True}),
+            quote("demo-chairman"),
+            "NULL",
+            "NULL",
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return definition_sql + "\n" + value_sql + "\n" + run_sql + "\n" + brief_sql + "\n" + actions
+
+
+def public_chat_sql() -> str:
+    project_id = stable_uuid("project:river-park")
+    unit_id = stable_uuid("unit:A-1205")
+    consent_id = stable_uuid("consent:payment-simulation:001")
+    handoff_consent_id = stable_uuid("consent:sales-handoff:001")
+    session_id = "re-demo-session-001"
+    visitor_id = "re-demo-visitor-001"
+    profile_id = "customer_demo_lead_001"
+    lead_id = stable_uuid("lead:river-park:A-1205:001")
+    handoff_item_id = stable_uuid("recommendation:human-handoff")
+    decision_id = stable_uuid("recommendation-decision:handoff-001")
+
+    grant = insert(
+        "access_grants",
+        (
+            "id",
+            "tenant_id",
+            "principal_subject",
+            "resource_type",
+            "resource_id",
+            "legal_entity_code",
+            "project_id",
+            "role",
+            "permissions",
+            "valid_from",
+            "granted_by",
+        ),
+        [[
+            quote(str(stable_uuid("grant:investment-analyst:project"))),
+            quote(TENANT_ID),
+            quote("demo-investment-analyst"),
+            quote("real_estate_project"),
+            quote(str(project_id)),
+            quote(LEGAL_ENTITY_CODE),
+            quote(str(project_id)),
+            quote("investment_analyst"),
+            text_array(["read", "write", "review"]),
+            quote("2026-01-01T00:00:00+07:00"),
+            quote("demo-chairman"),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+
+    consent = insert(
+        "persona_consents",
+        (
+            "id",
+            "tenant_id",
+            "user_id",
+            "cdp_profile_id",
+            "scope_type",
+            "scope_key",
+            "purpose",
+            "channel",
+            "status",
+            "notice_version",
+            "effective_at",
+            "expires_at",
+            "evidence_ref",
+        ),
+        [[
+            quote(str(consent_id)),
+            quote(TENANT_ID),
+            quote(visitor_id),
+            quote(profile_id),
+            quote("interaction"),
+            quote("payment_simulation"),
+            quote("Tư vấn và mô phỏng lịch thanh toán dự án demo"),
+            quote("webchat"),
+            quote("granted"),
+            quote("demo-privacy-v1"),
+            quote(AS_OF),
+            quote("2026-12-05T07:30:00+07:00"),
+            quote("demo-consent-click-001"),
+        ], [
+            quote(str(handoff_consent_id)),
+            quote(TENANT_ID),
+            quote(visitor_id),
+            quote(profile_id),
+            quote("interaction"),
+            quote("sales_handoff"),
+            quote("Kết nối chuyên viên tư vấn"),
+            quote("webchat"),
+            quote("granted"),
+            quote("demo-privacy-v1"),
+            quote(AS_OF),
+            quote("2026-12-05T07:30:00+07:00"),
+            quote("demo-handoff-consent-click-001"),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+
+    context = insert(
+        "persona_contexts",
+        (
+            "id",
+            "tenant_id",
+            "user_id",
+            "touchpoint_id",
+            "context_type",
+            "value",
+            "source",
+            "consent_id",
+            "valid_from",
+            "valid_until",
+        ),
+        [[
+            quote(str(stable_uuid("context:payment-input:001"))),
+            quote(TENANT_ID),
+            quote(visitor_id),
+            "NULL",
+            quote("budget"),
+            jsonb({
+                "budget_band": "4-6 tỷ VND",
+                "simulation_result": {
+                    "deposit": 255_000_000,
+                    "contract_payment": 1_275_000_000,
+                    "construction_payments": 1_020_000_000,
+                    "handover_payment": 2_295_000_000,
+                    "registration_payment": 255_000_000,
+                },
+                "disclaimer": "Mô phỏng demo, không phải thẩm định tín dụng.",
+            }),
+            quote("self_report"),
+            quote(str(consent_id)),
+            quote(AS_OF),
+            quote("2026-12-05T07:30:00+07:00"),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+
+    session = insert(
+        "chat_sessions",
+        (
+            "tenant_id",
+            "user_id",
+            "chat_session_id",
+            "cdp_profile_id",
+            "persona_id",
+            "channel",
+            "title",
+            "status",
+            "metadata",
+        ),
+        [[
+            quote(TENANT_ID),
+            quote(visitor_id),
+            quote(session_id),
+            quote(profile_id),
+            quote("real_estate_advisor"),
+            quote("webchat"),
+            quote("Tư vấn căn A-1205"),
+            quote("active"),
+            jsonb({
+                "project_ids": [str(project_id)],
+                "selected_unit_id": str(unit_id),
+                "consent_ids": [str(consent_id)],
+                "public_only": True,
+                "synthetic": True,
+            }),
+        ]],
+        "ON CONFLICT (tenant_id, user_id, chat_session_id) DO NOTHING",
+    )
+
+    messages = [
+        (
+            "user",
+            "Dự án có căn 2 phòng ngủ nào khoảng 5 tỷ đồng không?",
+            ["căn 2 phòng ngủ", "5 tỷ"],
+            "product_catalog_chat",
+            0.96,
+        ),
+        (
+            "bot",
+            "Căn A-1205 có diện tích thông thủy 74,5 m2, giá công bố demo "
+            "5,1 tỷ VND và đang ở trạng thái còn hàng. Nguồn: hồ sơ dự án "
+            "ENTERPRISE River Park, hiệu lực từ 01/01/2026. Giá cần được chuyên "
+            "viên xác nhận tại thời điểm giao dịch.",
+            ["căn A-1205", "giá công bố"],
+            "product_catalog_chat",
+            0.98,
+        ),
+    ]
+    message_rows = []
+    for index, (role, text, keywords, intent, confidence) in enumerate(messages, start=1):
+        message_hash = hashlib.sha256(
+            f"{TENANT_ID}:{visitor_id}:{session_id}:{index}:{text}".encode()
+        ).hexdigest()
+        message_rows.append([
+            quote(TENANT_ID),
+            quote(message_hash),
+            quote(visitor_id),
+            quote(session_id),
+            quote(profile_id),
+            quote("real_estate_advisor"),
+            "NULL",
+            quote("webchat"),
+            quote("active"),
+            quote(role),
+            quote(text),
+            text_array(keywords),
+            jsonb({
+                "project_id": str(project_id),
+                "selected_unit_id": str(unit_id),
+                "citations": [
+                    str(stable_uuid("knowledge-chunk:DOC-PROJECT-OVERVIEW-2026-03"))
+                ],
+                "guardrail_result": "allowed",
+                "model_provider": "demo",
+                "model_name": "real-estate-advisor-demo",
+                "prompt_version": "re-advisor-v1",
+                "synthetic": True,
+            }),
+            quote(intent),
+            str(confidence),
+        ])
+    message_sql = insert(
+        "chat_messages",
+        (
+            "tenant_id",
+            "message_hash",
+            "user_id",
+            "chat_session_id",
+            "cdp_profile_id",
+            "persona_id",
+            "touchpoint_id",
+            "channel",
+            "status",
+            "role",
+            "message",
+            "keywords",
+            "metadata",
+            "last_intent_label",
+            "last_intent_confidence",
+        ),
+        message_rows,
+        "ON CONFLICT (tenant_id, message_hash) DO NOTHING",
+    )
+
+    recommendation = insert(
+        "recommendation_items",
+        (
+            "id",
+            "tenant_id",
+            "action_kind",
+            "ref_table",
+            "ref_id",
+            "title",
+            "target_dims",
+            "required_consents",
+            "preconditions",
+            "is_active",
+        ),
+        [[
+            quote(str(handoff_item_id)),
+            quote(TENANT_ID),
+            quote("human_handoff"),
+            quote("real_estate_units"),
+            quote(str(unit_id)),
+            quote("Chuyển chuyên viên tư vấn căn A-1205"),
+            text_array(["sales_handoff"]),
+            jsonb([{
+                "scope_type": "interaction",
+                "scope_key": "sales_handoff",
+                "purpose": "Kết nối chuyên viên tư vấn",
+            }]),
+            jsonb({
+                "project_id": str(project_id),
+                "unit_id": str(unit_id),
+                "owner_team": "Khối Kinh doanh",
+                "sla_minutes": 30,
+            }),
+            "TRUE",
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    decision = insert(
+        "recommendation_decisions",
+        (
+            "id",
+            "tenant_id",
+            "user_id",
+            "touchpoint_id",
+            "policy_version",
+            "candidates",
+            "chosen_item_id",
+            "chosen_kind",
+            "guardrail_result",
+            "guardrail_detail",
+            "proposed_at",
+            "executed_at",
+            "execution_check",
+        ),
+        [[
+            quote(str(decision_id)),
+            quote(TENANT_ID),
+            quote(visitor_id),
+            "NULL",
+            quote("real-estate-handoff-v1"),
+            jsonb([{"item_id": str(handoff_item_id), "eligible": True}]),
+            quote(str(handoff_item_id)),
+            quote("human_handoff"),
+            quote("allowed"),
+            jsonb({"consent_valid": True, "public_source_only": True}),
+            quote(AS_OF),
+            quote(AS_OF),
+            jsonb({"consent_id": str(handoff_consent_id), "rechecked_at": AS_OF}),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    outcome = insert(
+        "recommendation_outcomes",
+        ("id", "tenant_id", "decision_id", "event_type", "occurred_at", "detail"),
+        [[
+            quote(str(stable_uuid("recommendation-outcome:handoff-001"))),
+            quote(TENANT_ID),
+            quote(str(decision_id)),
+            quote("accepted"),
+            quote(AS_OF),
+            jsonb({"synthetic": True, "visitor_confirmed": True}),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    lead = insert(
+        "sales_leads",
+        (
+            "id",
+            "tenant_id",
+            "cdp_profile_id",
+            "visitor_id",
+            "chat_session_id",
+            "project_id",
+            "unit_id",
+            "source_channel",
+            "source_campaign",
+            "requirements",
+            "budget_band",
+            "preferred_contact_time",
+            "status",
+            "qualification_status",
+            "assigned_owner_subject",
+            "assigned_team",
+            "consent_id",
+            "duplicate_status",
+            "first_response_at",
+            "handoff_at",
+            "accepted_at",
+            "source_record_id",
+        ),
+        [[
+            quote(str(lead_id)),
+            quote(TENANT_ID),
+            quote(profile_id),
+            quote(visitor_id),
+            quote(session_id),
+            quote(str(project_id)),
+            quote(str(unit_id)),
+            quote("webchat"),
+            quote("demo_website_2026"),
+            jsonb({
+                "bedrooms": 2,
+                "desired_budget_max": 5_500_000_000,
+                "notes": "Chỉ lưu nhu cầu tổng hợp; không lưu thu nhập thô.",
+                "synthetic": True,
+            }),
+            quote("4-6 tỷ VND"),
+            quote("18:00-20:00"),
+            quote("assigned"),
+            quote("qualified"),
+            quote("demo-sales-advisor"),
+            quote("Khối Kinh doanh"),
+            quote(str(handoff_consent_id)),
+            quote("unique"),
+            quote(AS_OF),
+            quote(AS_OF),
+            quote(AS_OF),
+            quote("LEAD-WEB-DEMO-001"),
+        ]],
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return (
+        grant
+        + "\n"
+        + consent
+        + "\n"
+        + context
+        + "\n"
+        + session
+        + "\n"
+        + message_sql
+        + "\n"
+        + recommendation
+        + "\n"
+        + decision
+        + "\n"
+        + outcome
+        + "\n"
+        + lead
+    )
+
+
+def portfolio_sql() -> str:
+    """Add linked, synthetic cases for comparing a portfolio in the demos."""
+    locations = PORTFOLIO_PROJECT_LOCATIONS
+    tables: dict[str, list[dict[str, Any]]] = {}
+
+    def add(table: str, **fields: Any) -> None:
+        tables.setdefault(table, []).append({"tenant_id": TENANT_ID, **fields})
+
+    extra_metrics = [
+        ("available_units", "Số căn đang mở bán", "inventory", "count", "higher"),
+        ("reserved_units", "Số căn đã giữ chỗ", "inventory", "count", "higher"),
+        ("sold_units", "Số căn đã bán", "sales", "count", "higher"),
+        ("qualified_leads", "Số khách hàng tiềm năng đủ điều kiện", "sales", "count", "higher"),
+        ("sales_response_minutes", "Thời gian phản hồi khách hàng", "sales", "minutes", "lower"),
+    ]
+    for code, name, category, unit, direction in extra_metrics:
+        add(
+            "business_metric_definitions", id=stable_uuid(f"metric:{code}"),
+            metric_code=code, name=name, category=category, unit=unit,
+            direction=direction, aggregation_rule={
+                "grain": ["tenant", "legal_entity", "project", "period"],
+                "timezone": TIMEZONE, "missing_is_zero": False, "aggregation": "latest",
+            },
+            freshness_sla_minutes=240, owner_unit="Khối Kinh doanh",
+            source_systems=("crm_demo",), status="active", version=1,
+        )
+
+
+    for index, (name, district, city, lat, lon, description) in enumerate(locations, 1):
+        key = f"{index:02d}"
+        entity = f"ENT_RE_DEMO_{key}"
+        project = stable_uuid(f"portfolio:project:{key}")
+        unit = stable_uuid(f"portfolio:unit:{key}")
+        opportunity = stable_uuid(f"portfolio:opportunity:{key}")
+        investment_run = stable_uuid(f"portfolio:investment-run:{key}")
+        report = stable_uuid(f"portfolio:report:{key}")
+        brief_run = stable_uuid(f"portfolio:brief-run:{key}")
+        brief = stable_uuid(f"portfolio:brief:{key}")
+        metric = stable_uuid(f"portfolio:metric-value:{key}")
+        progress_metric = stable_uuid(f"portfolio:progress:{key}")
+        receivable_metric = stable_uuid(f"portfolio:receivable:{key}")
+        source = stable_uuid(f"portfolio:source:{key}")
+        chunk = stable_uuid(f"portfolio:chunk:{key}")
+        visitor = f"portfolio-visitor-{key}"
+        profile = f"portfolio-lead-{key}"
+        session = f"portfolio-session-{key}"
+        consent = stable_uuid(f"portfolio:consent:{key}")
+        budget_consent = stable_uuid(f"portfolio:budget-consent:{key}")
+        item = stable_uuid(f"portfolio:recommendation:{key}")
+        decision = stable_uuid(f"portfolio:decision:{key}")
+        price = (3_200 + 150 * index) * 1_000_000
+        area = 60 + 2 * index
+        bedrooms = 2 if index < 8 else 3
+        land_area = 15_000 + 2_000 * index
+        asking = (250 + 30 * index) * 1_000_000_000
+        development = (650 + 45 * index) * 1_000_000_000
+        exit_value = (1_150 + 85 * index) * 1_000_000_000
+        total_cost = asking + development
+        margin = exit_value - total_cost
+        progress = 25 + index * 4
+        progress_target = 45 + index * 2
+        overdue = (2 + index) * 1_000_000_000
+        overdue_target = 5_000_000_000
+        project_name = f"ENTERPRISE {name}"
+        unit_code = f"A-{index + 5:02d}01"
+        subject = f"demo-portfolio-advisor-{key}"
+        doc_code = f"DOC-PORTFOLIO-{key}"
+        content = (
+            f"{project_name} là dự án demo tại {district}, {city}, gồm {description}. "
+            f"Căn {unit_code} có {bedrooms} phòng ngủ, diện tích thông thủy {area} m2 "
+            f"và giá tham khảo {price:,} VND. Bảng hàng cập nhật ngày 04/12/2026; "
+            "giá và trạng thái cần được chuyên viên xác nhận. Đây là dữ liệu tổng hợp, "
+            "không phải chào bán thực tế."
+        )
+        checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+        add("legal_entities", id=stable_uuid(f"portfolio:entity:{key}"),
+            legal_entity_code=entity, legal_name=f"Công ty Cổ phần {project_name} Demo",
+            trading_name=project_name, parent_legal_entity_code=PARENT_ENTITY_CODE,
+            metadata={
+                "synthetic": True,
+                "scope": "project-company",
+                "ownership_pct": 100,
+                "business_role": "project_developer",
+                "incorporated_year": 2018 + index % 7,
+            })
+        add("system_users", auth_provider="keycloak", external_subject=subject,
+            employee_code=f"DEMO-SALES-{key}", legal_entity_code=entity,
+            display_name=f"Chuyên viên kinh doanh demo {key}", creation_time=1700000000,
+            role=600, status=200, user_email=f"sales-{key}@example.invalid",
+            user_login=subject, access_profile_fields=("read", "handoff"),
+            in_groups=("sales", "advisor"), business_unit="Khối Kinh doanh")
+        add("customer_profile", cdp_profile_id=profile, profile_kind="lead",
+            full_name=f"Khách hàng demo {key}", email=f"customer-{key}@example.invalid",
+            country="VN", preferred_language="vi", data_classification="confidential",
+            metadata={"synthetic": True, "acquisition_channel": "website"})
+        add("real_estate_projects", id=project, project_code=f"DEMO-PORTFOLIO-{key}",
+            legal_entity_code=entity, name=project_name, project_type="apartment",
+            status="selling", address=f"{district}, {city}", district=district, city=city,
+            latitude=lat, longitude=lon, geom=("point", lon, lat), description=description,
+            attributes={"synthetic": True, "handoff_year": 2028 + index % 3,
+                        "public_notice": "Dữ liệu tổng hợp chỉ dành cho demo."},
+            sales_approval_status="approved", published_at="2026-11-20T09:00:00+07:00",
+            source_system=SOURCE_SYSTEM, source_record_id=f"PROJECT-PORTFOLIO-{key}",
+            source_updated_at=AS_OF)
+        add("real_estate_units", id=unit, project_id=project, unit_code=unit_code,
+            block_code="A", floor_number=index + 5, unit_type="apartment",
+            bedroom_count=bedrooms, bathroom_count=2, net_area_m2=area,
+            gross_area_m2=area + 7, orientation=("Đông", "Nam", "Đông Nam")[index % 3],
+            view_description=description, list_price=price, currency="VND",
+            price_version=1, inventory_status="available", status_as_of=AS_OF,
+            is_public=True, attributes={"synthetic": True, "delivery_condition": "Hoàn thiện cơ bản"},
+            source_system=SOURCE_SYSTEM, source_record_id=f"UNIT-PORTFOLIO-{key}",
+            source_updated_at=AS_OF)
+        add("investment_opportunities", id=opportunity, project_id=project,
+            opportunity_code=f"LAND-DEMO-{key}",
+            legal_entity_code=entity, name=f"Quỹ đất khảo sát {district} – demo {key}",
+            address=f"{district}, {city}", latitude=lat, longitude=lon,
+            geom=("point", lon, lat), land_area_m2=land_area, asking_price=asking,
+            currency="VND", owner_subject="demo-investment-analyst", owner_unit="Khối Đầu tư",
+            status="ready_for_review", verification_status="partially_verified",
+            source_system=SOURCE_SYSTEM, source_record_id=f"LAND-DEMO-{key}",
+            attributes={"synthetic": True, "missing_information": [
+                "Hồ sơ pháp lý đất", "Xác nhận quy hoạch", "Giao dịch so sánh có kiểm chứng"]})
+        add("ai_work_runs", id=investment_run, work_type="investment_analysis",
+            resource_type="investment_opportunity", resource_id=opportunity,
+            external_run_id=f"portfolio-investment-{key}", requested_by="demo-investment-analyst",
+            idempotency_key=f"portfolio-investment:{key}:v1",
+            input_snapshot_hash=hashlib.sha256(f"investment:{key}".encode()).hexdigest(),
+            model_provider="demo", model_name="investment-demo-model", status="ready_for_review",
+            progress=100, started_at="2026-12-04T07:00:00+07:00", completed_at=AS_OF)
+        scenario = stable_uuid(f"portfolio:scenario:{key}")
+        add("investment_scenarios", id=scenario, opportunity_id=opportunity,
+            scenario_code="base", version=1, calculation_version="financial-engine-demo-v1",
+            assumptions={"asking_price": asking, "development_cost": development,
+                         "exit_value": exit_value, "holding_years": 5},
+            results={"estimated_total_cost": total_cost, "estimated_nominal_margin": margin,
+                     "estimated_margin_pct": round(margin / total_cost * 100, 2),
+                     "warning": "Chưa tính chi phí vốn; không phải định giá."},
+            currency="VND", status="review", calculated_at=AS_OF,
+            created_by="demo-investment-analyst")
+        add("investment_reports", id=report, opportunity_id=opportunity, version=1,
+            analysis_run_id=investment_run, status="ready_for_review",
+            title=f"Tóm tắt đầu tư – quỹ đất {district} demo {key}",
+            content={"summary": "Đề xuất tiếp tục thẩm định, chưa đủ căn cứ phê duyệt.",
+                     "scenario_ids": [str(scenario)],
+                     "missing_information": ["Pháp lý đất", "Quy hoạch", "Giao dịch so sánh"],
+                     "disclaimer": "Giả định demo; không phải kết luận pháp lý hay định giá."},
+            source_snapshot={"opportunity_version": 1, "scenario_versions": ["base-v1"]},
+            quality_summary={"coverage": "partial", "legal_confirmed": False},
+            generated_at=AS_OF, submitted_by="demo-investment-analyst", submitted_at=AS_OF)
+        add("domain_audit_events", id=stable_uuid(f"portfolio:audit:{key}"),
+            actor_subject="demo-investment-analyst", action="investment_report.submitted",
+            entity_type="investment_report", entity_id=report, work_run_id=investment_run,
+            request_id=f"portfolio-investment-request-{key}", detail={"synthetic": True})
+        add("knowledge_sources", id=source, user_id="demo-knowledge-admin",
+            source_type="knowledge_base_article", name=f"Hồ sơ giới thiệu {project_name}",
+            code_name=doc_code, uri=f"demo://real-estate/{doc_code}", status="active",
+            visibility_scope="public", approval_status="approved", owner_unit="Khối Kinh doanh",
+            content_version=1, effective_from="2026-01-01T00:00:00+07:00",
+            effective_until="2027-12-31T23:59:59+07:00", approved_by="demo-reviewer",
+            approved_at=AS_OF, source_record_id=doc_code,
+            legal_entity_code=entity, project_id=project, checksum_sha256=checksum,
+            metadata={"synthetic": True, "language": "vi",
+                      "embedding_status": "pending_semantic"})
+        add("knowledge_chunks", id=chunk, source_id=source, content=content,
+            embedding=("embedding", f"portfolio-knowledge-{key}"), chunk_sequence=0,
+            metadata={"project_id": str(project), "document_id": str(source),
+                      "visibility_scope": "public", "approval_status": "approved",
+                      "source_url": f"demo://real-estate/{doc_code}", "synthetic": True,
+                      "embedding_seed": "deterministic"})
+        add("business_metric_values", id=metric, metric_definition_id=stable_uuid("metric:available_units"),
+            period_type="day", period_start="2026-12-04", period_end="2026-12-04",
+            legal_entity_code=entity, project_id=project, value=1, target_value=1,
+            unit="count", currency=None, data_status="final", quality_status="fresh", as_of=AS_OF,
+            source_system="crm_demo", source_record_id=f"INVENTORY-PORTFOLIO-{key}",
+            source_updated_at=AS_OF, snapshot_version=1,
+            lineage={"synthetic": True, "scope": "demo inventory only", "timezone": TIMEZONE})
+        for value_id, code, value, target, unit_name, source_system, status in (
+            (progress_metric, "project_progress", progress, progress_target,
+             "percent", "project_control_demo", "final"),
+            (receivable_metric, "overdue_receivable", overdue, overdue_target,
+             "VND", "accounting_demo", "provisional"),
+        ):
+            add("business_metric_values", id=value_id,
+                metric_definition_id=stable_uuid(f"metric:{code}"), period_type="day",
+                period_start="2026-12-04", period_end="2026-12-04",
+                legal_entity_code=entity, project_id=project, value=value,
+                target_value=target, unit=unit_name, currency="VND" if unit_name == "VND" else None,
+                data_status=status, quality_status="fresh", as_of=AS_OF,
+                source_system=source_system, source_record_id=f"{code.upper()}-PORTFOLIO-{key}",
+                source_updated_at=AS_OF, snapshot_version=1,
+                lineage={"synthetic": True, "timezone": TIMEZONE, "source_batch": "DEMO-20261204-AM"})
+        add("ai_work_runs", id=brief_run, work_type="executive_brief",
+            resource_type="executive_brief", resource_id=brief,
+            external_run_id=f"portfolio-brief-{key}", requested_by="demo-chairman",
+            idempotency_key=f"portfolio-brief:{key}:v1",
+            input_snapshot_hash=hashlib.sha256(f"brief:{key}".encode()).hexdigest(),
+            model_provider="demo", model_name="executive-demo-model", status="completed",
+            progress=100, started_at="2026-12-04T07:20:00+07:00", completed_at=AS_OF)
+        add("executive_briefs", id=brief, brief_date="2026-12-04", audience_role="chairman",
+            legal_entity_code=entity, project_id=project, version=1, status="published",
+            title=f"Bản tin điều hành – {project_name}",
+            content={"headline": f"Tiến độ {progress}% so với kế hoạch {progress_target}%; "
+                                 f"công nợ quá hạn {overdue // 1_000_000_000} tỷ VND.",
+                     "material_changes": [
+                         {"title": "Tiến độ dự án", "value": progress, "target": progress_target,
+                          "variance": progress - progress_target, "metric_id": str(progress_metric)},
+                         {"title": "Công nợ quá hạn (tạm tính)", "value": overdue,
+                          "target": overdue_target, "variance": overdue - overdue_target,
+                          "metric_id": str(receivable_metric)}],
+                     "risks": (["Tiến độ thấp hơn kế hoạch."] if progress < progress_target else [])
+                              + (["Công nợ quá hạn vượt ngưỡng."] if overdue > overdue_target else [])
+                              + ["Chưa có dữ liệu tiền đã thu."],
+                     "decisions_required": ["Rà soát tiến độ và kế hoạch thu hồi công nợ."],
+                     "source_disclosure": "Dữ liệu tổng hợp demo."},
+            source_snapshot={"as_of": AS_OF,
+                             "metric_value_ids": [str(metric), str(progress_metric), str(receivable_metric)],
+                             "missing_metrics": ["cash_collected"]},
+            quality_summary={"fresh_metrics": 3, "missing_metrics": 1},
+            generated_by_run_id=brief_run, generated_at=AS_OF,
+            reviewed_by="demo-chairman", reviewed_at=AS_OF)
+        add("management_actions", id=stable_uuid(f"portfolio:action:{key}"),
+            brief_id=brief, project_id=project, metric_value_id=receivable_metric,
+            title=f"Rà soát công nợ quá hạn {project_name}",
+            description="Đối chiếu số tạm tính và lập kế hoạch theo dõi các khoản đến hạn.",
+            owner_subject="demo-finance-owner", owner_unit="Khối Tài chính",
+            priority="high" if overdue > overdue_target else "medium", status="open",
+            due_at="2026-12-05T17:00:00+07:00",
+            source_ref={"metric_code": "overdue_receivable", "synthetic": True},
+            created_by="demo-chairman")
+        add("access_grants", id=stable_uuid(f"portfolio:grant:{key}"),
+            principal_subject=subject, resource_type="real_estate_project", resource_id=project,
+            legal_entity_code=entity, project_id=project, role="sales_advisor",
+            permissions=("read", "handoff"), valid_from="2026-01-01T00:00:00+07:00",
+            granted_by="demo-chairman")
+        add("persona_consents", id=consent, user_id=visitor, cdp_profile_id=profile,
+            scope_type="interaction", scope_key="sales_handoff",
+            purpose="Kết nối chuyên viên tư vấn", channel="webchat", status="granted",
+            notice_version="demo-privacy-v1", effective_at=AS_OF,
+            expires_at="2026-12-05T07:30:00+07:00", evidence_ref=f"demo-consent-{key}")
+        add("persona_consents", id=budget_consent, user_id=visitor, cdp_profile_id=profile,
+            scope_type="interaction", scope_key="budget",
+            purpose="Lưu ngân sách tự khai để tư vấn", channel="webchat", status="granted",
+            notice_version="demo-privacy-v1", effective_at=AS_OF,
+            expires_at="2026-12-05T07:30:00+07:00", evidence_ref=f"demo-budget-consent-{key}")
+        add("persona_contexts", id=stable_uuid(f"portfolio:context:{key}"), user_id=visitor,
+            context_type="budget", value={"budget_max_vnd": price, "synthetic": True},
+            source="self_report", consent_id=budget_consent, valid_from=AS_OF,
+            valid_until="2026-12-05T07:30:00+07:00")
+        add("chat_sessions", user_id=visitor, chat_session_id=session, cdp_profile_id=profile,
+            persona_id="real_estate_advisor", channel="webchat",
+            title=f"Tư vấn {project_name}", status="active",
+            metadata={"project_ids": [str(project)], "selected_unit_id": str(unit),
+                      "consent_ids": [str(consent)], "public_only": True, "synthetic": True})
+        for role, message in (
+            ("user", f"Tôi muốn tìm căn {bedrooms} phòng ngủ tại {district}, giá khoảng {price:,} VND."),
+            ("bot", f"Căn {unit_code} tại {project_name} có {bedrooms} phòng ngủ, "
+                    f"{area} m2 và giá tham khảo {price:,} VND. "
+                    "Giá và tình trạng cần chuyên viên xác nhận; đây là dữ liệu demo."),
+        ):
+            add("chat_messages", message_hash=hashlib.sha256(
+                f"{TENANT_ID}:{visitor}:{session}:{role}:{message}".encode()).hexdigest(),
+                user_id=visitor, chat_session_id=session, cdp_profile_id=profile,
+                persona_id="real_estate_advisor", channel="webchat", status="active",
+                role=role, message=message, keywords=("căn hộ", district),
+                metadata={"project_id": str(project), "selected_unit_id": str(unit),
+                          "citations": [str(chunk)] if role == "bot" else [],
+                          "synthetic": True}, last_intent_label="product_catalog_chat",
+                last_intent_confidence=0.95)
+        add("recommendation_items", id=item, action_kind="human_handoff",
+            ref_table="real_estate_units", ref_id=unit, title=f"Tư vấn căn {unit_code}",
+            target_dims=("sales_handoff",), required_consents=[{
+                "scope_type": "interaction", "scope_key": "sales_handoff",
+                "purpose": "Kết nối chuyên viên tư vấn"}],
+            preconditions={"project_id": str(project), "unit_id": str(unit),
+                           "owner_team": "Khối Kinh doanh", "sla_minutes": 30}, is_active=True)
+        add("recommendation_decisions", id=decision, user_id=visitor,
+            policy_version="real-estate-handoff-v1",
+            candidates=[{"item_id": str(item), "eligible": True}], chosen_item_id=item,
+            chosen_kind="human_handoff", guardrail_result="allowed",
+            guardrail_detail={"consent_valid": True, "public_source_only": True},
+            proposed_at=AS_OF, executed_at=AS_OF,
+            execution_check={"consent_id": str(consent), "rechecked_at": AS_OF})
+        add("recommendation_outcomes", id=stable_uuid(f"portfolio:outcome:{key}"),
+            decision_id=decision, event_type="accepted", occurred_at=AS_OF,
+            detail={"synthetic": True, "visitor_confirmed": True})
+        add("sales_leads", id=stable_uuid(f"portfolio:lead:{key}"), cdp_profile_id=profile,
+            visitor_id=visitor, chat_session_id=session, project_id=project, unit_id=unit,
+            source_channel="webchat", source_campaign="demo_website_2026",
+            requirements={"bedrooms": bedrooms, "desired_budget_max": price, "synthetic": True},
+            budget_band=f"{price:,} VND", preferred_contact_time="18:00-20:00",
+            status="assigned", qualification_status="qualified", assigned_owner_subject=subject,
+            assigned_team="Khối Kinh doanh", consent_id=consent, duplicate_status="unique",
+            first_response_at=AS_OF, handoff_at=AS_OF, accepted_at=AS_OF,
+            source_record_id=f"LEAD-PORTFOLIO-{key}")
+
+    def sql_value(value: Any) -> str:
+        if isinstance(value, (dict, list)):
+            return jsonb(value)
+        if isinstance(value, tuple):
+            if value[0] == "point":
+                return point(value[1], value[2])
+            if value[0] == "embedding":
+                return f"seed_vec768({quote(value[1])})"
+            return text_array(value)
+        return nullable(value)
+
+    for table, rows in tables.items():
+        if any(row.keys() != rows[0].keys() for row in rows):
+            raise ValueError(f"Inconsistent seed columns for {table}")
+
+    return "\n".join(
+        insert(table, tuple(rows[0]), [
+            [sql_value(row[column]) for column in rows[0]] for row in rows
+        ], "ON CONFLICT DO NOTHING")
+        for table, rows in tables.items()
+    )
+
+
+
+def customer_project_profiles_sql() -> str:
+    """Seed 1,000 synthetic customer profiles linked to real project records."""
+    rng = random.Random(20261207)
+    surnames = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Vũ", "Đặng", "Bùi"]
+    middle_names = ["Minh", "Hoài", "Quốc", "Thuỳ", "Gia", "Thanh", "Ngọc", "Hải"]
+    given_names = ["An", "Anh", "Bảo", "Dương", "Hà", "Huy", "Linh", "Nam", "Nhi", "Phúc"]
+    kinds = ["lead"] * 65 + ["customer"] * 35
+    statuses = ["active"] * 91 + ["inactive"] * 7 + ["archived"] * 2
+    projects = [{
+        "id": stable_uuid("project:river-park"),
+        "code": "HCM_TP_RIVER_01",
+        "name": "Khu đô thị ENTERPRISE River Park",
+        "district": "Bình Chánh",
+        "city": "TP. Hồ Chí Minh",
+        "property_type": "mixed_use",
+    }]
+    projects.extend({
+        "id": stable_uuid(f"portfolio:project:{index:02d}"),
+        "code": f"DEMO-PORTFOLIO-{index:02d}",
+        "name": f"ENTERPRISE {name}",
+        "district": district,
+        "city": city,
+        "property_type": "apartment",
+    } for index, (name, district, city, *_rest) in enumerate(
+        PORTFOLIO_PROJECT_LOCATIONS, 1
+    ))
+
+    rows = []
+    for index in range(1, 1001):
+        project = projects[(index - 1) % len(projects)]
+        profile_kind = rng.choice(kinds)
+        profile_status = rng.choice(statuses)
+        full_name = (
+            f"{rng.choice(surnames)} {rng.choice(middle_names)} "
+            f"{rng.choice(given_names)}"
+        )
+        age = rng.randint(24, 62)
+        bedrooms = rng.choice([1, 2, 3, 4])
+        budget_min = rng.randint(25, 80) * 100_000_000
+        budget_max = budget_min + rng.randint(8, 35) * 100_000_000
+        acquisition = rng.choice(
+            ["website", "social_media", "landing_page", "paid_ads", "remarketing"]
+            if profile_kind == "lead"
+            else ["website", "showroom", "sales_referral", "event", "partner_channel"]
+        )
+        is_anonymous = False
+        profile_id = f"real-estate-profile-{index:04d}"
+        if profile_kind == "customer":
+            transaction = {
+                "transaction_code": f"TXN-RE-{index:06d}",
+                "type": rng.choice(["booking_deposit", "sales_contract", "completed_purchase"]),
+                "status": rng.choice(["completed", "completed", "completed", "signed"]),
+                "amount_vnd": rng.randint(4, 40) * 100_000_000,
+                "transaction_date": f"2026-{rng.randint(1, 10):02d}-{rng.randint(1, 28):02d}",
+                "unit_code": f"{rng.choice(['A', 'B', 'C'])}-{rng.randint(1, 18):02d}{rng.randint(1, 20):02d}",
+            }
+            relationship = {
+                "lifecycle": "customer",
+                "has_transaction": True,
+                "transaction": transaction,
+                "lead_stage": "converted",
+                "converted_at": transaction["transaction_date"],
+            }
+        else:
+            relationship = {
+                "lifecycle": "lead",
+                "has_transaction": False,
+                "lead_stage": rng.choice(["new", "contacted", "qualified", "site_visit", "negotiating"]),
+                "lead_score": rng.randint(25, 95),
+                "source_campaign": rng.choice([
+                    "meta_lead_ads_2026",
+                    "google_search_2026",
+                    "landing_page_2026",
+                    "remarketing_2026",
+                ]),
+            }
+        rows.append([
+            quote(TENANT_ID),
+            quote(profile_id),
+            quote(profile_kind),
+            quote(profile_status),
+            "NULL" if is_anonymous else quote(full_name),
+            "NULL" if is_anonymous else quote(f"customer-{index:04d}@example.invalid"),
+            "NULL" if is_anonymous else quote(f"09{index:08d}"),
+            quote("VN"),
+            str(age),
+            quote(rng.choice(["male", "female", "other"])),
+            quote("vi"),
+            quote(f"2026-12-{rng.randint(1, 7):02d}T{rng.randint(8, 18):02d}:30:00+07:00"),
+            quote("confidential" if not is_anonymous else "internal"),
+            jsonb({
+                "synthetic": True,
+                "project_id": str(project["id"]),
+                "project_code": project["code"],
+                "project_name": project["name"],
+                "project_city": project["city"],
+                "project_district": project["district"],
+                "property_type": project["property_type"],
+                "preferred_bedrooms": bedrooms,
+                "budget_min_vnd": budget_min,
+                "budget_max_vnd": budget_max,
+                "purchase_purpose": rng.choice([
+                    "primary_residence", "investment", "upgrade",
+                    "second_home",
+                ]),
+                "acquisition_channel": acquisition,
+                **relationship,
+            }),
+            f"seed_vec768('customer-project-profile:{index:04d}')",
+        ])
+    return insert(
+        "customer_profile",
+        (
+            "tenant_id", "cdp_profile_id", "profile_kind", "profile_status",
+            "full_name", "email", "phone", "country", "age", "gender",
+            "preferred_language", "last_contact_at", "data_classification",
+            "metadata", "profile_embedding",
+        ),
+        rows,
+        "ON CONFLICT (tenant_id, cdp_profile_id) DO NOTHING",
+    )
+
+def validation_sql() -> str:
+    tenant = quote(TENANT_ID)
+    return f"""
+DO $$
+DECLARE
+    public_project_count INTEGER;
+    public_unit_count INTEGER;
+    public_knowledge_count INTEGER;
+    internal_opportunity_count INTEGER;
+    project_profile_count INTEGER;
+    invalid_project_profile_count INTEGER;
+    table_name TEXT;
+    row_count INTEGER;
+BEGIN
+    SET LOCAL app.tenant_id = {tenant};
+
+    SELECT count(*) INTO public_project_count
+    FROM public_real_estate_projects
+    WHERE tenant_id = {tenant};
+
+    SELECT count(*) INTO public_unit_count
+    FROM public_real_estate_units
+    WHERE tenant_id = {tenant};
+
+    SELECT count(*) INTO public_knowledge_count
+    FROM public_project_knowledge
+    WHERE tenant_id = {tenant};
+
+    SELECT count(*) INTO internal_opportunity_count
+    FROM investment_opportunities
+    WHERE tenant_id = {tenant};
+    SELECT count(*) INTO project_profile_count
+    FROM customer_profile
+    WHERE tenant_id = {tenant}
+      AND cdp_profile_id LIKE 'real-estate-profile-%';
+    SELECT count(*) INTO invalid_project_profile_count
+    FROM customer_profile AS profile
+    WHERE profile.tenant_id = {tenant}
+      AND profile.cdp_profile_id LIKE 'real-estate-profile-%'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM real_estate_projects AS project
+          WHERE project.tenant_id = profile.tenant_id
+            AND project.id::text = profile.metadata ->> 'project_id'
+            AND project.project_code = profile.metadata ->> 'project_code'
+            AND project.name = profile.metadata ->> 'project_name'
+            AND project.city = profile.metadata ->> 'project_city'
+      );
+
+    IF public_project_count < 1 THEN
+        RAISE EXCEPTION 'Real-estate seed has no approved public project.';
+    END IF;
+    IF public_unit_count < 2 THEN
+        RAISE EXCEPTION 'Real-estate seed has fewer than two public units.';
+    END IF;
+    IF public_knowledge_count < 2 THEN
+        RAISE EXCEPTION 'Real-estate seed has fewer than two public knowledge chunks.';
+    END IF;
+    IF internal_opportunity_count < 1 THEN
+        RAISE EXCEPTION 'Real-estate seed has no protected investment opportunity.';
+    END IF;
+    IF project_profile_count <> 1000 THEN
+        RAISE EXCEPTION 'Real-estate seed expected 1000 project profiles, found %.',
+            project_profile_count;
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM customer_profile
+        WHERE tenant_id = {tenant}
+          AND cdp_profile_id LIKE 'real-estate-profile-%'
+          AND (
+              (profile_kind = 'customer'
+               AND metadata ->> 'has_transaction' IS DISTINCT FROM 'true')
+              OR (profile_kind = 'lead'
+                  AND metadata ->> 'has_transaction' IS DISTINCT FROM 'false')
+          )
+    ) THEN
+        RAISE EXCEPTION 'Project profile transaction classification is inconsistent.';
+    END IF;
+    IF invalid_project_profile_count <> 0 THEN
+        RAISE EXCEPTION 'Real-estate seed has % profiles with invalid project links.',
+            invalid_project_profile_count;
+    END IF;
+
+    FOREACH table_name IN ARRAY ARRAY[
+        'legal_entities', 'system_users', 'customer_profile', 'real_estate_projects',
+        'real_estate_units', 'investment_opportunities', 'ai_work_runs',
+        'investment_scenarios', 'investment_reports', 'domain_audit_events',
+        'knowledge_sources', 'knowledge_chunks', 'business_metric_definitions',
+        'business_metric_values', 'executive_briefs', 'management_actions',
+        'access_grants', 'persona_consents', 'persona_contexts', 'chat_sessions',
+        'chat_messages', 'recommendation_items', 'recommendation_decisions',
+        'recommendation_outcomes', 'sales_leads'
+    ] LOOP
+        EXECUTE format('SELECT count(*) FROM %I WHERE tenant_id = $1', table_name)
+            INTO row_count USING {tenant};
+        IF row_count < 11 THEN
+            RAISE EXCEPTION 'Real-estate seed table % has only % rows; at least 11 required.',
+                table_name, row_count;
+        END IF;
+    END LOOP;
+END
+$$;
+"""
+
+
+def render_sql() -> str:
+    body = f"""-- Real-estate demo seed generated by data_seeding/gen_real_estate.py.
+-- All people, projects, organizations, numbers, and transactions are synthetic.
+-- Tenant: {TENANT_ID}
+-- Do not use this dataset as a real offer, valuation, credit assessment, or legal record.
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION seed_vec768(seed_text TEXT)
+RETURNS vector
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+AS $seed_vec$
+    SELECT ARRAY(
+        SELECT (
+            ((get_byte(decode(md5(seed_text || ':' || index_value::text), 'hex'), 0) % 17) - 8) / 8.0
+        )::double precision
+        FROM generate_series(1, 768) AS index_value
+    )::vector(768)
+$seed_vec$;
+
+SET LOCAL app.tenant_id = {quote(TENANT_ID)};
+"""
+    body += section("1. Legal entities", legal_entities_sql())
+    body += section("2. Authorized staff and synthetic customer profiles", users_and_profiles_sql())
+    body += section("3. Public project catalog and unit inventory", project_and_units_sql())
+    body += section("4. Demo 1 – investment opportunity and report", investment_sql())
+    body += section("5. Knowledge/evidence for Demo 1 and Demo 3", knowledge_sql())
+    body += section("6. Demo 2 – metric snapshots, morning brief and action", executive_sql())
+    body += section("7. Demo 3 – anonymous chat, consent and sales handoff", public_chat_sql())
+    body += section("8. Additional connected portfolio cases", portfolio_sql())
+    body += section("9. Project-linked customer profiles", customer_project_profiles_sql())
+    body += section("10. Seed completeness checks", validation_sql())
+    body += "\nDROP FUNCTION seed_vec768(TEXT);\nCOMMIT;\n"
+    return body
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if len(arguments) > 1:
+        print(
+            "Usage: env/bin/python data_seeding/gen_real_estate.py [output.sql]",
+            file=sys.stderr,
+        )
+        return 2
+    output_path = Path(arguments[0]) if arguments else DEFAULT_OUTPUT
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(render_sql(), encoding="utf-8")
+    print(
+        f"Generated {output_path} for tenant '{TENANT_ID}' "
+        f"({output_path.stat().st_size:,} bytes)."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Applies the canonical database schema and seeds geo-place data, with optional
+# destructive database clearing or recreation when explicitly confirmed.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,6 +9,7 @@ ENV_FILE="$PROJECT_ROOT/.env"
 SCHEMA_FILE="$PROJECT_ROOT/sql_scripts/leo360_schema.sql"
 CLEAR_DATA_FILE="$PROJECT_ROOT/sql_scripts/clear_all_data.sql"
 SEED_FILE="$PROJECT_ROOT/sql_scripts/sample_places.sql"
+REAL_ESTATE_SEED_FILE="$PROJECT_ROOT/data_seeding/real_estate_seed_all_tables.sql"
 PG_CONTAINER_NAME="${PG_CONTAINER_NAME:-pgsql18_vector}"
 
 usage() {
@@ -15,13 +18,17 @@ Usage:
   ./start-seeding-data.sh
   ./start-seeding-data.sh --clear-all yes
   ./start-seeding-data.sh --drop-db-and-start-new yes
+  ./start-seeding-data.sh --demo-real-estate
+  ./start-seeding-data.sh --drop-db-and-start-new yes --demo-real-estate
 
 The destructive options are mutually exclusive and require the literal "yes".
+--demo-real-estate additionally seeds data_seeding/real_estate_seed_all_tables.sql.
 USAGE
 }
 
 CLEAR_ALL=false
 DROP_DB_AND_START_NEW=false
+DEMO_REAL_ESTATE=false
 while (($#)); do
   case "$1" in
     --clear-all)
@@ -41,6 +48,10 @@ while (($#)); do
       fi
       DROP_DB_AND_START_NEW=true
       shift 2
+      ;;
+    --demo-real-estate)
+      DEMO_REAL_ESTATE=true
+      shift
       ;;
     -h|--help)
       usage
@@ -84,6 +95,11 @@ for sql_file in "$SCHEMA_FILE" "$SEED_FILE"; do
     exit 1
   fi
 done
+if [[ "$DEMO_REAL_ESTATE" == true && ! -f "$REAL_ESTATE_SEED_FILE" ]]; then
+  echo "❌ Real-estate demo seed file not found: $REAL_ESTATE_SEED_FILE" >&2
+  echo "Generate it with: env/bin/python data_seeding/gen_real_estate.py" >&2
+  exit 1
+fi
 if [[ "$CLEAR_ALL" == true && ! -f "$CLEAR_DATA_FILE" ]]; then
   echo "❌ Clear-data SQL file not found: $CLEAR_DATA_FILE" >&2
   exit 1
@@ -196,6 +212,10 @@ if [[ "$(run_query -Atc "SELECT to_regclass('public.geo_places');")" != "geo_pla
   echo "❌ Canonical schema did not create public.geo_places." >&2
   exit 1
 fi
+if [[ "$(run_query -Atc "SELECT to_regclass('public.legal_entities');")" != "legal_entities" ]]; then
+  echo "❌ Canonical schema did not create public.legal_entities." >&2
+  exit 1
+fi
 
 if [[ "$CLEAR_ALL" == true ]]; then
   echo "⚠️ Clearing all table data and restarting owned sequences..."
@@ -205,3 +225,58 @@ fi
 echo "🌱 Seeding places from $SEED_FILE..."
 apply_sql_file "$SEED_FILE"
 echo "✅ Seed data applied successfully."
+
+if [[ "$DEMO_REAL_ESTATE" == true ]]; then
+  REAL_ESTATE_TENANT_ID="${LEO_DEFAULT_TENANT_ID:-enterprise_demo}"
+  if [[ ! "$REAL_ESTATE_TENANT_ID" =~ ^[A-Za-z0-9_-]{1,50}$ ]]; then
+    echo "❌ Invalid LEO_DEFAULT_TENANT_ID for real-estate seed: $REAL_ESTATE_TENANT_ID" >&2
+    exit 1
+  fi
+  GENERATED_TENANT_ID="$(sed -n 's/^-- Tenant: //p' "$REAL_ESTATE_SEED_FILE" | head -n 1)"
+  if [[ "$GENERATED_TENANT_ID" != "$REAL_ESTATE_TENANT_ID" ]]; then
+    echo "❌ Real-estate seed file tenant '$GENERATED_TENANT_ID' does not match LEO_DEFAULT_TENANT_ID '$REAL_ESTATE_TENANT_ID'." >&2
+    echo "Regenerate with: LEO_DEFAULT_TENANT_ID=$REAL_ESTATE_TENANT_ID env/bin/python data_seeding/gen_real_estate.py" >&2
+    exit 1
+  fi
+  echo "🏙️  Seeding real-estate Demo 1–3 data from $REAL_ESTATE_SEED_FILE..."
+  apply_sql_file "$REAL_ESTATE_SEED_FILE"
+  EMBEDDING_SEED_SCRIPT="$PROJECT_ROOT/data_seeding/embed_real_estate_seed.py"
+  if [[ -f "$EMBEDDING_SEED_SCRIPT" ]]; then
+    if [[ -x "$PROJECT_ROOT/env/bin/python" ]]; then
+      SEED_PYTHON="$PROJECT_ROOT/env/bin/python"
+    else
+      SEED_PYTHON="python3"
+    fi
+    echo "🧠 Generating semantic embeddings for seeded knowledge..."
+    "$SEED_PYTHON" -m data_seeding.embed_real_estate_seed \
+      --tenant "$REAL_ESTATE_TENANT_ID"
+  fi
+
+  REAL_ESTATE_READY="$(run_query -Atc "
+    SET app.tenant_id = '$REAL_ESTATE_TENANT_ID';
+    SELECT
+      (SELECT count(*) FROM legal_entities WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM investment_opportunities WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM executive_briefs WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM public_real_estate_projects WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1
+      AND (SELECT count(*) FROM sales_leads WHERE tenant_id = '$REAL_ESTATE_TENANT_ID') >= 1;
+  " | tail -n 1)"
+  if [[ "$REAL_ESTATE_READY" != "t" ]]; then
+    echo "❌ Real-estate seed validation failed for tenant '$REAL_ESTATE_TENANT_ID'." >&2
+    exit 1
+  fi
+  DEMO_LOGIN_USERS_READY="$(run_query -Atc "
+    SELECT (count(*) = 3)::int
+    FROM system_users
+    WHERE tenant_id = '$REAL_ESTATE_TENANT_ID'
+      AND auth_provider = 'local'
+      AND is_active = TRUE
+      AND user_login IN ('ceo', 'director', 'sales');
+  " | tail -n 1)"
+  if [[ "$DEMO_LOGIN_USERS_READY" != "1" ]]; then
+    echo "❌ Demo dashboard login validation failed for tenant '$REAL_ESTATE_TENANT_ID'." >&2
+    exit 1
+  fi
+  echo "✅ Real-estate demo seed applied and validated."
+  echo "🔐 Demo logins: ceo / director / sales (password: Leo@2026)"
+fi

@@ -10,8 +10,8 @@ footer: "LEO Bot • Buổi 8"
 
 **Năng lực:** hiểu vòng đời request streaming và các trạng thái kết thúc.
 
-> Trong repo hiện tại, SSE dùng để stream trạng thái Dagster enrichment; endpoint
-> chat `/ask` vẫn trả JSON response.
+> SSE dùng để báo discovery đã commit hoặc fallback sang Dagster status; endpoint
+> chat `/ask` vẫn trả JSON response, không stream token.
 
 ---
 
@@ -19,13 +19,23 @@ footer: "LEO Bot • Buổi 8"
 
 ```text
 POST /ask
-  └─ JSON: question, visitor_id, context, location...
-  └─ JSON: answer, touchpoint_id, optional enrichment_run_id
+  └─ JSON: question, visitor_id, chat_session_id, context, location...
+  └─ JSON: answer, visitor_id, chat_session_id, touchpoint_id,
+            optional enrichment_run_id
+
+GET /_leoai/chat-sessions?visitor_id=...&limit=20
+  └─ at most 20 recent chat-session summaries
+
+GET /_leoai/chat-sessions/{chat_session_id}?visitor_id=...
+  └─ session transcript constrained by visitor_id
 
 GET /_leoai/geo-places/enrichment/{run_id}/events
   └─ text/event-stream
   └─ Dagster status changes
 ```
+
+`chat_session_id` cũng nằm trong `/ask` payload và cache fingerprint. Hai chat
+cùng visitor không reuse một response cache entry hoặc transcript.
 
 Đừng gọi `/ask` là token streaming nếu chưa có generator model output.
 
@@ -40,7 +50,7 @@ data: {"run_id":"...", "status":"STARTED"}
 
 : keep-alive
 
-data: {"run_id":"...", "status":"SUCCESS"}
+data: {"run_id":"...", "status":"PLACES_READY", "saved_places":3}
 ```
 
 - `data:` là event mặc định;
@@ -53,30 +63,35 @@ data: {"run_id":"...", "status":"SUCCESS"}
 # Server lifecycle
 
 ```python
+# Rút gọn để minh họa control flow; xem router để theo dõi task cleanup đầy đủ.
 async def status_events():
     last_status = None
     yield "retry: 5000\n\n"
+    ready_task = asyncio.create_task(wait_for_geo_places_ready(run_id))
     while True:
-        status = await asyncio.to_thread(
-            get_geo_places_enrichment_status, run_id
+        status_task = asyncio.create_task(
+            asyncio.to_thread(get_geo_places_enrichment_status, run_id)
         )
-        ...
+        # Race persisted/published PLACES_READY against Dagster status.
+        if PLACES_READY:
+            yield event
+            return
         if status in TERMINAL_DAGSTER_STATUSES:
             return
         await asyncio.sleep(ENRICHMENT_STATUS_POLL_SECONDS)
 ```
 
-Blocking GraphQL call được đẩy ra thread, không chặn event loop.
+Blocking GraphQL call được đẩy ra thread. `PLACES_READY` thường kết thúc stream
+sớm hơn các Dagster enrichment assets phụ thuộc vào discovery.
 
 ---
 
 # Disconnect và cleanup
 
-Client có thể đóng connection giữa hai lần poll. Khi mở rộng generator:
+Client có thể đóng connection giữa hai lần poll. Generator hiện dùng `finally`:
 
-- bắt `asyncio.CancelledError` ở boundary phù hợp;
-- không nuốt exception ngoài ý muốn;
-- dừng polling và giải phóng resource;
+- hủy các `ready_task`/`status_task` còn chạy;
+- `gather(..., return_exceptions=True)` để chờ cleanup;
 - không hủy Dagster run chỉ vì client disconnect nếu contract không yêu cầu;
 - log `run_id` để trace.
 
@@ -102,6 +117,7 @@ Frontend client tham khảo:
 | Tình huống | Kết quả nên thấy |
 |---|---|
 | run đang chạy | status events + keep-alive |
+| discovery đã commit | `PLACES_READY` + stream đóng, trước SUCCESS có thể xảy ra |
 | Dagster `SUCCESS` | event cuối rồi stream đóng |
 | Dagster `FAILURE` | event failure rồi stream đóng |
 | GraphQL client error | `status_error`, log exception, stream đóng |
@@ -142,10 +158,9 @@ Một stream tốt có event format, keep-alive, terminal state và error semant
 submit job
   → accepted run_id
   → EventSource connects
-  → STARTED / RUNNING
-  → keep-alive while polling
-  → SUCCESS | FAILURE | CANCELED
-  → generator returns
+  → STARTED / RUNNING + keep-alive
+  → PLACES_READY, hoặc terminal Dagster status nếu Redis notification thiếu
+  → generator returns and cancels remaining tasks
 ```
 
 Router dùng `StreamingResponse(..., media_type="text/event-stream")` và poll
@@ -158,7 +173,7 @@ Dagster ngoài event loop bằng `asyncio.to_thread`.
 - client nhận được trạng thái mà không phải refresh toàn trang;
 - keep-alive giúp proxy/browser biết connection còn sống;
 - chỉ status thay đổi mới tạo data event, giảm noise;
-- terminal status đóng stream, tránh polling vô hạn;
+- `PLACES_READY` hoặc terminal status đóng stream, tránh polling vô hạn;
 - GraphQL error phát ra `status_error` và được log.
 
 Không nên giả định `/ask` đang stream token khi contract hiện tại trả JSON.

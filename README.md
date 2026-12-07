@@ -37,8 +37,18 @@ LeoBot uses the configured AI provider for natural, context-aware responses.
   invalidation when places or visitor knowledge change.
 * **Custom personas and touchpoints:** Context-aware conversations across
   profiles, roles, and channels.
+* **Durable chat sessions:** Each web chat has a unique `chat_session_id` that
+  isolates history and conversational context across simultaneous users and
+  simultaneous chats for the same visitor. The UI keeps 20 recent sessions and
+  the server exposes them through `/_leoai/chat-sessions`.
 * **Prebuilt frontend demos:** Localized Jinja2 interfaces and embeddable chat
   examples.
+* **Visitor identity and context:** Redis-backed visitor profiles, touchpoints,
+  selected places, duplicate-request caching, and rolling-window rate limits.
+* **Web and page chat:** Authenticated URL ingestion, source replacement,
+  visitor-scoped knowledge retrieval, and a dedicated document-chat mode.
+* **Optional Google sign-in and Keycloak:** Google Identity Services One Tap
+  profile login and Keycloak-protected admin pages.
 
 ---
 
@@ -50,6 +60,13 @@ nearby-place search, place selection, and standard conversation workflows;
 [`leoai/ai_core.py`](leoai/ai_core.py) selects the configured AI and embedding
 providers. PostgreSQL/PostGIS stores touchpoints, places, and visitor knowledge,
 while Redis stores visitor state and enforces message rate limits.
+
+Each chat exchange is keyed by tenant, visitor, and `chat_session_id`.
+PostgreSQL stores chat-session metadata in `chat_sessions`, messages in
+`chat_messages`, and rolling context in `conversational_context`. This prevents
+two browser chats, or two users, from sharing selected-place or conversation
+history state. A cache fingerprint also includes `chat_session_id`, so identical
+messages in different chats do not reuse one another's cached responses.
 
 Nearby searches first query local place data. When the requested list is
 incomplete, the agent can submit the existing Dagster geo-places pipeline to
@@ -89,10 +106,11 @@ request returns the complete JSON response without repeating intent detection,
 database search, AI generation, history writes, or Dagster submission.
 
 The cache fingerprint includes the request payload, normalized visitor,
-profile, and active touchpoint. A changed question, location, context, count,
-language, format, profile, or touchpoint misses the cache. Only successful
-responses are cached. Place discovery, knowledge ingestion, geolocation
-updates, and visitor-context changes invalidate affected cached responses.
+`chat_session_id`, profile, and active touchpoint. A changed question, location,
+context, session, count, language, format, profile, or touchpoint misses the
+cache. Only successful responses are cached. Place discovery, knowledge
+ingestion, geolocation updates, and visitor-context changes invalidate affected
+cached responses.
 
 ---
 
@@ -131,8 +149,9 @@ The schema uses PostgreSQL 18's native `uuidv7()` default for generated
 knowledge source, chunk, `geo_places`, and `weather_data` IDs. `geo_places.id`
 and `weather_data.id` are UUIDs in a fresh database (not the previous
 `BIGSERIAL` type), so the development database must be recreated to use the
-new definitions. Python-generated model, touchpoint, and session IDs are also
-UUIDv7.
+new definitions. Python-generated model, touchpoint, and chat-session IDs are also UUIDv7.
+Fresh database installs use a dedicated `chat_sessions` table with composite
+tenant/visitor/session keys. Messages and context cannot cross session boundaries.
 
 To **reset the database**, run:
 
@@ -180,13 +199,23 @@ endpoint. Generate a long random value and keep it out of source control.
 
 ```bash
 GOOGLE_CLIENT_ID=
+GOOGLE_REDIRECT_URI=https://leobot.example.com/_leoai/auth/google/callback
 ```
 
 Google Login is optional. To enable the Google Identity Services One Tap
 prompt, create an OAuth 2.0 **Web application** client ID in the
 [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
 add every served hostname to **Authorized JavaScript origins**, and set
-`GOOGLE_CLIENT_ID` in `.env`.
+`GOOGLE_CLIENT_ID` in `.env`. Add
+the exact `GOOGLE_REDIRECT_URI` value to **Authorized redirect URIs** for the
+popup flow. The value must use the public HTTPS origin and match exactly,
+including path and trailing slash behavior. LeoBot uses this value verbatim
+instead of inferring the callback from the incoming request.
+
+The Bootstrap-styled button opens Google's hosted account chooser in a popup.
+After Google redirects back, LeoBot verifies the ID token and nonce, stores the
+profile, redirects the parent page to `/`, and closes the popup. FedCM-capable
+Chrome also remains enabled for the non-blocking One Tap flow.
 
 The prompt is disabled when `GOOGLE_CLIENT_ID` is empty. The browser sends the
 Google credential to the backend, which verifies it against this client ID
@@ -338,6 +367,21 @@ After installation, refresh your shell.
 
 ---
 
+### Redis prerequisite
+
+Redis is required for visitor state, rate limits, response caching, and
+geo-place readiness events. Start a local Redis server or provide a reachable
+Redis instance:
+
+```bash
+redis-server
+```
+
+Configure the host, port, and database with `REDIS_USER_SESSION_HOST`,
+`REDIS_USER_SESSION_PORT`, and `REDIS_USER_SESSION_DB`. Redis is not started
+automatically by the PostgreSQL or application startup scripts.
+
+---
 
 ### 5. Run LeoBot
 
@@ -352,7 +396,7 @@ FastAPI chatbot. It waits for Dagster and the chatbot health endpoint before
 reporting success. Dagster webserver and daemon logs are written under `logs/`;
 managed service PID files are kept in the ignored `.dagster-pids/` directory.
 
-Both `start_app.sh` and `start_dev.sh` call the shared PostgreSQL initializer.
+Both `start_app.sh` and `dev_start.sh` call the shared PostgreSQL initializer.
 On every startup it applies [`leo360_schema.sql`](sql_scripts/leo360_schema.sql)
 first, then [`geo_places_search_indexes.sql`](sql_scripts/geo_places_search_indexes.sql),
 before launching the application. Each file runs in a separate `psql` session
@@ -374,7 +418,7 @@ lifecycle commands as the `leocdp` service account; set
 `LEOBOT_SERVICE_USER` to override it when needed. The scripts use the repository
 directory they are installed in and can be invoked from any working directory.
 
-To initialize or refresh the 50 Ho Chi Minh City sample places:
+To initialize or refresh the Ho Chi Minh City sample-place catalog:
 
 ```bash
 ./start_app.sh --seed-data
@@ -385,13 +429,43 @@ For development-only resets, the seeding helper also supports:
 ```bash
 ./start-seeding-data.sh --clear-all yes
 ./start-seeding-data.sh --drop-db-and-start-new yes
+./start-seeding-data.sh --demo-real-estate
+./start-seeding-data.sh --drop-db-and-start-new yes --demo-real-estate
 ```
+
+The real-estate seed creates three local dashboard login accounts:
+
+| Role | Username | Password |
+| --- | --- | --- |
+| CEO | `ceo` | `Leo@2026` |
+| Director | `director` | `Leo@2026` |
+| Sales | `sales` | `Leo@2026` |
+
+In development mode, open `/admin` and sign in with one of these accounts.
+The CEO can use **User management** to create dashboard users, assign roles,
+reset passwords, and activate or deactivate access.
 
 `--clear-all yes` truncates every non-system table and restarts owned sequences
 before seeding. `--drop-db-and-start-new yes` drops and recreates `leo360`,
-applies `sql_scripts/leo360_schema.sql`, then seeds. These options are mutually
-exclusive; both require the literal `yes` confirmation and destroy existing
-data.
+applies `sql_scripts/leo360_schema.sql`, then seeds. `--demo-real-estate`
+additionally applies `data_seeding/real_estate_seed_all_tables.sql` and
+replaces its deterministic placeholder vectors with provider embeddings before
+validating the Demo 1–3 records for tenant `enterprise_demo`. To backfill only
+the pending or legacy synthetic chunks without replaying the SQL seed, run
+`env/bin/python -m data_seeding.embed_real_estate_seed --tenant enterprise_demo`.
+The synthetic
+portfolio includes at least 11 records in each of the 25 seeded tables, with
+linked projects, investment cases, executive briefs and sales handoffs.
+It also creates 1,000 project-linked customer profiles distributed across the
+seeded real-estate projects, with validated project metadata, buyer budgets,
+bedroom preferences and acquisition channels. Its
+snapshot and consent dates are fixed for the demo, not current market data.
+Regenerate the checked-in SQL after editing the generator with
+`env/bin/python data_seeding/gen_real_estate.py`. Existing rows are not
+refreshed by reapplying the seed; use a fresh development database to see
+changes to previously seeded records. The destructive
+options are mutually exclusive; both require the literal `yes` confirmation and
+destroy existing data.
 
 To replace the old PostgreSQL 16 data with a fresh PostgreSQL 18 database:
 
@@ -404,17 +478,18 @@ The reset option is destructive and must be passed explicitly.
 Development mode:
 
 ```bash
-./start_dev.sh
+./dev_start.sh
 ```
 
-`start_dev.sh` starts the chatbot only; to enable background nearby-place
+`dev_start.sh` starts PostgreSQL and the chatbot and also supports optional
+Keycloak and seed-data flags. To enable background nearby-place
 enrichment in development, start the Dagster cluster separately with
 `./start_dagster.sh --cluster`.
 
 Development mode with sample place data:
 
 ```bash
-./start_dev.sh --seed-data
+./dev_start.sh --seed-data
 ```
 
 ### Export and import geo-place data
@@ -453,22 +528,238 @@ Open your browser and visit your configured `HOSTNAME` to test.
 
 ## 🌐 API Endpoints
 
-| Endpoint            | Method   | Description                      |
-| ------------------- | -------- | -------------------------------- |
-| `/_leoai/ask`              | POST     | Main chatbot endpoint            |
-| `/_leoai/is-ready`         | GET/POST | Configured AI provider readiness check |
-| `/_leoai/touchpoint/geolocation` | POST | Create/update a geolocation touchpoint, return nearby places and localized recommendations |
-| `/_leoai/touchpoint/web-qr` | POST | Crawl `full_url` and save it with the title, metadata, keywords, and text as a visitor-owned web QR touchpoint |
-| `/_leoai/fb-webhook`       | GET/POST | Facebook Messenger webhook       |
-| `/_leoai/zalo-webhook`     | POST     | Zalo OA webhook                  |
-| `/_leoai/ping`             | GET      | Basic health check               |
-| `/_leoai/visitor-info` | GET      | Retrieve visitor info from Redis |
-| `/_leoai/update-knowledge` | POST | Bearer-token-protected URL ingestion into visitor-owned knowledge sources/chunks |
+The application also exposes FastAPI's generated `/docs`, `/redoc`, and
+`/openapi.json` documentation.
+
+| Endpoint | Method | Description | Authentication |
+| --- | --- | --- | --- |
+| `/_leoai/ask`, `/ask` | POST | Generate a chat response, run intent handling, and optionally perform nearby-place search | Visitor state/rate limit; optional Google profile |
+| `/_leoai/ping`, `/ping` | GET | Basic health check; returns `PONG` | None |
+| `/_leoai/is-ready` | GET/POST | Report whether hosted AI credentials are ready | None |
+| `/_leoai/visitor-info`, `/visitor-info` | GET | Read or update Redis visitor, profile, and touchpoint state | None |
+| `/_leoai/touchpoint/geolocation`, `/touchpoint/geolocation` | POST | Create/update a geolocation touchpoint and return nearby places | None |
+| `/_leoai/touchpoint/web-qr`, `/touchpoint/web-qr` | POST | Fetch a URL and save visitor-owned web QR context | None |
+| `/_leoai/update-knowledge`, `/update-knowledge` | POST | Atomically replace visitor knowledge from a public web page | `Authorization: Bearer <LEO_DATA_ENRICHMENT_KEY>` |
+| `/_leoai/geo-places/enrichment/{run_id}/events` | GET | SSE discovery-ready and Dagster status stream | None |
+| `/_leoai/auth/google`, `/auth/google`, `/_leoai/auth/google/one-tap`, `/auth/google/one-tap` | POST | Verify Google credentials and save the visitor profile | Google ID token |
+| `/_leoai/auth/google/signout`, `/auth/google/signout` | POST | Remove the visitor's local Google profile | None |
+| `/_leoai/auth/google/popup` | GET | Store short-lived Redis state and redirect to Google | Google OAuth configuration |
+| `/_leoai/auth/google/callback` | GET/POST | Render the popup bridge or consume/verify sign-in state | Redis state and Google nonce |
+| `/_leoai/fb-webhook` | GET | Verify a Facebook Messenger webhook subscription | `hub.verify_token` |
+| `/_leoai/fb-webhook` | POST | Receive Messenger events and send RAG replies | Facebook event payload |
+| `/_leoai/zalo-webhook` | POST | Receive Zalo OA events and send RAG replies | Zalo OA event payload |
+| `/_leoai/email-agent` | POST | Render and send an email through SMTP | HTTP Basic user |
+| `/_leoai/is-admin-ready` | GET | Report Keycloak initialization readiness | None |
+| `/_leoai/sso/error` | GET | Return or render a structured SSO error | None |
+| `/_leoai/sso/login` | GET | Start Keycloak login | None |
+| `/_leoai/sso/callback` | GET | Exchange the Keycloak code and create a Redis session | Keycloak callback parameters |
+| `/_leoai/sso/me` | GET | Return the Keycloak-backed session | `sid` or bearer session |
+| `/_leoai/sso/logout` | GET | Clear the local session and redirect to Keycloak logout | Optional session |
+| `/admin` | GET | Render the admin dashboard or configuration error | Keycloak session when enabled |
+| `/`, `/_leoai` | GET | Render the main chatbot demo | None |
+| `/chat-with-docs`, `/_leoai/chat-with-docs` | GET | Render the document-chat demo | None |
+| `/_leoai/demo-chatbot-ishop` | GET | Render the iShop chatbot demo | None |
+| `/resources/*` | GET | Serve mounted frontend resources | None |
+| `/favicon.ico`, `/apple-touch-icon.png`, `/favicon-32x32.png`, `/favicon-16x16.png`, `/site.webmanifest` | GET | Serve PWA and browser assets | None |
+
+Keycloak routes are registered only when `KEYCLOAK_ENABLED=true`. With
+Keycloak disabled, `/admin` and `/_leoai/sso/login` return configuration errors.
+
+### Chat request and response
+
+Send `POST /ask` or `POST /_leoai/ask` with a JSON body. `visitor_id` is used
+for rate limiting and Redis state and must contain 1 to 255 characters.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `visitor_id` | string | `""` | Visitor/session identifier |
+| `question` | string | `""` | User message |
+| `answer_in_language` | string or null | `"en"` | Target language, such as `en` or `vi` |
+| `answer_in_format` | string | `"html"` | Answer format: `html` or `text` |
+| `context` | string | `"chatbot"` | Conversation context |
+| `persona_id` | string | `"web_user"` | Persona/channel behavior selector |
+| `touchpoint_id` | string or null | `null` | Existing visitor touchpoint; normally resolved from Redis |
+| `latitude` | number or null | `null` | -90 through 90; must accompany `longitude` |
+| `longitude` | number or null | `null` | -180 through 180; must accompany `latitude` |
+| `touchpoint_name` | string | `"Web visitor"` | Name for a newly created geolocation touchpoint |
+| `touchpoint_description` | string | `""` | Optional touchpoint description |
+| `touchpoint_type` | string | `"web"` | Touchpoint type, maximum 50 characters |
+| `touchpoint_full_url` | string | `""` | Optional touchpoint URL metadata |
+| `touchpoint_keywords` | string array | `[]` | Optional touchpoint keywords |
+| `temperature_score` | number | `0.68` | Generation temperature |
+| `result_limit` | positive integer or null | `null` | Strict nearby-place count override |
+
+```json
+{
+  "visitor_id": "visitor-123",
+  "question": "Find 3 coffee shops near me within 1 km",
+  "answer_in_language": "en",
+  "answer_in_format": "html",
+  "context": "chatbot",
+  "persona_id": "web_user",
+  "latitude": 10.775,
+  "longitude": 106.705,
+  "result_limit": 3
+}
+```
+
+A successful response includes `question`, `answer`, `visitor_id`,
+`touchpoint_id`, and `error_code`. Nearby and enrichment requests can additionally
+include `places`, `similar_places`, `similar_places_notice`,
+`similar_places_answer`, `enrichment_run_id`, and `enrichment_status_url`.
+
+```json
+{
+  "question": "Find 3 coffee shops near me",
+  "answer": "<p>Nearby places:</p>",
+  "visitor_id": "visitor-123",
+  "touchpoint_id": "touchpoint-id",
+  "error_code": 0,
+  "places": [],
+  "similar_places": [],
+  "enrichment_run_id": "dagster-run-id",
+  "enrichment_status_url": "/_leoai/geo-places/enrichment/dagster-run-id/events"
+}
+```
+
+Invalid location parameters, malformed coordinates, or invalid `result_limit`
+values produce HTTP 400 or 422 validation responses. Filter/rate-limit
+rejections and AI/pipeline failures return structured JSON under the existing
+chat response contract.
+
+### Visitor, geolocation, and QR touchpoints
+
+`GET /visitor-info` or `GET /_leoai/visitor-info` requires `visitor_id` and
+optionally accepts `name`, `touchpoint_id`, `touchpoint_name`,
+`touchpoint_description`, `touchpoint_type`, and `touchpoint_full_url`.
+The response contains Redis-backed profile fields plus an optional `touchpoint`
+object.
+
+Create or update a geolocation touchpoint:
+
+```bash
+curl -X POST http://localhost:8888/touchpoint/geolocation \
+  -H "Content-Type: application/json" \
+  -d '{
+    "visitor_id": "visitor-123",
+    "touchpoint_id": "optional-touchpoint-id",
+    "latitude": 10.775,
+    "longitude": 106.705,
+    "name": "Web visitor",
+    "description": "",
+    "type": "web",
+    "keywords": ["coffee", "central"]
+  }'
+```
+
+Create a web QR touchpoint:
+
+```bash
+curl -X POST http://localhost:8888/touchpoint/web-qr \
+  -H "Content-Type: application/json" \
+  -d '{
+    "visitor_id": "visitor-123",
+    "touchpoint_id": "optional-touchpoint-id",
+    "full_url": "https://example.com/visitor-guide"
+  }'
+```
+
+The QR request accepts `full_url` or its `url` alias. The response contains
+the saved touchpoint metadata, type `web_qr`, and no nearby places.
+
+### Google sign-in API
+
+Post a Google ID token and visitor ID to `/_leoai/auth/google` or
+`/_leoai/auth/google/one-tap`:
+
+```json
+{
+  "credential": "Google-ID-token",
+  "visitor_id": "visitor-123"
+}
+```
+
+The popup flow uses `GET /_leoai/auth/google/popup?visitor_id=visitor-123`,
+`GET /_leoai/auth/google/callback`, and
+`POST /_leoai/auth/google/callback` with:
+
+```json
+{
+  "credential": "Google-ID-token",
+  "state": "a-long-persistent-state-value"
+}
+```
+
+The POST verifies the token, nonce, and short-lived Redis state before
+persisting the profile. To clear the profile, POST the visitor ID to
+`/_leoai/auth/google/signout` or `/auth/google/signout`.
 
 The geolocation response includes `recommended_actions`, a JSON array of
 bilingual quick actions based on nearby place categories. The browser renders
 these actions from the API response; when nearby category data is unavailable,
 the API provides general discovery suggestions.
+
+### Health and enrichment events
+
+`GET /ping` and `GET /_leoai/ping` return plain text `PONG`. `GET` or `POST`
+`/_leoai/is-ready` returns:
+
+```json
+{
+  "ok": true
+}
+```
+
+`/_leoai/geo-places/enrichment/{run_id}/events` is an SSE stream. It begins with
+a retry hint and emits JSON `data` events for Dagster status changes or
+discovery readiness:
+
+```text
+retry: 5000
+
+data: {"run_id":"dagster-run-id","status":"STARTED"}
+
+data: {"run_id":"dagster-run-id","status":"PLACES_READY","saved_places":4}
+```
+
+The stream emits `event: status_error` and closes if the Dagster status API
+fails. It closes after a discovery-ready event or a terminal Dagster status
+and invalidates the place cache after terminal statuses.
+
+### Webhooks, email, and admin APIs
+
+The Facebook webhook uses `GET /_leoai/fb-webhook` for Meta verification with
+`hub.mode=subscribe`, `hub.verify_token`, and `hub.challenge`. `POST` expects
+the standard Messenger `entry[].messaging[].message.text` event shape and
+returns `{"ok": true}` after accepted or ignored events.
+
+The Zalo webhook accepts `POST /_leoai/zalo-webhook` events with
+`event_name: "user_send_text"`, `sender.id`, and `message.text`. Unrecognized
+events and messages without text are acknowledged with `{"ok": true}`.
+
+The email agent requires HTTP Basic authentication from `get_current_user`.
+The default development credentials are `admin` / `password`; replace them for
+deployment. `POST /_leoai/email-agent` expects:
+
+```json
+{
+  "to_email": "recipient@example.com",
+  "subject": "Custom Subject",
+  "template_name": "template.html",
+  "context": {}
+}
+```
+
+The response is `{"ok": true, "message": "Email sent successfully"}` on success.
+Missing recipients, SMTP failures, and unexpected processing errors are
+returned as JSON HTTP errors.
+
+Keycloak readiness is available at `GET /_leoai/is-admin-ready`.
+When Keycloak is enabled, `/_leoai/sso/me` accepts `sid` or a bearer session,
+`/_leoai/sso/logout` clears that Redis session, and `/admin` renders the
+dashboard for a valid session. Callback, login, and logout routes use redirects
+for browser navigation. With Keycloak disabled, `/admin` and SSO login/logout
+endpoints return explicit configuration responses.
 
 ### Nearby search response contract
 
@@ -533,8 +824,22 @@ curl \
 
 Required: `url` and `visitor_id`. `source_type` defaults to `web_page` (the only
 URL ingestion type currently supported); `name` optionally overrides the page
-title. The response contains `source_id`, visitor/tenant identifiers, URL/title,
-`status: "active"`, `chunk_count`, and `embedding_dimensions: 768`.
+title. Both `/_leoai/update-knowledge` and `/update-knowledge` use this query
+parameter contract. A successful response contains:
+
+```json
+{
+  "source_id": "source-uuid",
+  "visitor_id": "visitor-123",
+  "tenant_id": "default",
+  "source_type": "web_page",
+  "url": "https://example.com/guide",
+  "name": "Visitor Guide",
+  "status": "active",
+  "chunk_count": 12,
+  "embedding_dimensions": 768
+}
+```
 
 `KnowledgeCreator` extracts readable HTML/plain text, splits it with the existing
 chunker, and generates embeddings using `EMBEDDING_*`. The same URL, source type,
@@ -675,7 +980,8 @@ RUN_DOCUMENT_DB_TESTS=1 env/bin/python -m pytest -q tests/test_document_chat.py
 * Hosted embeddings via Google GenAI, OpenAI, or OpenRouter.
 * Touchpoint metadata embeddings use a separate 768-dimensional configuration;
   existing chat/context embeddings remain 768-dimensional.
-* Compatible with **pgvector** and other vector databases.
+* Vector retrieval is implemented for PostgreSQL with **pgvector**; the current
+  SQL and migrations are PostgreSQL/PostGIS-specific.
 * Geo-place embeddings are generated in the background after fast place data
   commits; pending knowledge chunks are not used for vector retrieval.
 * The browser chatbot can request HTML5 geolocation permission. Coordinates are
@@ -693,16 +999,20 @@ To extend LeoBot:
 
 ## 🧪 Testing
 
-Run automated tests:
+Run the Python and JavaScript suites with the project script:
 
 ```bash
-pytest
+./run_unit_tests.sh
 ```
 
-Or test manually:
+The script runs pytest under `env/bin/python` when available, otherwise the
+system `python3`, and runs discovered Node `*.test.cjs`, `*.test.js`, and
+`*.test.mjs` files. Extra arguments are forwarded to pytest.
+
+For a focused manual request, use the default application port:
 
 ```bash
-curl -X POST http://localhost:8000/ask \
+curl -X POST http://localhost:8888/ask \
   -H "Content-Type: application/json" \
   -d '{"visitor_id": "demo", "question": "Hello!", "persona_id": "test"}'
 ```
@@ -727,10 +1037,30 @@ curl -X POST http://localhost:8000/ask \
 
 ---
 
+## Shell scripts
+
+| Script | Purpose |
+| --- | --- |
+| [`dev_start.sh`](dev_start.sh) | Starts PostgreSQL, optional Keycloak and seed data, and the development FastAPI server. |
+| [`start_app.sh`](start_app.sh) | Starts PostgreSQL, Dagster, and LeoBot as managed background services. |
+| [`stop_app.sh`](stop_app.sh) | Stops managed and legacy LeoBot and Dagster processes. |
+| [`restart_app.sh`](restart_app.sh) | Stops and restarts LeoBot and Dagster under the configured service account. |
+| [`start_dagster.sh`](start_dagster.sh) | Starts PostgreSQL and Dagster in development or cluster mode. |
+| [`start-seeding-data.sh`](start-seeding-data.sh) | Applies the canonical schema and seeds or clears geo-place data. |
+| [`geo_places.sh`](geo_places.sh) | Imports or exports PostgreSQL geo-place data. |
+| [`run_unit_tests.sh`](run_unit_tests.sh) | Runs the Python pytest and JavaScript Node test suites. |
+| [`system_check_leobot.sh`](system_check_leobot.sh) | Checks application health and restarts it when it is unhealthy. |
+| [`remove_logs.sh`](remove_logs.sh) | Deletes dated LeoBot log files from the current log directory. |
+| [`dockers/pgsql/start_pgsql_pgvector.sh`](dockers/pgsql/start_pgsql_pgvector.sh) | Starts PostgreSQL/PostGIS/pgvector and initializes LeoBot databases and schemas. |
+| [`dockers/keycloak/start_keycloak.sh`](dockers/keycloak/start_keycloak.sh) | Starts or restarts the Keycloak Docker container. |
+| [`dockers/keycloak/stop_keycloak.sh`](dockers/keycloak/stop_keycloak.sh) | Stops the Keycloak Docker container. |
+
+---
+
 ## 📜 License
 
 MIT License — free to use, modify, and share.
-Attribution is appreciated but not required..
+Attribution is appreciated but not required.
 
 ---
 

@@ -67,9 +67,20 @@ class ContextManager:
     async def build_context_summary(
         self, user_id, touchpoint_id, cdp_profile_id, user_message, *,
         include_location: bool = True, tenant_id: str = "default",
+        chat_session_id: str | None = None,
     ):
+        if chat_session_id is None:
+            chat_session_id = ChatDBManager.derive_chat_session_id(
+                tenant_id, user_id, touchpoint_id=touchpoint_id
+            )
+        else:
+            chat_session_id = ChatDBManager.normalize_chat_session_id(chat_session_id)
         current_context = await asyncio.to_thread(
-            self.get_context_summary, user_id, touchpoint_id, tenant_id
+            self.get_context_summary,
+            user_id,
+            touchpoint_id,
+            tenant_id,
+            chat_session_id,
         )
         previous_user_context = dict((current_context or {}).get("user_context") or {})
         if not include_location:
@@ -88,7 +99,8 @@ class ContextManager:
         needs_refresh = self._needs_refresh(current_context)
         if needs_refresh:
             text_context = await self._retrieve_semantic_context(
-                user_id, user_message, touchpoint_id, tenant_id=tenant_id
+                user_id, user_message, touchpoint_id, tenant_id=tenant_id,
+                chat_session_id=chat_session_id,
             )
             refreshed = await self._summarize_context(
                 user_id, touchpoint_id, cdp_profile_id, text_context
@@ -116,6 +128,7 @@ class ContextManager:
                 cdp_profile_id,
                 persisted_context,
                 tenant_id=tenant_id,
+                chat_session_id=chat_session_id,
             )
             if not saved:
                 raise RuntimeError("Failed to persist conversation context.")
@@ -153,9 +166,16 @@ class ContextManager:
         return summary
 
     async def _retrieve_semantic_context(
-        self, user_id, user_message, touchpoint_id, limit=50, *, tenant_id="default"
+        self, user_id, user_message, touchpoint_id, limit=50, *,
+        tenant_id="default", chat_session_id=None,
     ):
         """Include recent turns and semantic matches from this conversation only."""
+        if chat_session_id is None:
+            chat_session_id = ChatDBManager.derive_chat_session_id(
+                tenant_id, user_id, touchpoint_id=touchpoint_id
+            )
+        else:
+            chat_session_id = ChatDBManager.normalize_chat_session_id(chat_session_id)
         loop = asyncio.get_event_loop()
         vector = await loop.run_in_executor(
             None, lambda: self.embedding_model.encode(
@@ -164,13 +184,15 @@ class ContextManager:
         )
         vector_str = to_pgvector(vector)  # ✅ convert to pgvector format
 
-        async with get_async_pg_conn() as conn:
+        async with get_async_pg_conn(tenant_id) as conn:
             recent = await conn.fetch("""
                 SELECT message_hash, role, message, created_at FROM chat_messages
                 WHERE tenant_id = $1 AND user_id = $2 AND touchpoint_id = $3
+                  AND chat_session_id = $4
                 ORDER BY created_at DESC
-                LIMIT $4;
-            """, tenant_id, user_id, touchpoint_id, min(10, limit))
+                LIMIT $5;
+            """, tenant_id, user_id, touchpoint_id, chat_session_id,
+                min(10, limit))
             matches = await conn.fetch("""
                 SELECT cm.message_hash, cm.role, cm.message, cm.created_at
                 FROM chat_messages AS cm
@@ -179,21 +201,33 @@ class ContextManager:
                  AND cm.message_hash = ce.message_hash
                 WHERE cm.tenant_id = $1 AND cm.user_id = $2
                   AND cm.touchpoint_id = $3
-                ORDER BY ce.embedding <#> ($4)::vector ASC
-                LIMIT $5;
-            """, tenant_id, user_id, touchpoint_id, vector_str, limit)
+                  AND cm.chat_session_id = $4
+                ORDER BY ce.embedding <#> ($5)::vector ASC
+                LIMIT $6;
+            """, tenant_id, user_id, touchpoint_id, chat_session_id,
+                vector_str, limit)
 
         rows = {row["message_hash"]: row for row in [*matches, *recent]}
         ordered = sorted(rows.values(), key=lambda row: row["created_at"])
         return "\n".join(f"{row['role']}: {row['message']}" for row in ordered)
 
-    def get_context_summary(self, user_id, touchpoint_id, tenant_id="default"):
+    def get_context_summary(
+        self, user_id, touchpoint_id, tenant_id="default",
+        chat_session_id=None,
+    ):
         """Load the last saved context from DB."""
-        with get_pg_conn() as conn, conn.cursor() as cur:
+        if chat_session_id is None:
+            chat_session_id = ChatDBManager.derive_chat_session_id(
+                tenant_id, user_id, touchpoint_id=touchpoint_id
+            )
+        else:
+            chat_session_id = ChatDBManager.normalize_chat_session_id(chat_session_id)
+        with get_pg_conn(tenant_id) as conn, conn.cursor() as cur:
             cur.execute("""
                 SELECT context_data, updated_at FROM conversational_context
-                WHERE tenant_id=%s AND user_id=%s AND touchpoint_id=%s;
-            """, (tenant_id, user_id, touchpoint_id))
+                WHERE tenant_id=%s AND user_id=%s AND touchpoint_id=%s
+                  AND chat_session_id=%s;
+            """, (tenant_id, user_id, touchpoint_id, chat_session_id))
             row = cur.fetchone()
             if not row:
                 return None

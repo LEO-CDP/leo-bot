@@ -1,0 +1,2278 @@
+    (() => {
+      "use strict";
+      const LANGUAGE_STORAGE_KEY = "leobot_ui_language";
+      const ROLE_STORAGE_KEY = "leobot_ui_role";
+      const i18n = window.LeoDashboardI18n;
+      const texts = i18n.texts;
+      const valueTexts = i18n.valueTexts;
+
+      function storedLanguage() {
+        try {
+          const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+          if (stored === "en" || stored === "vi") return stored;
+        } catch (error) {
+          console.warn("Unable to read dashboard language preference.", error);
+        }
+        return navigator.language?.toLowerCase().startsWith("vi") ? "vi" : "en";
+      }
+
+      function t(key, params = {}) {
+        let text = texts[state.language]?.[key] || texts.en[key] || key;
+        Object.entries(params).forEach(([name, value]) => {
+          text = text.replace(`{${name}}`, String(value));
+        });
+        return text;
+      }
+
+      const sessionId = document.body.dataset.sessionId;
+      const apiBase = "/api/v1/tenant-knowledge";
+      const initialView = new URLSearchParams(location.search).get("view") || "enterprise-chat";
+      const userRoles = (document.body.dataset.userRoles || "")
+        .split(",")
+        .filter(Boolean);
+      const initialPermissions = (() => {
+        try {
+          return JSON.parse(document.body.dataset.userPermissions || "{}");
+        } catch (error) {
+          console.warn("Unable to read dashboard permissions.", error);
+          return {};
+        }
+      })();
+      const roleStorageKey = `${ROLE_STORAGE_KEY}:${sessionId || "current"}`;
+      const storedRole = (() => {
+        try {
+          const role = window.localStorage.getItem(roleStorageKey);
+          return userRoles.includes(role) ? role : null;
+        } catch (error) {
+          console.warn("Unable to read dashboard role preference.", error);
+          return null;
+        }
+      })();
+      const state = {
+        view: initialView,
+        page: 1,
+        pageSize: 20,
+        result: null,
+        overview: null,
+        filters: {},
+        quickFilters: {},
+        users: [],
+        permissions: initialPermissions,
+        performanceProjectId: null,
+        projectProfiles: {
+          projectId: null,
+          page: 1,
+          pageSize: 20,
+          search: "",
+          profileKind: "",
+        },
+        language: storedLanguage(),
+        role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
+      };
+      let listController;
+      const roleCapabilities = {
+        CEO: {
+          views: [
+            "enterprise-chat", "work-runs", "overview", "executive-brief",
+            "investment-pipeline", "project-performance", "legal-entities",
+            "projects", "units", "opportunities", "metrics",
+            "knowledge-sources", "audit-events", "user-management"
+          ],
+          agents: ["projects_inventory", "investment_deals", "legal_entities", "business_kpis"]
+        },
+        Director: {
+          views: [
+            "enterprise-chat", "work-runs", "overview", "executive-brief",
+            "investment-pipeline", "project-performance", "projects", "units",
+            "opportunities", "metrics", "knowledge-sources", "audit-events"
+          ],
+          agents: ["projects_inventory", "investment_deals", "business_kpis"]
+        },
+        Sales: {
+          views: [
+            "enterprise-chat", "work-runs", "overview", "executive-brief",
+            "project-performance", "projects", "units", "metrics",
+            "knowledge-sources"
+          ],
+          agents: ["projects_inventory", "business_kpis"]
+        }
+      };
+      const permissionEntities = [
+        ["enterprise-chat", "aiAgents", "bi-robot"],
+        ["executive-brief", "executiveBrief", "bi-journal-richtext"],
+        ["investment-pipeline", "investmentPipeline", "bi-graph-up-arrow"],
+        ["project-performance", "projectPerformance", "bi-speedometer2"],
+        ["legal-entities", "legalEntities", "bi-buildings"],
+        ["projects", "projectsUnits", "bi-building"],
+        ["units", "unitInventory", "bi-box-seam"],
+        ["opportunities", "investmentOpportunities", "bi-bullseye"],
+        ["metrics", "kpiCatalog", "bi-bar-chart-line"],
+        ["knowledge-sources", "knowledgeSources", "bi-journal-check"],
+        ["work-runs", "workflows", "bi-diagram-3"],
+        ["audit-events", "auditLog", "bi-clipboard-data"],
+        ["user-management", "userManagement", "bi-people-gear"]
+      ];
+      const rolePermissionPreset = (role) => Object.fromEntries(
+        permissionEntities.map(([entity]) => {
+          const view = roleCapabilities[role]?.views.includes(entity) ?? false;
+          const manage = view && (
+            (entity === "knowledge-sources" && ["CEO", "Director"].includes(role))
+            || (entity === "user-management" && role === "CEO")
+          );
+          return [entity, {view, manage}];
+        })
+      );
+      const effectivePermissions = () =>
+        Object.keys(state.permissions).length
+          ? state.permissions
+          : rolePermissionPreset(state.role);
+      const canAccessView = (view) =>
+        effectivePermissions()[view]?.view ?? false;
+      const canUseAgent = (agent) =>
+        ({
+          projects_inventory: "projects",
+          investment_deals: "opportunities",
+          legal_entities: "legal-entities",
+          business_kpis: "metrics"
+        }[agent] ? canAccessView({
+          projects_inventory: "projects",
+          investment_deals: "opportunities",
+          legal_entities: "legal-entities",
+          business_kpis: "metrics"
+        }[agent]) : false);
+      const canManageKnowledge = () =>
+        effectivePermissions()["knowledge-sources"]?.manage === true;
+      const executiveConfig = {
+        "executive-brief": {
+          endpoint: "/executive/brief",
+          titleKey: "executiveBrief",
+          descriptionKey: "executiveBriefDescription"
+        },
+        "investment-pipeline": {
+          endpoint: "/executive/investment-pipeline",
+          titleKey: "investmentPipeline",
+          descriptionKey: "investmentPipelineDescription"
+        },
+        "project-performance": {
+          endpoint: "/executive/project-performance",
+          titleKey: "projectPerformance",
+          descriptionKey: "projectPerformanceDescription"
+        }
+      };
+      const moduleConfig = {
+        "legal-entities": {
+          resource: "legal-entities", titleKey: "legalEntities",
+          descriptionKey: "legalEntitiesDescription",
+          columns: [["legal_name","legalName"],["legal_entity_code","code"],["status","status"],["default_currency","currency"],["parent_legal_entity_code","parent"],["updated_at","updated"]],
+          filters: [["status","status",["active","inactive","merged","archived"]]]
+        },
+        "projects": {
+          resource: "projects", titleKey: "projectsUnits",
+          descriptionKey: "projectsDescription",
+          columns: [["name","project"],["project_code","code"],["legal_entity_code","legalEntity"],["status","lifecycle"],["sales_approval_status","salesApproval"],["city","location"],["updated_at","updated"]],
+          filters: [["status","lifecycle",["draft","planning","selling","under_review","completed","archived"]],["sales_approval_status","salesApproval",["draft","pending_review","approved","suspended","withdrawn"]]]
+        },
+        "units": {
+          resource: "units", titleKey: "unitInventory",
+          descriptionKey: "unitsDescription",
+          columns: [["unit_code","unit"],["project_id","project"],["block_code","block"],["unit_type","type"],["inventory_status","status"],["list_price","listPrice"],["status_as_of","statusAsOf"],["version","version"]],
+          filters: [["inventory_status","inventory",["draft","available","hold","reserved","booking","contracted","sold","blocked","withdrawn"]],["is_public","publicEligibility",["true","false"]]]
+        },
+        "opportunities": {
+          resource: "opportunities", titleKey: "investmentOpportunities",
+          descriptionKey: "opportunitiesDescription",
+          columns: [["name","opportunity"],["opportunity_code","code"],["owner_unit","ownerUnit"],["status","lifecycle"],["verification_status","verification"],["asking_price","askingPrice"],["updated_at","updated"]],
+          filters: [["status","lifecycle",["new","screening","needs_input","ready_for_review","rejected","approved","converted","archived"]],["verification_status","verification",["unverified","partially_verified","verified","conflicting","stale"]]]
+        },
+        "metrics": {
+          resource: "metrics", titleKey: "kpiCatalog",
+          descriptionKey: "metricsDescription",
+          columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"]],
+          filters: [["status","status",["draft","active","retired"]]]
+        },
+        "knowledge-sources": {
+          resource: "knowledge-sources", titleKey: "knowledgeSources",
+          descriptionKey: "knowledgeSourcesDescription",
+          columns: [["name","source"],["source_type","sourceType"],["status","ingestion"],["approval_status","approval"],["visibility_scope","visibility"],["chunk_count","chunks"],["content_version","version"],["updated_at","updated"]],
+          filters: [
+            ["status","ingestion",["pending","processing","active","failed","archived"]],
+            ["approval_status","approval",["draft","pending_review","approved","rejected","expired","withdrawn"]],
+            ["visibility_scope","visibility",["internal","partner","public"]]
+          ]
+        },
+        "audit-events": {
+          resource: "audit-events", titleKey: "auditLog",
+          descriptionKey: "auditDescription",
+          columns: [["occurred_at","occurred"],["actor_subject","actor"],["action","action"],["entity_type","entity"],["entity_id","entityId"]],
+          filters: []
+        },
+        "work-runs": {
+          resource: "work-runs", titleKey: "workflows",
+          descriptionKey: "workflowsDescription",
+          columns: [["work_type","workflow"],["resource_type","resource"],["status","status"],["progress","progress"],["requested_by","requestedBy"],["updated_at","updated"]],
+          filters: [["status","status",["queued","running","needs_input","ready_for_review","failed","cancelled","completed","superseded"]]]
+        }
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
+        "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;"
+      })[c]);
+      const locale = () => state.language === "vi" ? "vi-VN" : "en-US";
+      const humanize = (value) => {
+        if (value == null) return "—";
+        const raw = String(value);
+        return valueTexts[state.language]?.[raw]
+          || raw.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase());
+      };
+      const moduleTitle = (config) => t(config.titleKey);
+      const moduleDescription = (config) => t(config.descriptionKey);
+      const metricName = (metric) =>
+        valueTexts[state.language]?.[metric.metric_code]
+        || metric.metric_name
+        || humanize(metric.metric_code);
+      const compactNumber = (value) => new Intl.NumberFormat(locale()).format(Number(value || 0));
+      const formatMoney = (value, currency = "VND") => {
+        if (value == null) return t("missingValue");
+        return new Intl.NumberFormat(locale(), {
+          style: "currency",
+          currency,
+          maximumFractionDigits: 0
+        }).format(Number(value));
+      };
+      const formatDate = (value) => value
+        ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
+        : "—";
+      const formatDateOnly = (value) => value
+        ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(value))
+        : "—";
+      const formatDecimal = (value, maximumFractionDigits = 2) => value == null
+        ? "—"
+        : new Intl.NumberFormat(locale(), { maximumFractionDigits }).format(Number(value));
+      const formatArea = (value) => value == null ? "—" : `${formatDecimal(value)} m²`;
+      const isMonetaryKey = (key) => /(price|cost|value|revenue|receivable|cash|margin|budget)/i.test(key)
+        && !/(pct|percent|percentage|version|id)/i.test(key);
+      const isPercentKey = (key) => /(pct|percent|percentage|rate|ratio)/i.test(key);
+      const structuredIcon = (key) => {
+        if (/date|time|at$/.test(key)) return "bi-calendar-event";
+        if (isMonetaryKey(key)) return "bi-cash-coin";
+        if (isPercentKey(key)) return "bi-percent";
+        if (/area|m2/.test(key)) return "bi-bounding-box";
+        if (/source|citation|record/.test(key)) return "bi-link-45deg";
+        if (/owner|review|actor|approved/.test(key)) return "bi-person-check";
+        if (/status|quality/.test(key)) return "bi-patch-check";
+        return "bi-info-circle";
+      };
+      function applyStaticTranslations() {
+        document.documentElement.lang = state.language;
+        document.title = `${t("tenantKnowledgeManagement")} · LEO`;
+        document.querySelectorAll("[data-i18n]").forEach(element => {
+          element.textContent = t(element.dataset.i18n);
+        });
+        [
+          ["data-i18n-aria-label", "aria-label"],
+          ["data-i18n-placeholder", "placeholder"],
+          ["data-i18n-title", "title"]
+        ].forEach(([dataset, attribute]) => {
+          document.querySelectorAll(`[${dataset}]`).forEach(element => {
+            element.setAttribute(attribute, t(element.getAttribute(dataset)));
+          });
+        });
+        $("dashboard-language").value = state.language;
+        renderConnectionState(navigator.onLine);
+      }
+      function applyRoleAccess() {
+        document.querySelectorAll("[data-agent-type]").forEach(group => {
+          group.classList.toggle("d-none", !canUseAgent(group.dataset.agentType));
+        });
+        document.querySelectorAll("[data-scope-agent]").forEach(scope => {
+          scope.classList.toggle("d-none", !canUseAgent(scope.dataset.scopeAgent));
+        });
+        document.querySelectorAll(
+          "[data-view-link], [data-view], [data-go-view]"
+        ).forEach(element => {
+          const view = element.dataset.viewLink
+            || element.dataset.view
+            || element.dataset.goView;
+          element.classList.toggle(
+            "d-none",
+            !canAccessView(view)
+          );
+        });
+        document.querySelectorAll("[data-current-user-role]").forEach(element => {
+          element.textContent = state.role;
+        });
+        document.querySelectorAll("[data-user-role-option]").forEach(option => {
+          const active = option.dataset.userRoleOption === state.role;
+          option.classList.toggle("is-active", active);
+          option.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      }
+      function setRole(role) {
+        if (!userRoles.includes(role)) return;
+        state.role = role;
+        state.permissions = rolePermissionPreset(role);
+        try {
+          window.localStorage.setItem(roleStorageKey, role);
+        } catch (error) {
+          console.warn("Unable to save dashboard role preference.", error);
+        }
+        startNewEnterpriseChat();
+        applyRoleAccess();
+        showView(state.view);
+        toast(t("switchedLoginRole", {role}));
+      }
+      async function setLanguage(language) {
+        state.language = language === "vi" ? "vi" : "en";
+        try {
+          window.localStorage.setItem(LANGUAGE_STORAGE_KEY, state.language);
+        } catch (error) {
+          console.warn("Unable to save dashboard language preference.", error);
+        }
+        window.LEO_UI_LANGUAGE = state.language;
+        applyStaticTranslations();
+        if (state.view === "overview") {
+          if (state.overview) renderOverview(state.overview);
+          else await loadOverview();
+        } else if (moduleConfig[state.view]) {
+          const config = moduleConfig[state.view];
+          $("topbar-title").textContent = moduleTitle(config);
+          $("page-title").textContent = moduleTitle(config);
+          $("page-description").textContent = moduleDescription(config);
+          renderFilterControls(moduleConfig[state.view]);
+          await loadList();
+        } else if (executiveConfig[state.view]) {
+          const config = executiveConfig[state.view];
+          $("topbar-title").textContent = t(config.titleKey);
+          $("page-title").textContent = t(config.titleKey);
+          $("page-description").textContent = t(config.descriptionKey);
+          await loadExecutiveWorkspace();
+        } else {
+          showView(state.view);
+        }
+      }
+      const appendSession = (url) => {
+        const parsed = new URL(url, location.origin);
+        if (sessionId && sessionId !== "development") parsed.searchParams.set("sid", sessionId);
+        return parsed.pathname + parsed.search;
+      };
+      async function api(path, options = {}) {
+        const response = await fetch(appendSession(path), {
+          ...options,
+          headers: {
+            "Accept": "application/json",
+            "X-Dashboard-Role": state.role,
+            ...(options.body ? {"Content-Type":"application/json"} : {}),
+            ...(options.headers || {})
+          }
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.detail || t("requestFailed", {status: response.status}));
+        return payload;
+      }
+      function showError(message) {
+        const box = $("page-error");
+        box.textContent = message;
+        box.classList.remove("d-none");
+      }
+      function clearError() { $("page-error").classList.add("d-none"); }
+      function renderEnterpriseMarkdown(markdown) {
+        const source = typeof markdown === "string" ? markdown : String(markdown ?? "");
+        if (!window.marked?.parse) return source;
+        const parser = new DOMParser();
+        const documentFragment = parser.parseFromString(
+          marked.parse(source, {gfm: true, breaks: true}),
+          "text/html"
+        );
+        documentFragment.querySelectorAll(
+          "script, iframe, object, embed, style, form, input, button"
+        ).forEach(node => node.remove());
+        documentFragment.querySelectorAll("*").forEach(node => {
+          [...node.attributes].forEach(attribute => {
+            const name = attribute.name.toLowerCase();
+            const value = attribute.value.trim().toLowerCase();
+            if (
+              name.startsWith("on")
+              || name === "srcdoc"
+              || name === "style"
+              || (["href", "src"].includes(name)
+                && value.startsWith("javascript:"))
+            ) {
+              node.removeAttribute(attribute.name);
+            }
+          });
+        });
+        documentFragment.querySelectorAll("a").forEach(link => {
+          const href = link.getAttribute("href");
+          if (!href) return;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        });
+        return documentFragment.body;
+      }
+      function enterpriseAgentLabel(agentType) {
+        return t({
+          projects_inventory: "agentProjectsInventory",
+          investment_deals: "agentInvestmentDeals",
+          legal_entities: "agentLegalEntities",
+          business_kpis: "agentBusinessKpis",
+        }[agentType] || "internalDataAgent");
+      }
+      function appendEnterpriseMessage(
+        role,
+        text,
+        evidence = [],
+        agentType = "auto"
+      ) {
+        const article = document.createElement("article");
+        article.className = `enterprise-message enterprise-message-${role}${agentType === "auto" ? "" : ` enterprise-agent-${agentType}`}`;
+        const meta = document.createElement("div");
+        meta.className = "enterprise-message-meta";
+        const author = document.createElement("span");
+        author.textContent = role === "user" ? t("you") : "LEO";
+        const channel = document.createElement("span");
+        channel.textContent = role === "user"
+          ? t("executiveWorkspaceLabel", {role: state.role})
+          : enterpriseAgentLabel(agentType);
+        meta.append(author, channel);
+        const body = document.createElement("div");
+        body.className = "enterprise-message-body";
+        if (role === "assistant") {
+          const rendered = renderEnterpriseMarkdown(text);
+          if (typeof rendered === "string") {
+            body.textContent = rendered;
+          } else {
+            while (rendered.firstChild) body.appendChild(rendered.firstChild);
+          }
+        } else {
+          body.textContent = text;
+        }
+        article.append(meta, body);
+        if (role === "assistant" && evidence.length) {
+          const details = document.createElement("details");
+          details.className = "enterprise-evidence";
+          const summary = document.createElement("summary");
+          summary.textContent = t("evidenceReferences", {count: evidence.length});
+          const list = document.createElement("ul");
+          list.className = "enterprise-evidence-list";
+          evidence.forEach(item => {
+            const row = document.createElement("li");
+            row.className = "enterprise-evidence-item card border-0";
+            const cardBody = document.createElement("div");
+            cardBody.className = "card-body p-2 d-flex align-items-start gap-2";
+            const reference = document.createElement("span");
+            reference.className = "enterprise-evidence-reference";
+            reference.textContent = item.reference;
+            const content = document.createElement("div");
+            content.className = "min-w-0 flex-grow-1";
+            const label = document.createElement("strong");
+            label.textContent = item.title;
+            const source = document.createElement("span");
+            source.className = "enterprise-evidence-source badge text-bg-light border";
+            source.textContent = item.resource ? humanize(item.resource) : humanize(item.kind);
+            const snippet = document.createElement("p");
+            snippet.textContent = item.snippet || "";
+            content.append(label, source, snippet);
+            cardBody.append(reference, content);
+            row.appendChild(cardBody);
+            list.appendChild(row);
+          });
+          details.append(summary, list);
+          article.appendChild(details);
+        }
+        const messages = $("enterprise-chat-messages");
+        messages.classList.add("has-conversation");
+        messages.appendChild(article);
+        messages.scrollTop = messages.scrollHeight;
+        return article;
+      }
+      function appendEnterpriseLoading(agentType = "auto") {
+        const article = appendEnterpriseMessage(
+          "assistant",
+          "",
+          [],
+          agentType
+        );
+        article.setAttribute("aria-busy", "true");
+        const body = article.querySelector(".enterprise-message-body");
+        body.classList.add("enterprise-message-loading");
+        const spinner = document.createElement("span");
+        spinner.className = "spinner-border spinner-border-sm text-primary";
+        spinner.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = t("consultingInternalData");
+        body.append(spinner, label);
+        return article;
+      }
+      async function sendEnterpriseQuestion(agentType = "auto") {
+        const input = $("enterprise-chat-input");
+        const button = $("enterprise-chat-send");
+        const question = input.value.trim();
+        if (!question || button.disabled) return;
+        clearError();
+        appendEnterpriseMessage("user", question);
+        input.value = "";
+        button.disabled = true;
+        $("enterprise-chat-form").setAttribute("aria-busy", "true");
+        const loading = appendEnterpriseLoading(agentType);
+        try {
+          const result = await api(`${apiBase}/enterprise-chat`, {
+            method: "POST",
+            body: JSON.stringify({
+              question,
+              language: state.language,
+              agent_type: agentType,
+              role: userRoles.includes(state.role) ? state.role : undefined
+            })
+          });
+          loading.remove();
+          appendEnterpriseMessage(
+            "assistant",
+            result.answer,
+            result.evidence || [],
+            result.agent_type
+          );
+        } catch (error) {
+          loading.remove();
+          const message = t("enterpriseChatFailed", {message: error.message});
+          const article = appendEnterpriseMessage("assistant", message);
+          article.classList.add("enterprise-message-error");
+          showError(message);
+        } finally {
+          button.disabled = false;
+          $("enterprise-chat-form").removeAttribute("aria-busy");
+          input.focus();
+        }
+      }
+      function startNewEnterpriseChat() {
+        const messages = $("enterprise-chat-messages");
+        messages.querySelectorAll(".enterprise-message").forEach(message => message.remove());
+        messages.classList.remove("has-conversation");
+        $("enterprise-chat-input").value = "";
+        clearError();
+        $("enterprise-chat-input").focus();
+      }
+      async function loadDashboardUsers() {
+        clearError();
+        const status = $("user-management-state");
+        const table = $("user-management-table-wrap");
+        status.textContent = t("loadingRecords");
+        status.classList.remove("d-none");
+        table.classList.add("d-none");
+        try {
+          state.users = await api("/api/v1/dashboard-users");
+          $("user-management-body").innerHTML = state.users.map(user => `
+            <tr>
+              <td>
+                <strong>${escapeHtml(user.display_name)}</strong>
+                <div class="small text-secondary">${escapeHtml(user.email)}</div>
+              </td>
+              <td>${escapeHtml(user.username)}</td>
+              <td><span class="badge text-bg-light border">${escapeHtml(user.role)}</span></td>
+              <td>
+                <span class="badge ${user.is_active ? "text-bg-success" : "text-bg-secondary"}">
+                  ${escapeHtml(t(user.is_active ? "active" : "inactive"))}
+                </span>
+              </td>
+              <td class="text-end">
+                <button class="btn btn-sm btn-light border" type="button"
+                  data-edit-dashboard-user="${user.id}">
+                  <i class="bi bi-pencil" aria-hidden="true"></i>
+                  <span class="visually-hidden">${escapeHtml(t("editUser"))}</span>
+                </button>
+              </td>
+            </tr>`).join("");
+          table.classList.remove("d-none");
+          status.classList.add("d-none");
+          $("user-management-body").querySelectorAll("[data-edit-dashboard-user]")
+            .forEach(button => {
+              button.addEventListener("click", () => {
+                const user = state.users.find(item => item.id === Number(button.dataset.editDashboardUser));
+                if (user) openDashboardUserModal(user);
+              });
+            });
+        } catch (error) {
+          status.textContent = t("userManagementFailed", {message: error.message});
+          showError(status.textContent);
+        }
+      }
+      function collectDashboardPermissions() {
+        return Object.fromEntries(
+          [...$("dashboard-user-permissions").querySelectorAll("[data-permission-view]")]
+            .map(viewCheckbox => {
+              const entity = viewCheckbox.dataset.permissionView;
+              const manageCheckbox = $("dashboard-user-permissions")
+                .querySelector(`[data-permission-manage="${entity}"]`);
+              const view = viewCheckbox.checked;
+              return [entity, {view, manage: view && manageCheckbox.checked}];
+            })
+        );
+      }
+      function renderDashboardPermissions(permissions) {
+        const normalized = Object.keys(permissions || {}).length
+          ? permissions
+          : rolePermissionPreset($("dashboard-user-role").value);
+        $("dashboard-user-permissions").innerHTML = permissionEntities.map(
+          ([entity, labelKey, icon]) => {
+            const actions = normalized[entity] || {view: false, manage: false};
+            const manageSupported = ["knowledge-sources", "user-management"].includes(entity);
+            return `
+              <tr>
+                <td>
+                  <div class="permission-entity">
+                    <span class="permission-entity-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                    <span>${escapeHtml(t(labelKey))}</span>
+                  </div>
+                </td>
+                <td class="text-center">
+                  <div class="form-check form-switch permission-switch">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                      data-permission-view="${entity}" ${actions.view ? "checked" : ""}
+                      aria-label="${escapeHtml(`${t("viewAccess")}: ${t(labelKey)}`)}">
+                  </div>
+                </td>
+                <td class="text-center">
+                  <div class="form-check form-switch permission-switch">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                      data-permission-manage="${entity}"
+                      ${actions.manage ? "checked" : ""}
+                      ${manageSupported ? "" : "disabled"}
+                      aria-label="${escapeHtml(`${t("manageAccess")}: ${t(labelKey)}`)}">
+                  </div>
+                </td>
+              </tr>`;
+          }
+        ).join("");
+        $("dashboard-user-permissions")
+          .querySelectorAll("[data-permission-view]")
+          .forEach(viewCheckbox => {
+            viewCheckbox.addEventListener("change", () => {
+              const manageCheckbox = $("dashboard-user-permissions")
+                .querySelector(
+                  `[data-permission-manage="${viewCheckbox.dataset.permissionView}"]`
+                );
+              if (!viewCheckbox.checked) manageCheckbox.checked = false;
+            });
+          });
+        $("dashboard-user-permissions")
+          .querySelectorAll("[data-permission-manage]")
+          .forEach(manageCheckbox => {
+            manageCheckbox.addEventListener("change", () => {
+              if (!manageCheckbox.checked) return;
+              const viewCheckbox = $("dashboard-user-permissions")
+                .querySelector(
+                  `[data-permission-view="${manageCheckbox.dataset.permissionManage}"]`
+                );
+              viewCheckbox.checked = true;
+            });
+          });
+      }
+      function openDashboardUserModal(user = null) {
+        const isEdit = Boolean(user);
+        $("dashboard-user-id").value = user?.id || "";
+        $("dashboard-user-name").value = user?.display_name || "";
+        $("dashboard-user-email").value = user?.email || "";
+        $("dashboard-user-username").value = user?.username || "";
+        $("dashboard-user-username").disabled = isEdit;
+        $("dashboard-user-role").value = user?.role || "Sales";
+        $("dashboard-user-active").checked = user?.is_active ?? true;
+        $("dashboard-user-active").disabled = !isEdit;
+        $("dashboard-user-password").value = "";
+        $("dashboard-user-password").required = !isEdit;
+        $("dashboard-user-password-hint").textContent = isEdit
+          ? t("passwordOptionalHint")
+          : "";
+        $("dashboard-user-modal-title").textContent = t(isEdit ? "editUser" : "addUser");
+        renderDashboardPermissions(user?.permissions);
+        bootstrap.Modal.getOrCreateInstance($("dashboard-user-modal")).show();
+      }
+      async function saveDashboardUser(event) {
+        event.preventDefault();
+        const id = $("dashboard-user-id").value;
+        const password = $("dashboard-user-password").value;
+        const payload = {
+          display_name: $("dashboard-user-name").value,
+          email: $("dashboard-user-email").value,
+          role: $("dashboard-user-role").value,
+          permissions: collectDashboardPermissions(),
+        };
+        if (id) {
+          payload.is_active = $("dashboard-user-active").checked;
+          if (password) payload.password = password;
+        } else {
+          payload.username = $("dashboard-user-username").value;
+          payload.password = password;
+        }
+        const button = $("dashboard-user-save");
+        button.disabled = true;
+        try {
+          await api(
+            id ? `/api/v1/dashboard-users/${id}` : "/api/v1/dashboard-users",
+            {method: id ? "PATCH" : "POST", body: JSON.stringify(payload)}
+          );
+          bootstrap.Modal.getInstance($("dashboard-user-modal"))?.hide();
+          toast(t("userSaved"));
+          await loadDashboardUsers();
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      }
+      function toast(message, tone = "success") {
+        const element = $("app-toast");
+        element.classList.toggle("text-bg-danger", tone === "danger");
+        element.classList.toggle("text-bg-success", tone === "success");
+        $("app-toast-body").textContent = message;
+        bootstrap.Toast.getOrCreateInstance(element, { delay: 4200 }).show();
+      }
+      function chip(value, tone) {
+        const icon = statusIcon(value);
+        return `<span class="badge rounded-pill ${tone || "text-bg-light"} border fw-normal status-icon"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(humanize(value))}</span>`;
+      }
+      function statusIcon(value) {
+        if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "bi-check-circle-fill";
+        if (["pending","pending_review","processing","queued","screening","under_review","hold"].includes(value)) return "bi-hourglass-split";
+        if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "bi-exclamation-circle-fill";
+        return "bi-circle";
+      }
+      function statusTone(value) {
+        if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "green";
+        if (["pending","pending_review","processing","queued","screening","under_review","hold"].includes(value)) return "amber";
+        if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "red";
+        return "blue";
+      }
+
+      function renderOverview(data) {
+        state.overview = data;
+        $("tenant-name-sidebar").textContent = data.tenant_name;
+        $("overview-updated").textContent = t("liveAggregates", {
+          date: formatDate(data.as_of)
+        });
+        const stats = [
+          ["legal-entities", "bi-buildings", compactNumber(data.counts.legal_entities), t("legalEntities")],
+          ["projects", "bi-buildings-fill", compactNumber(data.counts.projects), t("project")],
+          ["units", "bi-people", compactNumber(data.counts.active_units), `${t("unit")} (${humanize("active")})`, t("total", {count: compactNumber(data.counts.units)})],
+          ["opportunities", "bi-bullseye", compactNumber(data.counts.investment_opportunities), t("investmentOpportunities")],
+          ["knowledge-sources", "bi-book", compactNumber(data.counts.knowledge_sources), t("knowledgeSources"), t("chunksCount", {count: compactNumber(data.counts.knowledge_chunks)})]
+        ].filter(([view]) => canAccessView(view));
+        $("stat-cards").innerHTML = stats.map(([view, icon, value, label, meta]) => `
+          <div class="col-6 col-lg col-xxl">
+            <button class="stat-card card w-100 h-100 text-start p-3" type="button" data-go-view="${view}">
+              <div class="d-flex justify-content-between gap-2">
+                <span class="stat-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+              </div>
+              <div class="fs-3 fw-bold mt-2">${value}</div>
+              <div class="small fw-semibold">${label}</div>
+              <small class="text-secondary">${escapeHtml(meta || t("openWorkspace"))}</small>
+            </button>
+          </div>`).join("");
+        const modules = [
+          ["legal-entities","bi-buildings",t("legalEntities"),t("legalEntitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.legal_entities)})],
+          ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
+          ["opportunities","bi-bullseye",t("investmentOpportunities"),t("opportunitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.investment_opportunities)})],
+          ["metrics","bi-bar-chart",t("kpiCatalog"),t("metricsModuleDescription"),t("sourceDrivenSnapshots")]
+        ].filter(([view]) => canAccessView(view));
+        $("core-data-cards").innerHTML = modules.map(([view,icon,title,desc,meta]) => `
+          <div class="col-12 col-md-6">
+            <button class="module-card w-100 text-start" type="button" data-go-view="${view}">
+              <div class="d-flex gap-3">
+                <span class="module-icon flex-shrink-0"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                <div class="min-w-0">
+                  <div class="fw-semibold d-flex justify-content-between">${escapeHtml(title)}<i class="bi bi-chevron-right" aria-hidden="true"></i></div>
+                  <p class="small text-secondary my-1">${escapeHtml(desc)}</p>
+                  <small class="text-primary">${escapeHtml(meta)}</small>
+                </div>
+              </div>
+            </button>
+          </div>`).join("");
+        const approved = data.governance.approval.approved || 0;
+        const pending = data.governance.approval.pending_review || 0;
+        const rejected = data.governance.approval.rejected || 0;
+        $("governance-totals").innerHTML = [
+          [t("sources"),data.counts.knowledge_sources,"blue"],[t("chunks"),data.counts.knowledge_chunks,"blue"],
+          [t("approved"),approved,"green"],[t("pending"),pending,"amber"],[t("rejected"),rejected,"red"]
+        ].map(([label,value,tone]) => `<div class="col-6 col-md"><div class="text-center border rounded-3 p-2 h-100" data-tone="${tone}"><strong class="d-block">${compactNumber(value)}</strong><small class="text-secondary">${escapeHtml(label)}</small></div></div>`).join("");
+        const row = (label, icon, values) => `
+          <div class="governance-row">
+            <div class="governance-label fw-semibold small"><i class="bi ${icon} me-1 text-secondary" aria-hidden="true"></i>${label}</div>
+            <div class="d-flex flex-wrap gap-1">${values.map(([value,count,filter,tone]) => `<button class="status-chip" data-go-filter="${filter}" data-tone="${tone}" type="button"><i class="bi ${statusIcon(value)}" aria-hidden="true"></i>${escapeHtml(humanize(value))} <strong>${compactNumber(count)}</strong></button>`).join("")}</div>
+            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+          </div>`;
+        const dimension = (bucket, keys, name) => keys.map(key => [key, bucket[key] || 0, `${name}:${key}`, statusTone(key)]);
+        $("governance-rows").innerHTML =
+          row(t("visibility"),"bi-eye",dimension(data.governance.visibility,["internal","partner","public"],"visibility_scope")) +
+          row(t("contentApproval"),"bi-clipboard-check",dimension(data.governance.approval,["draft","pending_review","approved","rejected","expired","withdrawn"],"approval_status")) +
+          row(t("ingestion"),"bi-arrow-repeat",dimension(data.governance.ingestion,["pending","processing","active","failed","archived"],"status")) +
+          row(t("qualityCompliance"),"bi-shield-check",[
+            [t("versioning"),data.governance.versioned,"quality:versioning","blue"],
+            [t("effectiveDates"),data.governance.effective_dated,"quality:effective-dated","blue"],
+            [t("citations"),data.governance.with_citations,"quality:citations","blue"],
+            [t("auditTrail"),data.governance.with_audit,"quality:audit","green"]
+          ]);
+        $("recent-activity").innerHTML = data.recent_activity.length ? data.recent_activity.map(item => `
+          <div class="activity-item d-flex gap-3 align-items-start">
+            <i class="bi bi-check-circle-fill text-success mt-1" aria-hidden="true"></i>
+            <div class="min-w-0">
+              <div class="small"><strong>${escapeHtml(item.actor_subject)}</strong> · ${escapeHtml(humanize(item.action))}</div>
+              <div class="small text-secondary text-truncate">${escapeHtml(humanize(item.entity_type))} · ${formatDate(item.occurred_at)}</div>
+            </div>
+          </div>`).join("") : `<div class="py-4 text-center text-secondary"><i class="bi bi-clock d-block fs-3 mb-2" aria-hidden="true"></i>${escapeHtml(t("noAuditActivity"))}</div>`;
+        bindViewActions();
+        applyRoleAccess();
+        $("overview-loading").classList.add("d-none");
+        $("overview-content").classList.remove("d-none");
+        document.querySelector(".hero + #page-error")?.scrollIntoView?.({block:"nearest"});
+      }
+
+      async function loadOverview() {
+        clearError();
+        try { renderOverview(await api(`${apiBase}/overview`)); }
+        catch (error) {
+          showError(t("unableOverview", {message: error.message}));
+          $("overview-loading").innerHTML = `<div class="alert alert-warning m-4">${escapeHtml(t("noTenantData", {message: error.message}))}</div>`;
+        }
+      }
+
+      function renderFilterControls(config) {
+        $("list-filter-controls").innerHTML = config.filters.map(([key,labelKey,options]) => `
+          <label class="visually-hidden" for="filter-${key}">${escapeHtml(t(labelKey))}</label>
+          <select id="filter-${key}" class="form-select" name="${escapeHtml(key)}" aria-label="${escapeHtml(t(labelKey))}">
+            <option value="">${escapeHtml(t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}))}</option>
+            ${options.map(v => `<option value="${escapeHtml(v)}" ${state.filters[key] === v || state.quickFilters[key] === v ? "selected" : ""}>${escapeHtml(humanize(v))}</option>`).join("")}
+          </select>`).join("");
+      }
+      function cellValue(key, value) {
+        if (key.endsWith("_at") || key === "occurred_at") return escapeHtml(formatDate(value));
+        if (key.includes("status") || key === "status") return chip(value);
+        if (typeof value === "boolean") return escapeHtml(humanize(String(value)));
+        if (typeof value === "number" || ["value","asking_price"].includes(key)) return escapeHtml(compactNumber(value));
+        if (Array.isArray(value)) return `<span class="badge text-bg-light border"><i class="bi bi-list-ul me-1" aria-hidden="true"></i>${compactNumber(value.length)} ${escapeHtml(t("items"))}</span>`;
+        if (value && typeof value === "object") {
+          const count = Object.keys(value).length;
+          return `<span class="badge text-bg-light border"><i class="bi bi-layout-text-window-reverse me-1" aria-hidden="true"></i>${compactNumber(count)} ${escapeHtml(t("fields"))}</span>`;
+        }
+        return escapeHtml(value == null || value === "" ? "—" : value);
+      }
+      async function loadList() {
+        const config = moduleConfig[state.view];
+        if (!config) return showView("overview");
+        listController?.abort();
+        const requestController = new AbortController();
+        listController = requestController;
+        clearError();
+        const title = moduleTitle(config);
+        $("list-title").textContent = title;
+        $("list-description").textContent = moduleDescription(config);
+        $("list-caption").textContent = t("currentTenant", {module: title});
+        $("list-view").setAttribute("aria-busy", "true");
+        $("list-state").classList.remove("d-none");
+        $("list-table-wrap").classList.add("d-none");
+        $("list-pagination").classList.add("d-none");
+        $("list-state").innerHTML = `<div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingModule", {module: title.toLocaleLowerCase(locale())}))}</div>`;
+        renderFilterControls(config);
+        const params = new URLSearchParams({page:String(state.page),page_size:String(state.pageSize)});
+        const search = $("list-search").value.trim();
+        if (search) params.set("search",search);
+        config.filters.forEach(([key]) => {
+          const value = $(`filter-${key}`).value;
+          if (value) params.set(key,value);
+        });
+        Object.entries(state.quickFilters).forEach(([key,value]) => params.set(key,value));
+        try {
+          const result = await api(`${apiBase}/resources/${config.resource}?${params}`, {
+            signal: requestController.signal
+          });
+          state.result = result;
+          $("list-head").innerHTML = `<tr>${config.columns.map(([,labelKey]) => `<th scope="col">${escapeHtml(t(labelKey))}</th>`).join("")}${state.view === "knowledge-sources" ? `<th>${escapeHtml(t("actions"))}</th>` : `<th><span class="visually-hidden">${escapeHtml(t("open"))}</span></th>`}</tr>`;
+          $("list-body").innerHTML = result.items.length ? result.items.map((record,index) => `
+            <tr>
+              ${config.columns.map(([key]) => `<td class="truncate-cell" title="${escapeHtml(record[key])}">${cellValue(key,record[key])}</td>`).join("")}
+              <td><button class="btn btn-sm btn-outline-primary" type="button" data-record-index="${index}" aria-label="${escapeHtml(t("viewRecord", {record: record.name || t("record")}))}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
+            </tr>`).join("") : `<tr><td colspan="${config.columns.length+1}"><div class="py-5 text-center text-secondary"><i class="bi bi-inbox d-block fs-2 mb-2" aria-hidden="true"></i>${escapeHtml(t("noRecords"))}</div></td></tr>`;
+          $("list-state").classList.add("d-none");
+          $("list-table-wrap").classList.remove("d-none");
+          $("list-pagination").classList.remove("d-none");
+          const start = result.total ? ((result.page - 1) * result.page_size) + 1 : 0;
+          const end = Math.min(result.page * result.page_size, result.total);
+          $("list-count").textContent = t("rangeRecords", {
+            start,
+            end,
+            total: compactNumber(result.total)
+          });
+          $("list-previous").disabled = result.page <= 1;
+          $("list-next").disabled = !result.has_next;
+          $("list-body").querySelectorAll("[data-record-index]").forEach(button => {
+            button.addEventListener("click", () => openRecord(result.items[Number(button.dataset.recordIndex)]));
+          });
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          $("list-table-wrap").classList.add("d-none");
+          $("list-pagination").classList.add("d-none");
+          $("list-state").classList.remove("d-none");
+          $("list-state").innerHTML = `<div class="alert alert-danger d-inline-block">${escapeHtml(error.message)}</div>`;
+          showError(t("unableModule", {
+            module: title,
+            message: error.message
+          }));
+        } finally {
+          if (listController === requestController && !requestController.signal.aborted) {
+            $("list-view").setAttribute("aria-busy", "false");
+          }
+        }
+      }
+
+      function structuredValue(value, key = "") {
+        if (value == null || value === "") return "—";
+        if (key.endsWith("_at") || key.endsWith("_date")) return formatDate(value);
+        if (key === "period_start" || key === "period_end") return formatDateOnly(value);
+        if (isMonetaryKey(key)) {
+          return formatMoney(value, "VND");
+        }
+        if (isPercentKey(key)) return `${formatDecimal(value)}%`;
+        if (key.endsWith("_m2")) return formatArea(value);
+        if (typeof value === "boolean") return humanize(String(value));
+        if (["status", "approval_status", "visibility_scope", "inventory_status", "verification_status", "quality_status", "data_status"].includes(key)) {
+          return humanize(value);
+        }
+        if (Array.isArray(value)) return value.map(item => humanize(item)).join(" · ");
+        if (typeof value === "object") {
+          return Object.entries(value)
+            .map(([nestedKey, nestedValue]) => `${humanize(nestedKey)}: ${structuredValue(nestedValue, nestedKey)}`)
+            .join(" · ");
+        }
+        return String(value);
+      }
+
+      function renderStructuredData(value) {
+        if (!value || (typeof value === "object" && !Object.keys(value).length)) {
+          return `<span class="text-secondary">—</span>`;
+        }
+        if (Array.isArray(value)) {
+          return `<ul class="insight-list">${value.map((item, index) => `
+            <li>
+              <i class="bi bi-dot text-primary fs-4" aria-hidden="true"></i>
+              <div>${typeof item === "object"
+                ? renderStructuredData(item)
+                : escapeHtml(structuredValue(item))
+              }</div>
+            </li>`).join("")}</ul>`;
+        }
+        if (typeof value !== "object") return escapeHtml(structuredValue(value));
+        return `<div class="structured-grid">${Object.entries(value).map(([key, item]) => `
+          <div class="structured-item">
+            <div class="structured-item-label"><i class="bi ${structuredIcon(key)}" aria-hidden="true"></i>${escapeHtml(humanize(key))}</div>
+            <div class="structured-item-value">${escapeHtml(structuredValue(item, key))}</div>
+          </div>`).join("")}</div>`;
+      }
+
+      function detailItem(label, value, icon = "bi-info-circle") {
+        return `<div class="detail-item">
+          <span class="detail-item-label"><i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}</span>
+          <div class="detail-item-value">${escapeHtml(value ?? "—")}</div>
+        </div>`;
+      }
+
+      function detailSection(title, icon, content, columns = "") {
+        return `<section class="detail-section ${columns}">
+          <div class="detail-section-header"><i class="bi ${icon} text-primary" aria-hidden="true"></i><h3 class="h6 mb-0">${escapeHtml(title)}</h3></div>
+          <div class="detail-section-body">${content}</div>
+        </section>`;
+      }
+
+      function renderExecutiveBrief(data) {
+        if (!data.brief) {
+          return `<div class="panel p-5 text-center"><i class="bi bi-journal-richtext fs-1 text-primary" aria-hidden="true"></i><h2 class="h4 mt-3">${escapeHtml(t("executiveBrief"))}</h2><p class="text-secondary">${escapeHtml(t("noExecutiveBrief"))}</p></div>`;
+        }
+        const brief = data.brief;
+        const content = brief.content || {};
+        const actionRows = data.actions.length ? data.actions.map(action => `
+          <div class="executive-action d-flex flex-wrap align-items-start gap-3 py-3 border-bottom">
+            <span class="stat-icon flex-shrink-0"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
+            <div class="flex-grow-1">
+              <div class="d-flex flex-wrap justify-content-between gap-2">
+                <strong>${escapeHtml(action.title)}</strong>
+                ${chip(action.status, null)}
+              </div>
+              <p class="small text-secondary mb-2">${escapeHtml(action.description || "—")}</p>
+              <div class="small text-secondary">
+                ${escapeHtml(t("ownerUnit"))}: ${escapeHtml(action.owner_unit || action.owner_subject)}
+                · ${escapeHtml(t("priority"))}: ${escapeHtml(humanize(action.priority))}
+                · ${escapeHtml(t("due"))}: ${escapeHtml(formatDate(action.due_at))}
+              </div>
+            </div>
+          </div>`).join("") : `<div class="py-4 text-secondary text-center">${escapeHtml(t("noManagementActions"))}</div>`;
+        return `
+          <div class="row g-4">
+            <div class="col-12">
+              <section class="panel executive-hero-card">
+                <div class="panel-body">
+                  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                    <div>
+                      <div class="text-uppercase small fw-bold text-primary mb-1">${escapeHtml(t("latestBrief"))}</div>
+                      <h2 class="h3 mb-2">${escapeHtml(brief.title)}</h2>
+                      <p class="text-secondary mb-0">${escapeHtml(t("asOf"))} ${escapeHtml(formatDate(brief.generated_at || brief.created_at))}</p>
+                    </div>
+                    ${chip(brief.status, null)}
+                  </div>
+                  ${content.headline ? `<div class="alert alert-primary border-0 mt-4 mb-0"><i class="bi bi-stars me-2" aria-hidden="true"></i>${escapeHtml(content.headline)}</div>` : ""}
+                </div>
+              </section>
+            </div>
+            ${[
+              ["materialChanges", "bi-graph-up-arrow", "material"],
+              ["keyRisks", "bi-exclamation-triangle", "risk"],
+              ["decisionsRequired", "bi-check2-square", "list"]
+            ].map(([titleKey, icon, kind]) => `
+              <div class="col-12 col-xl-4">
+                <section class="panel h-100">
+                  <div class="panel-header d-flex align-items-center gap-2">
+                    <i class="bi ${icon} text-primary fs-5" aria-hidden="true"></i>
+                    <h3 class="h6 mb-0">${escapeHtml(t(titleKey))}</h3>
+                  </div>
+                  <div class="panel-body executive-json-list">${renderExecutiveInsights(
+                    titleKey === "materialChanges" ? content.material_changes
+                      : titleKey === "keyRisks" ? content.risks
+                      : content.decisions_required,
+                    kind
+                  )}</div>
+                </section>
+              </div>`).join("")}
+            <div class="col-12">
+              <section class="panel">
+                <div class="panel-header d-flex align-items-center gap-2">
+                  <i class="bi bi-clipboard-check text-primary fs-5" aria-hidden="true"></i>
+                  <h3 class="h6 mb-0">${escapeHtml(t("managementActions"))}</h3>
+                </div>
+                <div class="panel-body py-0">${actionRows}</div>
+              </section>
+            </div>
+          </div>`;
+      }
+
+      function renderExecutiveInsights(items, kind) {
+        if (!Array.isArray(items) || !items.length) {
+          return `<span class="text-secondary">—</span>`;
+        }
+        if (kind === "list") {
+          return `<ul class="insight-list">${items.map(item => `
+            <li><i class="bi bi-check2-circle text-primary mt-1" aria-hidden="true"></i><span>${escapeHtml(item)}</span></li>
+          `).join("")}</ul>`;
+        }
+        return `<div class="d-flex flex-column gap-2">${items.map(item => {
+          const isRisk = kind === "risk";
+          const metricFormatter = (value) => {
+            if (value == null) return t("missingValue");
+            if (Math.abs(Number(value)) >= 1_000_000) return formatMoney(value, "VND");
+            if (String(item.title || "").includes("%")) return `${formatDecimal(value)}%`;
+            return compactNumber(value);
+          };
+          return `<div class="insight-card">
+            <div class="d-flex align-items-start gap-2">
+              <span class="insight-card-icon"><i class="bi ${isRisk ? "bi-shield-exclamation" : "bi-graph-up-arrow"}" aria-hidden="true"></i></span>
+              <div class="min-w-0">
+                <strong class="d-block">${escapeHtml(item.title)}</strong>
+                ${isRisk
+                  ? `<div class="mt-1">${chip(item.severity)}</div><div class="small text-secondary mt-2">${escapeHtml(t("ownerUnit"))}: ${escapeHtml(item.owner || "—")}</div>`
+                  : `<div class="d-flex flex-wrap gap-2 mt-2">
+                      <span class="badge text-bg-light border">${escapeHtml(t("actualValue"))}: ${escapeHtml(metricFormatter(item.value))}</span>
+                      <span class="badge text-bg-light border">${escapeHtml(t("targetValue"))}: ${escapeHtml(metricFormatter(item.target))}</span>
+                      <span class="badge ${Number(item.variance) >= 0 ? "text-bg-success" : "text-bg-danger"}">${Number(item.variance) >= 0 ? "+" : ""}${escapeHtml(metricFormatter(item.variance))}</span>
+                    </div>`
+                }
+              </div>
+            </div>
+          </div>`;
+        }).join("")}</div>`;
+      }
+
+      function renderInvestmentPipeline(data) {
+        if (!data.opportunities.length) {
+          return `<div class="panel p-5 text-center"><i class="bi bi-funnel fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noOpportunities"))}</p></div>`;
+        }
+        return `
+          <section class="panel">
+            <div class="panel-header">
+              <h2 class="h5 mb-1">${escapeHtml(t("opportunityPipeline"))}</h2>
+              <p class="small text-secondary mb-0">${escapeHtml(t("investmentPipelineDescription"))}</p>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0 workspace-table">
+                <thead class="table-light"><tr>
+                  <th>${escapeHtml(t("opportunity"))}</th>
+                  <th>${escapeHtml(t("legalEntity"))}</th>
+                  <th>${escapeHtml(t("lifecycle"))}</th>
+                  <th>${escapeHtml(t("verification"))}</th>
+                  <th>${escapeHtml(t("askingPrice"))}</th>
+                  <th>${escapeHtml(t("ownerUnit"))}</th>
+                  <th>${escapeHtml(t("scenarios"))}/${escapeHtml(t("reports"))}</th>
+                  <th><span class="visually-hidden">${escapeHtml(t("open"))}</span></th>
+                </tr></thead>
+                <tbody>${data.opportunities.map(opportunity => `
+                  <tr>
+                    <td>
+                      <strong class="d-block">${escapeHtml(opportunity.name)}</strong>
+                      <small class="text-secondary">${escapeHtml(opportunity.opportunity_code)}</small>
+                    </td>
+                    <td>${escapeHtml(opportunity.legal_entity_code)}</td>
+                    <td>${chip(opportunity.status)}</td>
+                    <td>${chip(opportunity.verification_status)}</td>
+                    <td>${escapeHtml(formatMoney(opportunity.asking_price, opportunity.currency))}</td>
+                    <td>${escapeHtml(opportunity.owner_unit)}</td>
+                    <td><span class="badge text-bg-light border me-1">${compactNumber(opportunity.scenario_count)}</span><span class="badge text-bg-light border">${compactNumber(opportunity.report_count)}</span></td>
+                    <td><button class="btn btn-sm btn-outline-primary" type="button" data-opportunity-id="${escapeHtml(opportunity.id)}" aria-label="${escapeHtml(t("viewAnalysis"))}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
+                  </tr>`).join("")}</tbody>
+              </table>
+            </div>
+          </section>`;
+      }
+
+      async function openOpportunityAnalysis(opportunityId) {
+        try {
+          const detail = await api(`${apiBase}/executive/investment-pipeline/${opportunityId}`);
+          const opportunity = detail.opportunity;
+          $("record-modal-title").textContent = opportunity.name;
+          $("record-modal-subtitle").textContent = `${t("opportunityDetails")} · ${opportunity.opportunity_code}`;
+          $("record-modal-body").innerHTML = `
+            <div class="row g-4">
+              <div class="col-12">
+                <div class="d-flex flex-wrap gap-2">${chip(opportunity.status)}${chip(opportunity.verification_status)}</div>
+                <p class="text-secondary mt-3 mb-0">${escapeHtml(opportunity.address)}</p>
+                <div class="detail-grid mt-3">
+                  ${detailItem(t("askingPrice"), formatMoney(opportunity.asking_price, opportunity.currency), "bi-cash-coin")}
+                  ${detailItem(t("landArea"), formatArea(opportunity.land_area_m2), "bi-bounding-box")}
+                  ${detailItem(t("legalEntity"), opportunity.legal_entity_code, "bi-buildings")}
+                  ${detailItem(t("ownerUnit"), opportunity.owner_unit, "bi-people")}
+                </div>
+              </div>
+              <div class="col-12">
+                <ul class="nav nav-pills gap-2 mb-3" role="tablist">
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link active" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#opportunity-scenarios" aria-selected="true">${escapeHtml(t("scenarios"))} <span class="badge text-bg-light ms-1">${detail.scenarios.length}</span></button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#opportunity-reports" aria-selected="false">${escapeHtml(t("reports"))} <span class="badge text-bg-light ms-1">${detail.reports.length}</span></button>
+                  </li>
+                </ul>
+                <div class="tab-content">
+                  <div id="opportunity-scenarios" class="tab-pane fade show active" role="tabpanel">
+                    ${detail.scenarios.length ? detail.scenarios.map(scenario => `
+                      <div class="card mb-3 border">
+                        <div class="card-body">
+                          <div class="d-flex justify-content-between gap-2">
+                            <strong>${escapeHtml(scenario.scenario_code)} · v${compactNumber(scenario.version)}</strong>
+                            ${chip(scenario.status)}
+                          </div>
+                          <div class="small text-secondary mb-3">
+                            ${escapeHtml(t("calculationVersion"))}: ${escapeHtml(scenario.calculation_version)}
+                            · ${escapeHtml(t("currency"))}: ${escapeHtml(scenario.currency)}
+                            · ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(scenario.calculated_at))}
+                          </div>
+                          <div class="row g-3">
+                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("assumptions"))}</h4>${renderStructuredData(scenario.assumptions)}</div>
+                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("results"))}</h4>${renderStructuredData(scenario.results)}</div>
+                          </div>
+                        </div>
+                      </div>`).join("") : `<p class="text-secondary">${escapeHtml(t("noScenarios"))}</p>`}
+                  </div>
+                  <div id="opportunity-reports" class="tab-pane fade" role="tabpanel">
+                    ${detail.reports.length ? detail.reports.map(report => `
+                      <div class="card mb-3 border">
+                        <div class="card-body">
+                          <div class="d-flex justify-content-between gap-2">
+                            <strong>${escapeHtml(report.title)} · v${compactNumber(report.version)}</strong>
+                            ${chip(report.status)}
+                          </div>
+                          <div class="small text-secondary my-2">
+                            ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(report.generated_at))}
+                            · ${escapeHtml(t("reviewer"))}: ${escapeHtml(report.reviewed_by || report.approved_by || report.submitted_by || "—")}
+                          </div>
+                          <h4 class="small fw-semibold">${escapeHtml(t("qualitySummary"))}</h4>
+                          <div class="executive-json-list mb-3">${renderStructuredData(report.quality_summary)}</div>
+                          <h4 class="small fw-semibold">${escapeHtml(t("sourceSnapshot"))}</h4>
+                          <div class="executive-json-list mb-3">${renderStructuredData(report.source_snapshot)}</div>
+                          <h4 class="small fw-semibold">${escapeHtml(t("citations"))}</h4>
+                          <div class="d-grid gap-2">${(report.citation_ids || []).length
+                            ? report.citation_ids.map((citation, index) => `
+                              <div class="citation-card">
+                                <i class="bi bi-link-45deg text-primary mt-1" aria-hidden="true"></i>
+                                <div>
+                                  <strong class="small d-block">${escapeHtml(t("sourceEvidence"))} ${index + 1}</strong>
+                                  <span class="small text-secondary">${escapeHtml(citation)}</span>
+                                </div>
+                              </div>`).join("")
+                            : `<span class="small text-secondary">—</span>`}</div>
+                        </div>
+                      </div>
+                    `).join("") : `<p class="text-secondary">${escapeHtml(t("noReports"))}</p>`}
+                  </div>
+                </div>
+              </div>
+            </div>`;
+          $("record-modal-actions").innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+          bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
+        } catch (error) {
+          toast(error.message, "danger");
+        }
+      }
+
+      function renderProjectPerformance(data) {
+        if (!data.projects.length) {
+          return `<div class="panel p-5 text-center"><i class="bi bi-building fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noProjects"))}</p></div>`;
+        }
+        const projectStats = data.projects.map(project => {
+          const inventory = project.inventory_summary || {};
+          const total = Object.values(inventory).reduce(
+            (sum, value) => sum + Number(value || 0),
+            0
+          );
+          const available = Number(inventory.available || 0);
+          const reserved = ["reserved", "booking"].reduce(
+            (sum, status) => sum + Number(inventory[status] || 0),
+            0
+          );
+          const contracted = Number(inventory.contracted || 0);
+          const sold = Number(inventory.sold || 0);
+          const hold = Number(inventory.hold || 0);
+          const committed = reserved + contracted + sold;
+          return {
+            project,
+            inventory,
+            total,
+            available,
+            reserved,
+            contracted,
+            sold,
+            hold,
+            committed,
+            sellThrough: total ? sold / total * 100 : 0,
+            commitmentRate: total ? committed / total * 100 : 0,
+          };
+        });
+        const selectedStats = projectStats.find(
+          item => String(item.project.id) === state.performanceProjectId
+        ) || projectStats[0];
+        state.performanceProjectId = String(selectedStats.project.id);
+        const portfolio = projectStats.reduce((summary, item) => ({
+          projects: summary.projects + 1,
+          total: summary.total + item.total,
+          available: summary.available + item.available,
+          reserved: summary.reserved + item.reserved,
+          contracted: summary.contracted + item.contracted,
+          sold: summary.sold + item.sold,
+          hold: summary.hold + item.hold,
+        }), {projects: 0, total: 0, available: 0, reserved: 0, contracted: 0, sold: 0, hold: 0});
+        portfolio.sellThrough = portfolio.total ? portfolio.sold / portfolio.total * 100 : 0;
+        portfolio.committed = portfolio.reserved + portfolio.contracted + portfolio.sold;
+        const selected = selectedStats.project;
+        const inventoryRows = [
+          ["available", selectedStats.available, "available"],
+          ["reserved", selectedStats.reserved, "reserved"],
+          ["contracted", selectedStats.contracted, "contracted"],
+          ["sold", selectedStats.sold, "sold"],
+          ["hold", selectedStats.hold, "hold"],
+        ];
+        const performanceTone = (metric) => {
+          if (metric.target_value == null || metric.value == null) return "neutral";
+          const actual = Number(metric.value);
+          const target = Number(metric.target_value);
+          return metric.direction === "lower"
+            ? actual <= target ? "positive" : "warning"
+            : metric.direction === "higher"
+              ? actual >= target ? "positive" : "warning"
+              : Math.abs(actual - target) <= Math.max(Math.abs(target) * 0.05, 1)
+                ? "positive"
+                : "warning";
+        };
+        const qualityIssueCount = selected.metrics.filter(
+          metric => !["fresh", "final"].includes(metric.quality_status || metric.data_status)
+        ).length;
+        const actions = [
+          selectedStats.available > 0 && selectedStats.sellThrough < 25
+            ? t("performanceActionAvailability", {
+                count: compactNumber(selectedStats.available)
+              })
+            : null,
+          selectedStats.hold > 0
+            ? t("performanceActionHold", {count: compactNumber(selectedStats.hold)})
+            : null,
+          selectedStats.reserved > 0
+            ? t("performanceActionReserved", {count: compactNumber(selectedStats.reserved)})
+            : null,
+          qualityIssueCount > 0
+            ? t("performanceActionQuality", {count: compactNumber(qualityIssueCount)})
+            : null,
+        ].filter(Boolean);
+        return `
+          <div class="performance-workspace">
+            <div class="performance-summary-strip">
+              ${[
+                ["bi-buildings", compactNumber(portfolio.projects), t("activeProjects")],
+                ["bi-houses", compactNumber(portfolio.total), t("totalUnits")],
+                ["bi-house-check", compactNumber(portfolio.available), t("availableForSale")],
+                ["bi-pencil-square", compactNumber(portfolio.committed), t("salesPipelineUnits")],
+                ["bi-graph-up-arrow", `${formatDecimal(portfolio.sellThrough, 1)}%`, t("sellThroughRate")]
+              ].map(([icon, value, label]) => `
+                <div class="performance-summary-item">
+                  <span class="performance-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                  <div><strong>${value}</strong><span>${escapeHtml(label)}</span></div>
+                </div>`).join("")}
+            </div>
+
+            <div class="performance-layout">
+              <section class="panel performance-main-card">
+                <div class="performance-project-header">
+                  <div>
+                    <span class="performance-eyebrow"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${escapeHtml(selected.city || t("projectPortfolio"))}</span>
+                    <h2 class="h4 mb-1">${escapeHtml(selected.name)}</h2>
+                    <p class="text-secondary small mb-0">${escapeHtml(selected.project_code)} · ${escapeHtml(t("performanceSnapshot", {date: formatDate(data.as_of)}))}</p>
+                  </div>
+                  <div class="performance-project-controls">
+                    ${chip(selected.status)}
+                    <button class="btn btn-sm btn-primary performance-view-profiles" type="button"
+                      data-performance-project-profiles="${escapeHtml(selected.id)}">
+                      <i class="bi bi-people me-1" aria-hidden="true"></i>
+                      ${escapeHtml(t("viewCustomerProfiles"))}
+                      <span class="badge text-bg-light ms-1">${compactNumber(selected.customer_profile_count || 0)}</span>
+                    </button>
+                    <label class="visually-hidden" for="performance-project-select">${escapeHtml(t("selectProject"))}</label>
+                    <select id="performance-project-select" class="form-select form-select-sm">
+                      ${projectStats.map(item => `<option value="${escapeHtml(item.project.id)}" ${String(item.project.id) === state.performanceProjectId ? "selected" : ""}>${escapeHtml(item.project.name)}</option>`).join("")}
+                    </select>
+                  </div>
+                </div>
+                <div class="performance-project-body">
+                  <div class="performance-inventory-hero">
+                    <div class="performance-inventory-ring" style="--sell-through:${selectedStats.sellThrough.toFixed(1)}%">
+                      <div><strong>${formatDecimal(selectedStats.sellThrough, 1)}%</strong><span>${escapeHtml(t("soldUnits"))}</span></div>
+                    </div>
+                    <div class="performance-inventory-copy">
+                      <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
+                        <div>
+                          <span class="text-secondary small">${escapeHtml(t("salesInventoryPosition"))}</span>
+                          <h3 class="h2 mb-0">${compactNumber(selectedStats.total)} <small>${escapeHtml(t("units"))}</small></h3>
+                        </div>
+                        <span class="badge ${selectedStats.commitmentRate >= 50 ? "text-bg-success" : "text-bg-warning"}">
+                          ${formatDecimal(selectedStats.commitmentRate, 1)}% ${escapeHtml(t("committed"))}
+                        </span>
+                      </div>
+                      <div class="performance-inventory-bar" aria-label="${escapeHtml(t("inventorySummary"))}">
+                        ${inventoryRows.filter(([, count]) => count > 0).map(([status, count]) => `
+                          <span class="inventory-segment inventory-${status}"
+                            style="width:${selectedStats.total ? count / selectedStats.total * 100 : 0}%"
+                            title="${escapeHtml(`${t(status)}: ${compactNumber(count)}`)}"></span>`).join("")}
+                      </div>
+                      <div class="performance-inventory-legend">
+                        ${inventoryRows.map(([status, count]) => `
+                          <span><i class="inventory-dot inventory-${status}" aria-hidden="true"></i>${escapeHtml(t(status))} <strong>${compactNumber(count)}</strong></span>`).join("")}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="performance-metric-grid">
+                    ${(selected.metrics || []).map(metric => {
+                      const tone = performanceTone(metric);
+                      const variance = metric.target_value == null || metric.value == null
+                        ? null
+                        : Number(metric.value) - Number(metric.target_value);
+                      return `
+                        <article class="performance-metric-card performance-${tone}">
+                          <div class="performance-metric-top">
+                            <span title="${escapeHtml(metricName(metric))}">${escapeHtml(metricName(metric))}</span>
+                            ${chip(metric.quality_status || metric.data_status)}
+                          </div>
+                          <div class="performance-metric-value">${escapeHtml(formatMetricValue(metric))}</div>
+                          <div class="performance-metric-comparison">
+                            <span>${escapeHtml(t("targetValue"))}: <strong>${escapeHtml(formatMetricValue(metric, "target_value"))}</strong></span>
+                            ${variance != null ? `<span class="performance-variance"><i class="bi ${variance >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right"}" aria-hidden="true"></i>${escapeHtml(formatDecimal(Math.abs(variance), 1))}</span>` : ""}
+                          </div>
+                          <div class="performance-metric-meta">
+                            <i class="bi bi-clock me-1" aria-hidden="true"></i>${escapeHtml(formatDate(metric.as_of))}
+                            <span aria-hidden="true">·</span>
+                            <i class="bi bi-database me-1" aria-hidden="true"></i>${escapeHtml(metric.source_system || "—")}
+                          </div>
+                        </article>`;
+                    }).join("") || `<div class="performance-empty-metrics"><i class="bi bi-clipboard-data" aria-hidden="true"></i>${escapeHtml(t("noProjectKpis"))}</div>`}
+                  </div>
+                </div>
+              </section>
+
+              <aside class="performance-side-stack">
+                <section class="panel performance-action-card">
+                  <div class="panel-header">
+                    <div><span class="performance-eyebrow">${escapeHtml(t("salesFocus"))}</span><h3 class="h6 mb-0">${escapeHtml(t("priorityActions"))}</h3></div>
+                    <i class="bi bi-lightbulb text-warning fs-4" aria-hidden="true"></i>
+                  </div>
+                  <div class="panel-body">
+                    ${actions.length ? actions.map(action => `<div class="performance-action-item"><i class="bi bi-arrow-up-right-circle" aria-hidden="true"></i><span>${escapeHtml(action)}</span></div>`).join("")
+                      : `<div class="performance-all-clear"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>${escapeHtml(t("performanceNoActions"))}</span></div>`}
+                  </div>
+                </section>
+                <section class="panel">
+                  <div class="panel-header"><h3 class="h6 mb-0">${escapeHtml(t("projectSalesFunnel"))}</h3></div>
+                  <div class="panel-body performance-funnel">
+                    ${[
+                      ["available", selectedStats.available, "bi-house-door"],
+                      ["reserved", selectedStats.reserved, "bi-bookmark-check"],
+                      ["contracted", selectedStats.contracted, "bi-file-earmark-check"],
+                      ["sold", selectedStats.sold, "bi-key"]
+                    ].map(([status, count, icon], index) => `
+                      <div class="performance-funnel-row">
+                        <span class="performance-funnel-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                        <div><span>${escapeHtml(t(status))}</span><strong>${compactNumber(count)}</strong></div>
+                        <small>${selectedStats.total ? formatDecimal(count / selectedStats.total * 100, 1) : "0"}%</small>
+                        ${index < 3 ? `<i class="bi bi-chevron-down performance-funnel-chevron" aria-hidden="true"></i>` : ""}
+                      </div>`).join("")}
+                  </div>
+                </section>
+              </aside>
+            </div>
+
+            <section class="panel performance-ranking-card">
+              <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+                <div><h3 class="h6 mb-1">${escapeHtml(t("portfolioSalesRanking"))}</h3><small class="text-secondary">${escapeHtml(t("portfolioSalesRankingHint"))}</small></div>
+                <span class="badge text-bg-light border">${compactNumber(projectStats.length)} ${escapeHtml(t("projects"))}</span>
+              </div>
+              <div class="table-responsive">
+                <table class="table performance-ranking-table align-middle mb-0">
+                  <thead><tr>
+                    <th>${escapeHtml(t("project"))}</th><th>${escapeHtml(t("totalUnits"))}</th>
+                    <th>${escapeHtml(t("available"))}</th><th>${escapeHtml(t("salesPipelineUnits"))}</th>
+                    <th>${escapeHtml(t("sellThroughRate"))}</th><th>${escapeHtml(t("inventoryStatus"))}</th>
+                  </tr></thead>
+                  <tbody>${[...projectStats].sort((a, b) => b.sellThrough - a.sellThrough).map(item => `
+                    <tr class="${String(item.project.id) === state.performanceProjectId ? "is-selected" : ""}">
+                      <td>
+                        <button class="performance-project-row" type="button"
+                          data-performance-project-profiles="${escapeHtml(item.project.id)}">
+                          <strong>${escapeHtml(item.project.name)}</strong>
+                          <span>${escapeHtml(item.project.city || "—")} · ${compactNumber(item.project.customer_profile_count || 0)} ${escapeHtml(t("customerProfiles"))}</span>
+                        </button>
+                      </td>
+                      <td>${compactNumber(item.total)}</td><td>${compactNumber(item.available)}</td>
+                      <td>${compactNumber(item.committed)}</td>
+                      <td><div class="performance-rate"><strong>${formatDecimal(item.sellThrough, 1)}%</strong><span><i style="width:${Math.min(item.sellThrough, 100)}%"></i></span></div></td>
+                      <td>${chip(item.project.status)}</td>
+                    </tr>`).join("")}</tbody>
+                </table>
+              </div>
+            </section>
+          </div>`;
+      }
+
+      function bindProjectPerformanceActions() {
+        const select = $("performance-project-select");
+        if (select) {
+          select.addEventListener("change", () => {
+            state.performanceProjectId = select.value;
+            const content = $("executive-content");
+            content.innerHTML = renderProjectPerformance(state.projectPerformance);
+            bindProjectPerformanceActions();
+          });
+        }
+        document.querySelectorAll("[data-performance-project-profiles]").forEach(button => {
+          button.addEventListener("click", () => {
+            state.performanceProjectId = button.dataset.performanceProjectProfiles;
+            openProjectProfiles(button.dataset.performanceProjectProfiles);
+          });
+        });
+      }
+
+      async function openProjectProfiles(projectId) {
+        state.projectProfiles.projectId = projectId;
+        state.projectProfiles.page = 1;
+        state.projectProfiles.search = "";
+        state.projectProfiles.profileKind = "";
+        $("project-profiles-search").value = "";
+        document.querySelectorAll("[data-profile-kind]").forEach(button => {
+          button.classList.toggle("active", button.dataset.profileKind === "");
+        });
+        bootstrap.Modal.getOrCreateInstance($("project-profiles-modal")).show();
+        await loadProjectProfiles();
+      }
+
+      async function loadProjectProfiles() {
+        const stateElement = $("project-profiles-state");
+        const list = $("project-profiles-list");
+        const pagination = $("project-profiles-pagination");
+        stateElement.classList.remove("d-none");
+        stateElement.innerHTML = `<div class="spinner-border text-primary" aria-hidden="true"></div><div class="mt-2">${escapeHtml(t("loadingCustomerProfiles"))}</div>`;
+        list.classList.add("d-none");
+        pagination.classList.add("d-none");
+        try {
+          const params = new URLSearchParams({
+            page: String(state.projectProfiles.page),
+            page_size: String(state.projectProfiles.pageSize),
+          });
+          if (state.projectProfiles.search) {
+            params.set("search", state.projectProfiles.search);
+          }
+          if (state.projectProfiles.profileKind) {
+            params.set("profile_kind", state.projectProfiles.profileKind);
+          }
+          const data = await api(
+            `${apiBase}/executive/project-performance/${encodeURIComponent(state.projectProfiles.projectId)}/profiles?${params}`
+          );
+          $("project-profiles-title").textContent = data.project_name;
+          $("project-profiles-subtitle").textContent = t("projectProfilesSubtitle", {
+            count: compactNumber(data.total),
+          });
+          $("project-profiles-all-count").textContent = compactNumber(
+            data.lead_count + data.customer_count
+          );
+          $("project-profiles-lead-count").textContent = compactNumber(data.lead_count);
+          $("project-profiles-customer-count").textContent = compactNumber(data.customer_count);
+          list.innerHTML = data.items.length ? data.items.map(profile => {
+            const metadata = profile.metadata || {};
+            const name = profile.full_name || t("anonymousCustomer");
+            const initials = name.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join("").toUpperCase();
+            const isCustomer = profile.profile_kind === "customer";
+            const transaction = metadata.transaction || {};
+            return `
+              <article class="project-profile-card project-profile-${profile.profile_kind}">
+                <div class="project-profile-card-top">
+                  <span class="project-profile-avatar">${escapeHtml(initials || "—")}</span>
+                  <div class="min-w-0">
+                    <strong class="d-block text-truncate">${escapeHtml(name)}</strong>
+                    <span class="project-profile-kind">
+                      <i class="bi ${isCustomer ? "bi-key-fill" : "bi-megaphone"}" aria-hidden="true"></i>
+                      ${escapeHtml(isCustomer ? t("realCustomer") : t("digitalLead"))}
+                    </span>
+                  </div>
+                  ${chip(profile.profile_status)}
+                </div>
+                <dl class="project-profile-details">
+                  <div><dt><i class="bi bi-envelope" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("email"))}</span></dt><dd>${escapeHtml(profile.email || "—")}</dd></div>
+                  <div><dt><i class="bi bi-telephone" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("phone"))}</span></dt><dd>${escapeHtml(profile.phone || "—")}</dd></div>
+                  <div><dt><i class="bi bi-cash-stack" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("budgetRange"))}</span></dt><dd>${escapeHtml(formatBudgetRange(metadata.budget_min_vnd, metadata.budget_max_vnd))}</dd></div>
+                  <div><dt><i class="bi bi-house-door" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("bedroomPreference"))}</span></dt><dd>${metadata.preferred_bedrooms ? escapeHtml(t("bedroomCount", {count: compactNumber(metadata.preferred_bedrooms)})) : "—"}</dd></div>
+                  <div><dt><i class="bi ${isCustomer ? "bi-receipt" : "bi-funnel"}" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(isCustomer ? t("transaction") : t("leadStage"))}</span></dt><dd>${escapeHtml(isCustomer
+                    ? `${transaction.transaction_code || "—"} · ${formatMoney(transaction.amount_vnd)}`
+                    : humanize(metadata.lead_stage))}</dd></div>
+                </dl>
+                <div class="project-profile-footer">
+                  <span><i class="bi ${isCustomer ? "bi-check2-circle" : "bi-broadcast"} me-1" aria-hidden="true"></i>${escapeHtml(isCustomer
+                    ? t("transactionVerified")
+                    : humanize(metadata.acquisition_channel || "—"))}</span>
+                  <span>${escapeHtml(profile.last_contact_at ? formatDate(profile.last_contact_at) : "—")}</span>
+                </div>
+              </article>`;
+          }).join("") : `<div class="project-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>${escapeHtml(t("noCustomerProfiles"))}</span></div>`;
+          stateElement.classList.add("d-none");
+          list.classList.remove("d-none");
+          pagination.classList.toggle("d-none", data.total <= data.page_size);
+          const start = data.total ? (data.page - 1) * data.page_size + 1 : 0;
+          const end = Math.min(data.page * data.page_size, data.total);
+          $("project-profiles-count").textContent = t("profilePageRange", {
+            start: compactNumber(start),
+            end: compactNumber(end),
+            total: compactNumber(data.total),
+          });
+          $("project-profiles-previous").disabled = data.page <= 1;
+          $("project-profiles-next").disabled = !data.has_next;
+        } catch (error) {
+          stateElement.textContent = error.message;
+          showError(error.message);
+        }
+      }
+
+      function formatBudgetRange(min, max) {
+        if (min == null && max == null) return "—";
+        if (min == null) return `≤ ${formatMoney(max)}`;
+        if (max == null) return `≥ ${formatMoney(min)}`;
+        return `${compactNumber(Number(min) / 1_000_000)}–${compactNumber(Number(max) / 1_000_000)} ${t("millionVnd")}`;
+      }
+
+      function formatMetricValue(metric, field = "value") {
+        const value = metric[field];
+        if (value == null) return t("missingValue");
+        if (metric.unit === "percent") return `${formatDecimal(value)}%`;
+        if (metric.currency) return formatMoney(value, metric.currency);
+        return `${formatDecimal(value)}${metric.unit && metric.unit !== "count" ? ` ${metric.unit}` : ""}`;
+      }
+
+      async function loadExecutiveWorkspace() {
+        const config = executiveConfig[state.view];
+        if (!config) return;
+        clearError();
+        $("executive-loading").classList.remove("d-none");
+        $("executive-content").classList.add("d-none");
+        try {
+          const data = await api(`${apiBase}${config.endpoint}`);
+          if (state.view === "project-performance") state.projectPerformance = data;
+          const content = $("executive-content");
+          if (state.view === "executive-brief") content.innerHTML = renderExecutiveBrief(data);
+          if (state.view === "investment-pipeline") {
+            content.innerHTML = renderInvestmentPipeline(data);
+            content.querySelectorAll("[data-opportunity-id]").forEach(button => {
+              button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.opportunityId));
+            });
+          }
+          if (state.view === "project-performance") {
+            content.innerHTML = renderProjectPerformance(data);
+            bindProjectPerformanceActions();
+          }
+          $("executive-loading").classList.add("d-none");
+          content.classList.remove("d-none");
+        } catch (error) {
+          $("executive-loading").innerHTML = `<div class="alert alert-warning">${escapeHtml(error.message)}</div>`;
+          showError(error.message);
+        }
+      }
+
+      function showView(view) {
+        const requestedView = (
+          moduleConfig[view]
+          || executiveConfig[view]
+          || ["overview", "enterprise-chat", "user-management"].includes(view)
+        )
+          ? view
+          : "overview";
+        state.view = requestedView;
+        const accessAllowed = canAccessView(state.view);
+        state.page = 1;
+        state.filters = {};
+        state.quickFilters = {};
+        document.querySelectorAll("[data-view]").forEach(button => {
+          const active = button.dataset.view === state.view;
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-selected", active ? "true" : "false");
+          button.tabIndex = active ? 0 : -1;
+        });
+        document.querySelectorAll("[data-view-link]").forEach(link => {
+          const active = !link.dataset.navExclude && link.dataset.viewLink === state.view;
+          link.classList.toggle("active", active);
+          if (active) link.setAttribute("aria-current", "page");
+          else link.removeAttribute("aria-current");
+        });
+        const isList = accessAllowed && Boolean(moduleConfig[state.view]);
+        const isExecutive = accessAllowed && Boolean(executiveConfig[state.view]);
+        const isEnterpriseChat = accessAllowed && state.view === "enterprise-chat";
+        document.body.classList.toggle("enterprise-chat-active", isEnterpriseChat);
+        $("user-management-view").classList.toggle(
+          "d-none",
+          !accessAllowed || state.view !== "user-management"
+        );
+        $("access-restricted-view").classList.toggle("d-none", accessAllowed);
+        $("access-restricted-role").textContent = t("accessRestrictedRole", {role: state.role});
+        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || state.view === "user-management");
+        $("overview-view").classList.toggle("d-none", !accessAllowed || state.view !== "overview");
+        $("list-view").classList.toggle("d-none", !isList);
+        $("executive-view").classList.toggle("d-none", !isExecutive);
+        $("enterprise-chat-view").classList.toggle("d-none", !isEnterpriseChat);
+        const title = state.view === "overview"
+          ? t("tenantKnowledge")
+          : isEnterpriseChat
+            ? t("aiAgents")
+          : state.view === "user-management"
+            ? t("userManagement")
+          : (moduleConfig[state.view]
+            ? moduleTitle(moduleConfig[state.view])
+            : executiveConfig[state.view]
+              ? t(executiveConfig[state.view].titleKey)
+              : humanize(state.view));
+        $("topbar-title").textContent = accessAllowed ? title : t("accessRestrictedTitle");
+        $("page-title").textContent = !accessAllowed
+          ? t("accessRestrictedTitle")
+          : state.view === "overview" ? t("tenantKnowledgeManagement") : title;
+        $("page-description").textContent = !accessAllowed
+          ? t("accessRestrictedDescription")
+          : state.view === "overview"
+          ? t("tenantKnowledgeDescription")
+          : isEnterpriseChat
+            ? t("enterpriseChatDescription")
+          : state.view === "user-management"
+            ? t("userManagementDescription")
+          : (moduleConfig[state.view]
+            ? moduleDescription(moduleConfig[state.view])
+            : executiveConfig[state.view]
+              ? t(executiveConfig[state.view].descriptionKey)
+              : t("linkedWorkspaceDescription"));
+        const url = new URL(location.href);
+        if (state.view === "overview") url.searchParams.delete("view"); else url.searchParams.set("view",state.view);
+        if (sessionId) url.searchParams.set("sid",sessionId);
+        history.replaceState({}, "", url);
+        if (!accessAllowed) {
+          clearError();
+        } else if (state.view === "overview") {
+          if (!state.overview) loadOverview();
+        } else if (isList) {
+          $("list-search").value = "";
+          loadList();
+        } else if (isExecutive) {
+          loadExecutiveWorkspace();
+        } else if (state.view === "user-management") {
+          loadDashboardUsers();
+        } else if (!isEnterpriseChat) {
+          $("linked-view-title").textContent = title;
+          $("linked-view-description").textContent = t("linkedWorkspaceDescription");
+        }
+        setSidebarOpen(false);
+      }
+
+      function detailHero(record, icon, title, subtitle, badges = []) {
+        return `<div class="detail-hero mb-4">
+          <div class="d-flex align-items-start gap-3">
+            <span class="detail-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+            <div class="min-w-0 flex-grow-1">
+              <h2 class="h4 mb-1">${escapeHtml(title)}</h2>
+              <p class="text-secondary mb-2">${escapeHtml(subtitle || "")}</p>
+              <div class="d-flex flex-wrap gap-2">${badges.map(value => chip(value)).join("")}</div>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function detailTabs(tabs) {
+        const tabId = `detail-${Math.random().toString(36).slice(2)}`;
+        return `<ul class="nav nav-pills record-nav-tabs flex-wrap gap-2 mb-3" role="tablist">
+          ${tabs.map((tab, index) => `<li class="nav-item" role="presentation">
+            <button class="nav-link ${index === 0 ? "active" : ""}" type="button" role="tab"
+              data-bs-toggle="tab" data-bs-target="#${tabId}-${index}" aria-selected="${index === 0}">
+              <i class="bi ${tab.icon}" aria-hidden="true"></i>${escapeHtml(tab.label)}
+            </button>
+          </li>`).join("")}
+        </ul>
+        <div class="tab-content">
+          ${tabs.map((tab, index) => `<div id="${tabId}-${index}" class="tab-pane fade ${index === 0 ? "show active" : ""}" role="tabpanel">${tab.content}</div>`).join("")}
+        </div>`;
+      }
+
+      function renderLegalEntityDetail(record) {
+        const relationships = record.relationships;
+        return detailHero(
+          record,
+          "bi-buildings",
+          record.legal_name,
+          [record.trading_name, record.legal_entity_code].filter(Boolean).join(" · "),
+          [record.status]
+        ) + detailTabs([
+          {
+            label: t("overview"),
+            icon: "bi-grid",
+            content: `<div class="detail-grid">
+              ${detailItem(t("registrationNumber"), record.registration_number, "bi-card-text")}
+              ${detailItem(t("taxId"), record.tax_code, "bi-receipt")}
+              ${detailItem(t("currency"), record.default_currency, "bi-cash-coin")}
+              ${detailItem(t("timezone"), record.timezone, "bi-clock")}
+              ${detailItem(t("country"), record.country, "bi-globe2")}
+              ${detailItem(t("parent"), record.parent_legal_entity_code || "—", "bi-diagram-3")}
+            </div>`
+          },
+          {
+            label: t("relationships"),
+            icon: "bi-diagram-3",
+            content: renderLegalEntityRelationships(relationships),
+          },
+          {
+            label: t("metadata"),
+            icon: "bi-braces-asterisk",
+            content: renderStructuredData(record.metadata)
+          },
+          {
+            label: t("timeline"),
+            icon: "bi-clock-history",
+            content: `<div class="detail-grid">
+              ${detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus")}
+              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
+            </div>`
+          }
+        ]);
+      }
+
+      function renderLegalEntityRelationships(data) {
+        if (!data) {
+          return `<div class="legal-relationship-loading"><div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div><span>${escapeHtml(t("loadingRelationships"))}</span></div>`;
+        }
+        const metrics = data.metrics || {};
+        const metricCards = [
+          ["bi-diagram-2", "subsidiaryCount", metrics.subsidiary_count],
+          ["bi-buildings", "projectCount", metrics.project_count],
+          ["bi-houses", "unitCount", metrics.unit_count],
+          ["bi-house-check", "availableUnits", metrics.available_units],
+          ["bi-bullseye", "opportunityCount", metrics.opportunity_count],
+          ["bi-cash-coin", "investmentExposure", metrics.opportunity_value],
+        ];
+        const projectRows = (data.projects || []).map(project => `
+          <button class="legal-relationship-item" type="button"
+            data-related-project="${escapeHtml(project.id)}">
+            <span class="legal-relationship-item-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+            <span class="min-w-0">
+              <strong>${escapeHtml(project.name)}</strong>
+              <small>${escapeHtml(project.project_code)} · ${escapeHtml(project.city || "—")}</small>
+            </span>
+            <span class="legal-relationship-item-meta">
+              ${compactNumber(project.available_units || 0)} / ${compactNumber(project.unit_count || 0)}
+              <small>${escapeHtml(t("availableInventory"))}</small>
+            </span>
+            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+          </button>`).join("");
+        const opportunityRows = (data.opportunities || []).map(opportunity => `
+          <button class="legal-relationship-item" type="button"
+            data-related-opportunity="${escapeHtml(opportunity.id)}">
+            <span class="legal-relationship-item-icon opportunity"><i class="bi bi-bullseye" aria-hidden="true"></i></span>
+            <span class="min-w-0">
+              <strong>${escapeHtml(opportunity.name)}</strong>
+              <small>${escapeHtml(opportunity.opportunity_code)} · ${escapeHtml(humanize(opportunity.verification_status))}</small>
+            </span>
+            <span class="legal-relationship-item-meta">
+              ${escapeHtml(formatMoney(opportunity.asking_price, opportunity.currency || "VND"))}
+              <small>${escapeHtml(humanize(opportunity.status))}</small>
+            </span>
+            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+          </button>`).join("");
+        return `
+          <div class="legal-relationship-overview">
+            <div class="legal-relationship-lineage">
+              ${data.parent ? `<button class="lineage-node lineage-parent" type="button" data-related-entity="${escapeHtml(data.parent.id)}"><i class="bi bi-building-up" aria-hidden="true"></i><span><small>${escapeHtml(t("parentEntity"))}</small><strong>${escapeHtml(data.parent.legal_name)}</strong></span></button><i class="bi bi-arrow-down" aria-hidden="true"></i>` : ""}
+              <div class="lineage-node lineage-current"><i class="bi bi-buildings" aria-hidden="true"></i><span><small>${escapeHtml(t("selectedEntity"))}</small><strong>${escapeHtml(data.entity.legal_name)}</strong></span></div>
+              ${data.subsidiaries?.length ? `<i class="bi bi-arrow-down" aria-hidden="true"></i><div class="lineage-children">${data.subsidiaries.map(child => `<button class="lineage-child" type="button" data-related-entity="${escapeHtml(child.id)}"><i class="bi bi-building" aria-hidden="true"></i>${escapeHtml(child.trading_name || child.legal_name)}</button>`).join("")}</div>` : ""}
+            </div>
+            <div class="legal-relationship-metrics">
+              ${metricCards.map(([icon, label, value]) => `
+                <div><i class="bi ${icon}" aria-hidden="true"></i><strong>${label === "investmentExposure" ? escapeHtml(formatMoney(value)) : compactNumber(value || 0)}</strong><span>${escapeHtml(t(label))}</span></div>`).join("")}
+            </div>
+            <div class="legal-relationship-grid">
+              <section>
+                <div class="legal-relationship-section-title"><span><i class="bi bi-buildings me-1" aria-hidden="true"></i>${escapeHtml(t("projectsUnits"))}</span><span class="badge text-bg-light border">${compactNumber(metrics.project_count || 0)}</span></div>
+                <div class="legal-relationship-list">${projectRows || `<div class="legal-relationship-empty">${escapeHtml(t("noProjects"))}</div>`}</div>
+              </section>
+              <section>
+                <div class="legal-relationship-section-title"><span><i class="bi bi-bullseye me-1" aria-hidden="true"></i>${escapeHtml(t("investmentOpportunities"))}</span><span class="badge text-bg-light border">${compactNumber(metrics.opportunity_count || 0)}</span></div>
+                <div class="legal-relationship-list">${opportunityRows || `<div class="legal-relationship-empty">${escapeHtml(t("noOpportunities"))}</div>`}</div>
+              </section>
+            </div>
+          </div>`;
+      }
+
+      function renderProjectDetail(record) {
+        return detailHero(
+          record,
+          "bi-building-check",
+          record.name,
+          [record.project_code, record.city, record.project_type].filter(Boolean).join(" · "),
+          [record.status, record.sales_approval_status]
+        ) + detailTabs([
+          {
+            label: t("projectOverview"),
+            icon: "bi-building",
+            content: `<div class="row g-3">
+              <div class="col-lg-7">${detailSection(t("location"), "bi-geo-alt", `
+                <div class="detail-grid">
+                  ${detailItem(t("address"), record.address, "bi-pin-map")}
+                  ${detailItem(t("district"), record.district, "bi-map")}
+                  ${detailItem(t("city"), record.city, "bi-buildings")}
+                  ${detailItem(t("region"), record.region_id, "bi-globe-asia-australia")}
+                </div>`)}
+              </div>
+              <div class="col-lg-5">${detailSection(t("ownership"), "bi-shield-check", `
+                <div class="detail-grid">
+                  ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
+                  ${detailItem(t("publishedAt"), formatDate(record.published_at), "bi-calendar-check")}
+                </div>`)}
+              </div>
+              <div class="col-12">${detailSection(t("description"), "bi-card-text", `<p class="mb-0">${escapeHtml(record.description || "—")}</p>`)}</div>
+            </div>`
+          },
+          {
+            label: t("attributes"),
+            icon: "bi-sliders",
+            content: renderStructuredData(record.attributes)
+          },
+          {
+            label: t("sourceLineage"),
+            icon: "bi-diagram-3",
+            content: `<div class="detail-grid">
+              ${detailItem(t("source"), record.source_system, "bi-database")}
+              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text")}
+              ${detailItem(t("sourceUpdated"), formatDate(record.source_updated_at), "bi-arrow-clockwise")}
+            </div>`
+          }
+        ]);
+      }
+
+      function renderOpportunityDetail(record) {
+        return detailHero(
+          record,
+          "bi-bullseye",
+          record.name,
+          [record.opportunity_code, record.address].filter(Boolean).join(" · "),
+          [record.status, record.verification_status]
+        ) + detailTabs([
+          {
+            label: t("investmentSnapshot"),
+            icon: "bi-cash-stack",
+            content: `<div class="detail-grid">
+              ${detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin")}
+              ${detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box")}
+              ${detailItem(t("ownerUnit"), record.owner_unit, "bi-people")}
+              ${detailItem(t("owner"), record.owner_subject, "bi-person-badge")}
+              ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
+              ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg")}
+            </div>`
+          },
+          {
+            label: t("verificationDetails"),
+            icon: "bi-patch-check",
+            content: renderStructuredData(record.attributes)
+          },
+          {
+            label: t("sourceLineage"),
+            icon: "bi-diagram-3",
+            content: `<div class="detail-grid">
+              ${detailItem(t("source"), record.source_system, "bi-database")}
+              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text")}
+              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
+            </div>`
+          }
+        ]);
+      }
+
+      function renderKnowledgeSourceDetail(record) {
+        return detailHero(
+          record,
+          "bi-file-earmark-richtext",
+          record.name,
+          record.code_name || record.uri || "",
+          [record.status, record.approval_status, record.visibility_scope]
+        ) + detailTabs([
+          {
+            label: t("governance"),
+            icon: "bi-shield-check",
+            content: `<div class="detail-grid">
+              ${detailItem(t("approval"), humanize(record.approval_status), "bi-patch-check")}
+              ${detailItem(t("visibility"), humanize(record.visibility_scope), "bi-eye")}
+              ${detailItem(t("ingestion"), humanize(record.status), "bi-arrow-repeat")}
+              ${detailItem(t("ownerUnit"), record.owner_unit, "bi-people")}
+              ${detailItem(t("approvedBy"), record.approved_by, "bi-person-check")}
+              ${detailItem(t("approvedAt"), formatDate(record.approved_at), "bi-calendar-check")}
+              ${detailItem(t("effectiveFrom"), formatDate(record.effective_from), "bi-calendar-event")}
+              ${detailItem(t("effectiveUntil"), formatDate(record.effective_until), "bi-calendar-x")}
+            </div>`
+          },
+          {
+            label: t("contentDetails"),
+            icon: "bi-file-text",
+            content: `<div class="detail-grid">
+              ${detailItem(t("sourceType"), humanize(record.source_type), "bi-file-earmark")}
+              ${detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history")}
+              ${detailItem(t("chunks"), compactNumber(record.chunk_count), "bi-columns-gap")}
+              ${detailItem(t("uploader"), record.user_id, "bi-person")}
+              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-lock")}
+              ${detailItem(t("checksum"), record.checksum_sha256 ? `${record.checksum_sha256.slice(0, 12)}…` : "—", "bi-fingerprint")}
+            </div>`
+          },
+          {
+            label: t("relationships"),
+            icon: "bi-link-45deg",
+            content: `<div class="detail-grid">
+              ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
+              ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-building")}
+              ${detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye")}
+            </div>`
+          },
+          {
+            label: t("metadata"),
+            icon: "bi-layout-text-window-reverse",
+            content: renderStructuredData(record.metadata)
+          }
+        ]);
+      }
+
+      function renderGenericDetail(record) {
+        const title = record.name || record.metric_name || record.metric_code || humanize(record.action) || t("recordDetail");
+        return detailHero(record, "bi-file-earmark-text", title, "", [record.status].filter(Boolean)) +
+          renderStructuredData(record);
+      }
+
+      async function openRecord(record) {
+        const config = moduleConfig[state.view];
+        const renderers = {
+          "legal-entities": renderLegalEntityDetail,
+          "projects": renderProjectDetail,
+          "opportunities": renderOpportunityDetail,
+          "knowledge-sources": renderKnowledgeSourceDetail
+        };
+        $("record-modal-title").textContent = record.name || record.legal_name || record.metric_code || humanize(record.action) || t("recordDetail");
+        $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || ""}`;
+        if (state.view === "legal-entities") {
+          try {
+            record.relationships = await api(
+              `${apiBase}/legal-entities/${record.id}/relationships`
+            );
+          } catch (error) {
+            showError(error.message);
+            record.relationships = null;
+          }
+        }
+        $("record-modal-body").innerHTML = (renderers[state.view] || renderGenericDetail)(record);
+        bindLegalRelationshipActions();
+        const actions = $("record-modal-actions");
+        actions.innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+        if (state.view === "knowledge-sources" && canManageKnowledge()) {
+          const approval = record.approval_status;
+          const actionButtons = [
+            ["submit_review","submitReview","btn-outline-primary",["draft","rejected"].includes(approval)],
+            ["approve","approve","btn-success",approval === "pending_review"],
+            ["reject","reject","btn-outline-danger",approval === "pending_review"],
+            ["withdraw","withdraw","btn-outline-danger",["draft","pending_review","approved"].includes(approval)],
+            ["expire","expire","btn-outline-warning",approval === "approved"]
+          ].filter(([, , , enabled]) => enabled);
+          actionButtons.forEach(([action,labelKey,style]) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = `btn ${style}`;
+            button.textContent = t(labelKey);
+            button.addEventListener("click", () => governanceAction(record,action));
+            actions.prepend(button);
+          });
+          if (record.status === "failed") {
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "btn btn-outline-primary";
+            retry.textContent = t("retryIngestion");
+            retry.addEventListener("click", () => retryIngestion(record));
+            actions.prepend(retry);
+          }
+          if (record.approval_status === "approved") {
+            const visibility = document.createElement("select");
+            visibility.className = "form-select w-auto";
+            visibility.setAttribute("aria-label", t("knowledgeVisibility"));
+            visibility.innerHTML = ["internal","partner","public"].map(value =>
+              `<option value="${value}" ${record.visibility_scope === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
+            ).join("");
+            const setVisibility = document.createElement("button");
+            setVisibility.type = "button";
+            setVisibility.className = "btn btn-outline-primary";
+            setVisibility.textContent = t("setVisibility");
+            setVisibility.addEventListener("click", async () => {
+              try {
+                await api(`${apiBase}/knowledge-sources/${record.id}/governance`, {
+                  method: "POST",
+                  body: JSON.stringify({
+                    action: "set_visibility",
+                    visibility_scope: visibility.value,
+                    expected_updated_at: record.updated_at
+                  })
+                });
+                toast(t("visibilityUpdated"));
+                bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
+                loadList();
+                state.overview = null;
+              } catch (error) { toast(error.message, "danger"); }
+            });
+            actions.prepend(setVisibility);
+            actions.prepend(visibility);
+          }
+        }
+        bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
+      }
+
+      function bindLegalRelationshipActions() {
+        $("record-modal-body").querySelectorAll("[data-related-project]").forEach(button => {
+          button.addEventListener("click", () => openRelatedRecord("projects", button.dataset.relatedProject));
+        });
+        $("record-modal-body").querySelectorAll("[data-related-opportunity]").forEach(button => {
+          button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.relatedOpportunity));
+        });
+        $("record-modal-body").querySelectorAll("[data-related-entity]").forEach(button => {
+          button.addEventListener("click", async () => {
+            const response = await api(
+              `${apiBase}/resources/legal-entities/${button.dataset.relatedEntity}`
+            );
+            await openRecord(response);
+          });
+        });
+      }
+
+      async function openRelatedRecord(view, id) {
+        const currentView = state.view;
+        state.view = view;
+        try {
+          const record = await api(`${apiBase}/resources/${moduleConfig[view].resource}/${id}`);
+          await openRecord(record);
+        } finally {
+          state.view = currentView;
+        }
+      }
+      async function governanceAction(record, action) {
+        const reason = ["reject","withdraw","expire"].includes(action)
+          ? window.prompt(t("decisionReason")) || undefined
+          : undefined;
+        try {
+          await api(`${apiBase}/knowledge-sources/${record.id}/governance`, {
+            method:"POST",
+            body:JSON.stringify({action, reason, expected_updated_at:record.updated_at})
+          });
+          toast(t("transitionCompleted", {
+            action: humanize(action).toLocaleLowerCase(locale())
+          }));
+          bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
+          loadList();
+          state.overview = null;
+        } catch (error) { toast(error.message,"danger"); }
+      }
+      async function retryIngestion(record) {
+        try {
+          await api(`${apiBase}/knowledge-sources/${record.id}/retry`, {method:"POST"});
+          toast(t("ingestionQueued"));
+          bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
+          loadList();
+        } catch (error) { toast(error.message,"danger"); }
+      }
+
+      function bindViewActions() {
+        document.querySelectorAll("[data-go-view]").forEach(element => {
+          element.onclick = () => showView(element.dataset.goView);
+        });
+        document.querySelectorAll("[data-go-filter]").forEach(element => {
+          element.onclick = () => {
+            const [name,value] = element.dataset.goFilter.split(":");
+            showView("knowledge-sources");
+            state.quickFilters = {[name]: value};
+            loadList();
+          };
+        });
+      }
+
+      function setSidebarOpen(open) {
+        $("sidebar").classList.toggle("show", open);
+        $("sidebar-backdrop").classList.toggle("d-none", !open);
+        $("sidebar-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+        document.body.classList.toggle("sidebar-open", open);
+        if (open) $("sidebar-close").focus();
+      }
+
+      function renderConnectionState(online) {
+        const stateElement = $("connection-state");
+        stateElement.replaceChildren();
+        const icon = document.createElement("i");
+        icon.className = `bi bi-circle-fill me-1 ${online ? "text-success" : "text-danger"}`;
+        icon.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "connection-label";
+        label.textContent = t(online ? "online" : "offline");
+        stateElement.append(icon, label);
+      }
+
+      document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));
+      document.querySelectorAll("[data-view-link]").forEach(link => link.addEventListener("click", event => {
+        event.preventDefault(); showView(link.dataset.viewLink);
+      }));
+      $("dashboard-language").addEventListener("change", event => {
+        setLanguage(event.target.value);
+      });
+      $("list-filter-form").addEventListener("submit", event => {
+        event.preventDefault();
+        state.page = 1;
+        state.filters = {};
+        state.quickFilters = {};
+        moduleConfig[state.view].filters.forEach(([key]) => {
+          const value = $(`filter-${key}`).value;
+          if (value) state.filters[key] = value;
+        });
+        loadList();
+      });
+      $("refresh-list").addEventListener("click", loadList);
+      $("list-previous").addEventListener("click", () => { state.page = Math.max(1,state.page-1); loadList(); });
+      $("list-next").addEventListener("click", () => { state.page += 1; loadList(); });
+      $("enterprise-chat-form").addEventListener("submit", event => {
+        event.preventDefault();
+        sendEnterpriseQuestion();
+      });
+      $("enterprise-chat-input").addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          $("enterprise-chat-form").requestSubmit();
+        }
+      });
+      $("enterprise-chat-new").addEventListener("click", startNewEnterpriseChat);
+      $("project-profiles-search-form").addEventListener("submit", event => {
+        event.preventDefault();
+        state.projectProfiles.page = 1;
+        state.projectProfiles.search = $("project-profiles-search").value.trim();
+        loadProjectProfiles();
+      });
+      document.querySelectorAll("[data-profile-kind]").forEach(button => {
+        button.addEventListener("click", () => {
+          state.projectProfiles.profileKind = button.dataset.profileKind;
+          state.projectProfiles.page = 1;
+          document.querySelectorAll("[data-profile-kind]").forEach(option => {
+            option.classList.toggle(
+              "active",
+              option.dataset.profileKind === state.projectProfiles.profileKind
+            );
+          });
+          loadProjectProfiles();
+        });
+      });
+      $("project-profiles-previous").addEventListener("click", () => {
+        state.projectProfiles.page = Math.max(1, state.projectProfiles.page - 1);
+        loadProjectProfiles();
+      });
+      $("project-profiles-next").addEventListener("click", () => {
+        state.projectProfiles.page += 1;
+        loadProjectProfiles();
+      });
+      $("new-dashboard-user").addEventListener("click", () => openDashboardUserModal());
+      $("dashboard-user-form").addEventListener("submit", saveDashboardUser);
+      $("dashboard-user-role").addEventListener("change", () => {
+        renderDashboardPermissions(
+          rolePermissionPreset($("dashboard-user-role").value)
+        );
+      });
+      $("dashboard-user-reset-permissions").addEventListener(
+        "click",
+        () => renderDashboardPermissions(
+          rolePermissionPreset($("dashboard-user-role").value)
+        )
+      );
+      document.querySelectorAll("[data-enterprise-prompt-key]").forEach(button => {
+        button.addEventListener("click", () => {
+          $("enterprise-chat-input").value = t(button.dataset.enterprisePromptKey);
+          sendEnterpriseQuestion(button.dataset.enterpriseAgent || "auto");
+        });
+      });
+      document.querySelectorAll("[data-user-role-option]").forEach(button => {
+        button.addEventListener("click", () => setRole(button.dataset.userRoleOption));
+      });
+      $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
+      $("sidebar-close").addEventListener("click", () => setSidebarOpen(false));
+      $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
+      jQuery("#identity-modal").on("shown.bs.modal", function () {
+        jQuery(this).find(".btn-close").trigger("focus");
+      });
+      $("tenant-nav-toggle").addEventListener("click", () => {
+        const button = $("tenant-nav-toggle");
+        const collapsed = button.getAttribute("aria-expanded") === "true";
+        button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        $("tenant-nav-children").classList.toggle("is-collapsed", collapsed);
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && $("sidebar").classList.contains("show")) {
+          setSidebarOpen(false);
+          $("sidebar-toggle").focus();
+        }
+      });
+      document.querySelector(".module-tabs").addEventListener("keydown", event => {
+        if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+        const tabs = [...document.querySelectorAll(".module-tabs [role='tab']")];
+        const current = tabs.indexOf(document.activeElement);
+        if (current < 0) return;
+        event.preventDefault();
+        let target = current;
+        if (event.key === "ArrowLeft") target = (current - 1 + tabs.length) % tabs.length;
+        if (event.key === "ArrowRight") target = (current + 1) % tabs.length;
+        if (event.key === "Home") target = 0;
+        if (event.key === "End") target = tabs.length - 1;
+        tabs[target].focus();
+        showView(tabs[target].dataset.view);
+      });
+      window.addEventListener("online", () => renderConnectionState(true));
+      window.addEventListener("offline", () => renderConnectionState(false));
+      window.LEO_UI_LANGUAGE = state.language;
+      applyStaticTranslations();
+      applyRoleAccess();
+      showView(initialView);
+    })();

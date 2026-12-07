@@ -157,6 +157,11 @@ observed evidence
 Persona là input có provenance và freshness, không phải quyền bỏ qua current
 question hoặc security boundary.
 
+Persona state cũng phải tách khỏi `chat_session_id` và active touchpoint. Hai
+chat sessions của cùng visitor có thể dùng cùng profile nhưng không được chia sẻ
+selected place, place choices hoặc conversation summary trừ khi implementation
+có policy tường minh cho dữ liệu đó.
+
 ---
 
 # Example: cùng user, khác touchpoint

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Checks the LeoBot health endpoint and invokes the restart script when unhealthy.
 set -euo pipefail
 
 APP_USER="leocdp"
