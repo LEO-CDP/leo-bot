@@ -16,6 +16,7 @@ from leoai.tenant_knowledge_models import (
     InvestmentPipelineWorkspace,
     PaginatedRecords,
     ProjectPerformanceWorkspace,
+    ProjectCustomerProfilePage,
     TenantIdentity,
     TenantOverview,
     ExecutiveRole,
@@ -154,6 +155,34 @@ async def get_project_performance(identity: TenantIdentity = Depends(_identity))
     _require_view_access(identity, "project-performance")
     try:
         return await service.project_performance(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get(
+    "/executive/project-performance/{project_id}/profiles",
+    response_model=ProjectCustomerProfilePage,
+)
+async def get_project_customer_profiles(
+    project_id: UUID,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    search: str | None = Query(default=None, max_length=200),
+    profile_kind: str | None = Query(
+        default=None, pattern="^(lead|customer)$"
+    ),
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "project-performance")
+    try:
+        return await service.project_customer_profiles(
+            identity,
+            project_id,
+            page=page,
+            page_size=page_size,
+            search=search,
+            profile_kind=profile_kind,
+        )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

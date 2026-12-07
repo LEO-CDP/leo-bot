@@ -150,7 +150,7 @@ def test_seed_has_more_than_ten_rows_in_each_generated_table(monkeypatch):
     assert set(rows_by_table) == expected_tables
     assert {table: len(rows) for table, rows in rows_by_table.items() if len(rows) < 11} == {}
     for table in expected_tables:
-        assert f"'{table}'" in sql[sql.index("-- 9. Seed completeness checks"):]
+        assert f"'{table}'" in sql[sql.index("-- 10. Seed completeness checks"):]
 
     consents = {row["id"]: row for row in rows_by_table["persona_consents"]}
     for lead in rows_by_table["sales_leads"]:
@@ -202,3 +202,55 @@ def test_portfolio_financials_and_public_sources_match_inventory(monkeypatch):
             assert change["value"] == int(metric["value"])
             assert change["target"] == int(metric["target_value"])
             assert change["variance"] == change["value"] - change["target"]
+
+
+def test_seed_has_one_thousand_profiles_linked_to_existing_projects(monkeypatch):
+    rows_by_table = defaultdict(list)
+    original_insert = gen_real_estate.insert
+
+    def record_insert(table, columns, rows, conflict=None):
+        rows_by_table[table].extend(dict(zip(columns, row)) for row in rows)
+        return original_insert(table, columns, rows, conflict)
+
+    monkeypatch.setattr(gen_real_estate, "insert", record_insert)
+    gen_real_estate.render_sql()
+
+    projects = {
+        row["id"][1:-1]
+        for row in rows_by_table["real_estate_projects"]
+    }
+    generated_profiles = [
+        row
+        for row in rows_by_table["customer_profile"]
+        if row["cdp_profile_id"].startswith("'real-estate-profile-")
+    ]
+
+    assert len(generated_profiles) == 1000
+    assert {
+        row["profile_kind"].strip("'") for row in generated_profiles
+    } == {"lead", "customer"}
+    metadata_values = [
+        json.loads(row["metadata"].removesuffix("::jsonb")[1:-1].replace("''", "'"))
+        for row in generated_profiles
+    ]
+    assert all(item["project_id"] in projects for item in metadata_values)
+    assert {item["project_id"] for item in metadata_values} == projects
+    assert all(item["project_code"] and item["project_name"] for item in metadata_values)
+    customer_profiles = [
+        metadata
+        for row, metadata in zip(generated_profiles, metadata_values)
+        if row["profile_kind"].strip("'") == "customer"
+    ]
+    assert customer_profiles
+    assert all(
+        metadata.get("transaction", {}).get("transaction_code")
+        and metadata["transaction"].get("status")
+        for metadata in customer_profiles
+    )
+    lead_profiles = [
+        metadata
+        for row, metadata in zip(generated_profiles, metadata_values)
+        if row["profile_kind"].strip("'") == "lead"
+    ]
+    assert all(metadata.get("source_campaign") and "transaction" not in metadata
+               for metadata in lead_profiles)

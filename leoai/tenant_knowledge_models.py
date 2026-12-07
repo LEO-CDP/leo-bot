@@ -545,6 +545,18 @@ class ProjectPerformanceWorkspace(BaseModel):
     projects: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class ProjectCustomerProfilePage(BaseModel):
+    project_id: UUID
+    project_name: str
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+    has_next: bool = False
+    lead_count: int = 0
+    customer_count: int = 0
+
+
 EnterpriseAgentType = Literal[
     "projects_inventory",
     "investment_deals",

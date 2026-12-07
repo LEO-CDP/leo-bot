@@ -455,7 +455,10 @@ the pending or legacy synthetic chunks without replaying the SQL seed, run
 `env/bin/python -m data_seeding.embed_real_estate_seed --tenant enterprise_demo`.
 The synthetic
 portfolio includes at least 11 records in each of the 25 seeded tables, with
-linked projects, investment cases, executive briefs and sales handoffs. Its
+linked projects, investment cases, executive briefs and sales handoffs.
+It also creates 1,000 project-linked customer profiles distributed across the
+seeded real-estate projects, with validated project metadata, buyer budgets,
+bedroom preferences and acquisition channels. Its
 snapshot and consent dates are fixed for the demo, not current market data.
 Regenerate the checked-in SQL after editing the generator with
 `env/bin/python data_seeding/gen_real_estate.py`. Existing rows are not

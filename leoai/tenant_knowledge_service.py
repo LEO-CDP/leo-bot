@@ -33,6 +33,7 @@ from leoai.tenant_knowledge_models import (
     KnowledgeGovernanceSummary,
     PaginatedRecords,
     ProjectPerformanceWorkspace,
+    ProjectCustomerProfilePage,
     TenantCounts,
     TenantIdentity,
     TenantOverview,
@@ -192,6 +193,28 @@ class TenantKnowledgeService:
             as_of=datetime.now(timezone.utc),
             projects=[_row_dict(project) for project in projects],
         )
+
+    async def project_customer_profiles(
+        self,
+        identity: TenantIdentity,
+        project_id: UUID,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+        search: str | None = None,
+        profile_kind: str | None = None,
+    ) -> ProjectCustomerProfilePage:
+        result = await self.repository.project_customer_profiles(
+            _tenant(identity),
+            project_id,
+            page=page,
+            page_size=page_size,
+            search=search,
+            profile_kind=profile_kind,
+        )
+        if result is None:
+            raise TenantKnowledgeNotFoundError("Project not found.")
+        return ProjectCustomerProfilePage.model_validate(result)
 
     async def transition_source(
         self,

@@ -142,6 +142,8 @@ CREATE TABLE IF NOT EXISTS customer_profile (
 -- statement (no opclass) fails. Cosine added.
 CREATE INDEX IF NOT EXISTS idx_customer_profile_embedding
     ON customer_profile USING ivfflat (profile_embedding vector_cosine_ops) WITH (lists = 100);
+CREATE INDEX IF NOT EXISTS idx_customer_profile_project
+    ON customer_profile (tenant_id, (metadata ->> 'project_id'));
 
 -- ---------------------------------------------------------------------------
 -- customer_metrics (RFM / CLV snapshot per profile)

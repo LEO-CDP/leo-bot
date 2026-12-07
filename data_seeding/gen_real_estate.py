@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import re
 import sys
 import uuid
@@ -34,6 +35,19 @@ from leoai.tenant_knowledge_models import default_executive_permissions
 
 DEFAULT_DEMO_TENANT_ID = "enterprise_demo"
 DEMO_LOGIN_PASSWORD = "Leo@2026"
+PORTFOLIO_PROJECT_LOCATIONS = [
+    ("Nam Sài Gòn", "Quận 7", "TP. Hồ Chí Minh", 10.7300, 106.7210, "căn hộ gần khu thương mại"),
+    ("Thủ Đức Garden", "Thủ Đức", "TP. Hồ Chí Minh", 10.8500, 106.7700, "căn hộ gần khu công nghệ"),
+    ("Bình Chánh Green", "Bình Chánh", "TP. Hồ Chí Minh", 10.6900, 106.6100, "căn hộ gần công viên"),
+    ("Nhà Bè Riverside", "Nhà Bè", "TP. Hồ Chí Minh", 10.6900, 106.7300, "căn hộ hướng sông"),
+    ("Bình Dương Central", "Thủ Dầu Một", "Bình Dương", 10.9800, 106.6500, "căn hộ gần trung tâm hành chính"),
+    ("Dĩ An Station", "Dĩ An", "Bình Dương", 10.9100, 106.7700, "căn hộ gần đầu mối giao thông"),
+    ("Biên Hòa Park", "Biên Hòa", "Đồng Nai", 10.9500, 106.8300, "căn hộ gần công viên"),
+    ("Long Thành Gateway", "Long Thành", "Đồng Nai", 10.7900, 106.9200, "căn hộ gần khu thương mại"),
+    ("Đà Nẵng Bay", "Hải Châu", "Đà Nẵng", 16.0600, 108.2200, "căn hộ gần trung tâm"),
+    ("Hà Đông Residence", "Hà Đông", "Hà Nội", 20.9700, 105.7800, "căn hộ gần trường học"),
+    ("Gia Lâm Lake", "Gia Lâm", "Hà Nội", 21.0300, 105.9500, "căn hộ gần hồ cảnh quan"),
+]
 
 
 def configured_tenant_id() -> str:
@@ -1708,19 +1722,7 @@ def public_chat_sql() -> str:
 
 def portfolio_sql() -> str:
     """Add linked, synthetic cases for comparing a portfolio in the demos."""
-    locations = [
-        ("Nam Sài Gòn", "Quận 7", "TP. Hồ Chí Minh", 10.7300, 106.7210, "căn hộ gần khu thương mại"),
-        ("Thủ Đức Garden", "Thủ Đức", "TP. Hồ Chí Minh", 10.8500, 106.7700, "căn hộ gần khu công nghệ"),
-        ("Bình Chánh Green", "Bình Chánh", "TP. Hồ Chí Minh", 10.6900, 106.6100, "căn hộ gần công viên"),
-        ("Nhà Bè Riverside", "Nhà Bè", "TP. Hồ Chí Minh", 10.6900, 106.7300, "căn hộ hướng sông"),
-        ("Bình Dương Central", "Thủ Dầu Một", "Bình Dương", 10.9800, 106.6500, "căn hộ gần trung tâm hành chính"),
-        ("Dĩ An Station", "Dĩ An", "Bình Dương", 10.9100, 106.7700, "căn hộ gần đầu mối giao thông"),
-        ("Biên Hòa Park", "Biên Hòa", "Đồng Nai", 10.9500, 106.8300, "căn hộ gần công viên"),
-        ("Long Thành Gateway", "Long Thành", "Đồng Nai", 10.7900, 106.9200, "căn hộ gần khu thương mại"),
-        ("Đà Nẵng Bay", "Hải Châu", "Đà Nẵng", 16.0600, 108.2200, "căn hộ gần trung tâm"),
-        ("Hà Đông Residence", "Hà Đông", "Hà Nội", 20.9700, 105.7800, "căn hộ gần trường học"),
-        ("Gia Lâm Lake", "Gia Lâm", "Hà Nội", 21.0300, 105.9500, "căn hộ gần hồ cảnh quan"),
-    ]
+    locations = PORTFOLIO_PROJECT_LOCATIONS
     tables: dict[str, list[dict[str, Any]]] = {}
 
     def add(table: str, **fields: Any) -> None:
@@ -1744,6 +1746,7 @@ def portfolio_sql() -> str:
             freshness_sla_minutes=240, owner_unit="Khối Kinh doanh",
             source_systems=("crm_demo",), status="active", version=1,
         )
+
 
     for index, (name, district, city, lat, lon, description) in enumerate(locations, 1):
         key = f"{index:02d}"
@@ -2030,6 +2033,129 @@ def portfolio_sql() -> str:
     )
 
 
+
+def customer_project_profiles_sql() -> str:
+    """Seed 1,000 synthetic customer profiles linked to real project records."""
+    rng = random.Random(20261207)
+    surnames = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Vũ", "Đặng", "Bùi"]
+    middle_names = ["Minh", "Hoài", "Quốc", "Thuỳ", "Gia", "Thanh", "Ngọc", "Hải"]
+    given_names = ["An", "Anh", "Bảo", "Dương", "Hà", "Huy", "Linh", "Nam", "Nhi", "Phúc"]
+    kinds = ["lead"] * 65 + ["customer"] * 35
+    statuses = ["active"] * 91 + ["inactive"] * 7 + ["archived"] * 2
+    projects = [{
+        "id": stable_uuid("project:river-park"),
+        "code": "HCM_TP_RIVER_01",
+        "name": "Khu đô thị ENTERPRISE River Park",
+        "district": "Bình Chánh",
+        "city": "TP. Hồ Chí Minh",
+        "property_type": "mixed_use",
+    }]
+    projects.extend({
+        "id": stable_uuid(f"portfolio:project:{index:02d}"),
+        "code": f"DEMO-PORTFOLIO-{index:02d}",
+        "name": f"ENTERPRISE {name}",
+        "district": district,
+        "city": city,
+        "property_type": "apartment",
+    } for index, (name, district, city, *_rest) in enumerate(
+        PORTFOLIO_PROJECT_LOCATIONS, 1
+    ))
+
+    rows = []
+    for index in range(1, 1001):
+        project = projects[(index - 1) % len(projects)]
+        profile_kind = rng.choice(kinds)
+        profile_status = rng.choice(statuses)
+        full_name = (
+            f"{rng.choice(surnames)} {rng.choice(middle_names)} "
+            f"{rng.choice(given_names)}"
+        )
+        age = rng.randint(24, 62)
+        bedrooms = rng.choice([1, 2, 3, 4])
+        budget_min = rng.randint(25, 80) * 100_000_000
+        budget_max = budget_min + rng.randint(8, 35) * 100_000_000
+        acquisition = rng.choice(
+            ["website", "social_media", "landing_page", "paid_ads", "remarketing"]
+            if profile_kind == "lead"
+            else ["website", "showroom", "sales_referral", "event", "partner_channel"]
+        )
+        is_anonymous = False
+        profile_id = f"real-estate-profile-{index:04d}"
+        if profile_kind == "customer":
+            transaction = {
+                "transaction_code": f"TXN-RE-{index:06d}",
+                "type": rng.choice(["booking_deposit", "sales_contract", "completed_purchase"]),
+                "status": rng.choice(["completed", "completed", "completed", "signed"]),
+                "amount_vnd": rng.randint(4, 40) * 100_000_000,
+                "transaction_date": f"2026-{rng.randint(1, 10):02d}-{rng.randint(1, 28):02d}",
+                "unit_code": f"{rng.choice(['A', 'B', 'C'])}-{rng.randint(1, 18):02d}{rng.randint(1, 20):02d}",
+            }
+            relationship = {
+                "lifecycle": "customer",
+                "has_transaction": True,
+                "transaction": transaction,
+                "lead_stage": "converted",
+                "converted_at": transaction["transaction_date"],
+            }
+        else:
+            relationship = {
+                "lifecycle": "lead",
+                "has_transaction": False,
+                "lead_stage": rng.choice(["new", "contacted", "qualified", "site_visit", "negotiating"]),
+                "lead_score": rng.randint(25, 95),
+                "source_campaign": rng.choice([
+                    "meta_lead_ads_2026",
+                    "google_search_2026",
+                    "landing_page_2026",
+                    "remarketing_2026",
+                ]),
+            }
+        rows.append([
+            quote(TENANT_ID),
+            quote(profile_id),
+            quote(profile_kind),
+            quote(profile_status),
+            "NULL" if is_anonymous else quote(full_name),
+            "NULL" if is_anonymous else quote(f"customer-{index:04d}@example.invalid"),
+            "NULL" if is_anonymous else quote(f"09{index:08d}"),
+            quote("VN"),
+            str(age),
+            quote(rng.choice(["male", "female", "other"])),
+            quote("vi"),
+            quote(f"2026-12-{rng.randint(1, 7):02d}T{rng.randint(8, 18):02d}:30:00+07:00"),
+            quote("confidential" if not is_anonymous else "internal"),
+            jsonb({
+                "synthetic": True,
+                "project_id": str(project["id"]),
+                "project_code": project["code"],
+                "project_name": project["name"],
+                "project_city": project["city"],
+                "project_district": project["district"],
+                "property_type": project["property_type"],
+                "preferred_bedrooms": bedrooms,
+                "budget_min_vnd": budget_min,
+                "budget_max_vnd": budget_max,
+                "purchase_purpose": rng.choice([
+                    "primary_residence", "investment", "upgrade",
+                    "second_home",
+                ]),
+                "acquisition_channel": acquisition,
+                **relationship,
+            }),
+            f"seed_vec768('customer-project-profile:{index:04d}')",
+        ])
+    return insert(
+        "customer_profile",
+        (
+            "tenant_id", "cdp_profile_id", "profile_kind", "profile_status",
+            "full_name", "email", "phone", "country", "age", "gender",
+            "preferred_language", "last_contact_at", "data_classification",
+            "metadata", "profile_embedding",
+        ),
+        rows,
+        "ON CONFLICT (tenant_id, cdp_profile_id) DO NOTHING",
+    )
+
 def validation_sql() -> str:
     tenant = quote(TENANT_ID)
     return f"""
@@ -2039,6 +2165,8 @@ DECLARE
     public_unit_count INTEGER;
     public_knowledge_count INTEGER;
     internal_opportunity_count INTEGER;
+    project_profile_count INTEGER;
+    invalid_project_profile_count INTEGER;
     table_name TEXT;
     row_count INTEGER;
 BEGIN
@@ -2059,6 +2187,23 @@ BEGIN
     SELECT count(*) INTO internal_opportunity_count
     FROM investment_opportunities
     WHERE tenant_id = {tenant};
+    SELECT count(*) INTO project_profile_count
+    FROM customer_profile
+    WHERE tenant_id = {tenant}
+      AND cdp_profile_id LIKE 'real-estate-profile-%';
+    SELECT count(*) INTO invalid_project_profile_count
+    FROM customer_profile AS profile
+    WHERE profile.tenant_id = {tenant}
+      AND profile.cdp_profile_id LIKE 'real-estate-profile-%'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM real_estate_projects AS project
+          WHERE project.tenant_id = profile.tenant_id
+            AND project.id::text = profile.metadata ->> 'project_id'
+            AND project.project_code = profile.metadata ->> 'project_code'
+            AND project.name = profile.metadata ->> 'project_name'
+            AND project.city = profile.metadata ->> 'project_city'
+      );
 
     IF public_project_count < 1 THEN
         RAISE EXCEPTION 'Real-estate seed has no approved public project.';
@@ -2071,6 +2216,28 @@ BEGIN
     END IF;
     IF internal_opportunity_count < 1 THEN
         RAISE EXCEPTION 'Real-estate seed has no protected investment opportunity.';
+    END IF;
+    IF project_profile_count <> 1000 THEN
+        RAISE EXCEPTION 'Real-estate seed expected 1000 project profiles, found %.',
+            project_profile_count;
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM customer_profile
+        WHERE tenant_id = {tenant}
+          AND cdp_profile_id LIKE 'real-estate-profile-%'
+          AND (
+              (profile_kind = 'customer'
+               AND metadata ->> 'has_transaction' IS DISTINCT FROM 'true')
+              OR (profile_kind = 'lead'
+                  AND metadata ->> 'has_transaction' IS DISTINCT FROM 'false')
+          )
+    ) THEN
+        RAISE EXCEPTION 'Project profile transaction classification is inconsistent.';
+    END IF;
+    IF invalid_project_profile_count <> 0 THEN
+        RAISE EXCEPTION 'Real-estate seed has % profiles with invalid project links.',
+            invalid_project_profile_count;
     END IF;
 
     FOREACH table_name IN ARRAY ARRAY[
@@ -2127,7 +2294,8 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("6. Demo 2 – metric snapshots, morning brief and action", executive_sql())
     body += section("7. Demo 3 – anonymous chat, consent and sales handoff", public_chat_sql())
     body += section("8. Additional connected portfolio cases", portfolio_sql())
-    body += section("9. Seed completeness checks", validation_sql())
+    body += section("9. Project-linked customer profiles", customer_project_profiles_sql())
+    body += section("10. Seed completeness checks", validation_sql())
     body += "\nDROP FUNCTION seed_vec768(TEXT);\nCOMMIT;\n"
     return body
 

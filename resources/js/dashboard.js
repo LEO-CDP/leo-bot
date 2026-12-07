@@ -58,6 +58,14 @@
         quickFilters: {},
         users: [],
         permissions: initialPermissions,
+        performanceProjectId: null,
+        projectProfiles: {
+          projectId: null,
+          page: 1,
+          pageSize: 20,
+          search: "",
+          profileKind: "",
+        },
         language: storedLanguage(),
         role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
       };
@@ -219,6 +227,10 @@
       };
       const moduleTitle = (config) => t(config.titleKey);
       const moduleDescription = (config) => t(config.descriptionKey);
+      const metricName = (metric) =>
+        valueTexts[state.language]?.[metric.metric_code]
+        || metric.metric_name
+        || humanize(metric.metric_code);
       const compactNumber = (value) => new Intl.NumberFormat(locale()).format(Number(value || 0));
       const formatMoney = (value, currency = "VND") => {
         if (value == null) return t("missingValue");
@@ -1209,45 +1221,367 @@
         if (!data.projects.length) {
           return `<div class="panel p-5 text-center"><i class="bi bi-building fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noProjects"))}</p></div>`;
         }
-        return `<div class="row g-4">${data.projects.map(project => {
+        const projectStats = data.projects.map(project => {
           const inventory = project.inventory_summary || {};
-          const totalUnits = Object.values(inventory).reduce((sum, value) => sum + Number(value || 0), 0);
-          return `
-            <div class="col-12 col-xl-6">
-              <section class="panel h-100">
-                <div class="panel-header d-flex flex-wrap justify-content-between gap-2">
+          const total = Object.values(inventory).reduce(
+            (sum, value) => sum + Number(value || 0),
+            0
+          );
+          const available = Number(inventory.available || 0);
+          const reserved = ["reserved", "booking"].reduce(
+            (sum, status) => sum + Number(inventory[status] || 0),
+            0
+          );
+          const contracted = Number(inventory.contracted || 0);
+          const sold = Number(inventory.sold || 0);
+          const hold = Number(inventory.hold || 0);
+          const committed = reserved + contracted + sold;
+          return {
+            project,
+            inventory,
+            total,
+            available,
+            reserved,
+            contracted,
+            sold,
+            hold,
+            committed,
+            sellThrough: total ? sold / total * 100 : 0,
+            commitmentRate: total ? committed / total * 100 : 0,
+          };
+        });
+        const selectedStats = projectStats.find(
+          item => String(item.project.id) === state.performanceProjectId
+        ) || projectStats[0];
+        state.performanceProjectId = String(selectedStats.project.id);
+        const portfolio = projectStats.reduce((summary, item) => ({
+          projects: summary.projects + 1,
+          total: summary.total + item.total,
+          available: summary.available + item.available,
+          reserved: summary.reserved + item.reserved,
+          contracted: summary.contracted + item.contracted,
+          sold: summary.sold + item.sold,
+          hold: summary.hold + item.hold,
+        }), {projects: 0, total: 0, available: 0, reserved: 0, contracted: 0, sold: 0, hold: 0});
+        portfolio.sellThrough = portfolio.total ? portfolio.sold / portfolio.total * 100 : 0;
+        portfolio.committed = portfolio.reserved + portfolio.contracted + portfolio.sold;
+        const selected = selectedStats.project;
+        const inventoryRows = [
+          ["available", selectedStats.available, "available"],
+          ["reserved", selectedStats.reserved, "reserved"],
+          ["contracted", selectedStats.contracted, "contracted"],
+          ["sold", selectedStats.sold, "sold"],
+          ["hold", selectedStats.hold, "hold"],
+        ];
+        const performanceTone = (metric) => {
+          if (metric.target_value == null || metric.value == null) return "neutral";
+          const actual = Number(metric.value);
+          const target = Number(metric.target_value);
+          return metric.direction === "lower"
+            ? actual <= target ? "positive" : "warning"
+            : metric.direction === "higher"
+              ? actual >= target ? "positive" : "warning"
+              : Math.abs(actual - target) <= Math.max(Math.abs(target) * 0.05, 1)
+                ? "positive"
+                : "warning";
+        };
+        const qualityIssueCount = selected.metrics.filter(
+          metric => !["fresh", "final"].includes(metric.quality_status || metric.data_status)
+        ).length;
+        const actions = [
+          selectedStats.available > 0 && selectedStats.sellThrough < 25
+            ? t("performanceActionAvailability", {
+                count: compactNumber(selectedStats.available)
+              })
+            : null,
+          selectedStats.hold > 0
+            ? t("performanceActionHold", {count: compactNumber(selectedStats.hold)})
+            : null,
+          selectedStats.reserved > 0
+            ? t("performanceActionReserved", {count: compactNumber(selectedStats.reserved)})
+            : null,
+          qualityIssueCount > 0
+            ? t("performanceActionQuality", {count: compactNumber(qualityIssueCount)})
+            : null,
+        ].filter(Boolean);
+        return `
+          <div class="performance-workspace">
+            <div class="performance-summary-strip">
+              ${[
+                ["bi-buildings", compactNumber(portfolio.projects), t("activeProjects")],
+                ["bi-houses", compactNumber(portfolio.total), t("totalUnits")],
+                ["bi-house-check", compactNumber(portfolio.available), t("availableForSale")],
+                ["bi-pencil-square", compactNumber(portfolio.committed), t("salesPipelineUnits")],
+                ["bi-graph-up-arrow", `${formatDecimal(portfolio.sellThrough, 1)}%`, t("sellThroughRate")]
+              ].map(([icon, value, label]) => `
+                <div class="performance-summary-item">
+                  <span class="performance-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                  <div><strong>${value}</strong><span>${escapeHtml(label)}</span></div>
+                </div>`).join("")}
+            </div>
+
+            <div class="performance-layout">
+              <section class="panel performance-main-card">
+                <div class="performance-project-header">
                   <div>
-                    <h2 class="h5 mb-1">${escapeHtml(project.name)}</h2>
-                    <p class="small text-secondary mb-0">${escapeHtml(project.project_code)} · ${escapeHtml(project.city || "—")}</p>
+                    <span class="performance-eyebrow"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${escapeHtml(selected.city || t("projectPortfolio"))}</span>
+                    <h2 class="h4 mb-1">${escapeHtml(selected.name)}</h2>
+                    <p class="text-secondary small mb-0">${escapeHtml(selected.project_code)} · ${escapeHtml(t("performanceSnapshot", {date: formatDate(data.as_of)}))}</p>
                   </div>
-                  ${chip(project.status)}
+                  <div class="performance-project-controls">
+                    ${chip(selected.status)}
+                    <button class="btn btn-sm btn-primary performance-view-profiles" type="button"
+                      data-performance-project-profiles="${escapeHtml(selected.id)}">
+                      <i class="bi bi-people me-1" aria-hidden="true"></i>
+                      ${escapeHtml(t("viewCustomerProfiles"))}
+                      <span class="badge text-bg-light ms-1">${compactNumber(selected.customer_profile_count || 0)}</span>
+                    </button>
+                    <label class="visually-hidden" for="performance-project-select">${escapeHtml(t("selectProject"))}</label>
+                    <select id="performance-project-select" class="form-select form-select-sm">
+                      ${projectStats.map(item => `<option value="${escapeHtml(item.project.id)}" ${String(item.project.id) === state.performanceProjectId ? "selected" : ""}>${escapeHtml(item.project.name)}</option>`).join("")}
+                    </select>
+                  </div>
                 </div>
-                <div class="panel-body">
-                  <div class="row g-2 mb-4">
-                    <div class="col-6 col-md-3"><div class="metric-tile"><strong>${compactNumber(totalUnits)}</strong><span>${escapeHtml(t("totalUnits"))}</span></div></div>
-                    ${["available","hold","reserved","sold"].map(status => `<div class="col-6 col-md-3"><div class="metric-tile"><strong>${compactNumber(inventory[status] || 0)}</strong><span>${escapeHtml(humanize(status))}</span></div></div>`).join("")}
-                  </div>
-                  <h3 class="h6">${escapeHtml(t("projectKpis"))}</h3>
-                  ${project.metrics.length ? `<div class="row g-3">${project.metrics.map(metric => `
-                    <div class="col-12 col-md-6">
-                      <div class="metric-card h-100">
-                        <div class="small text-secondary">${escapeHtml(metric.metric_name)}</div>
-                        <div class="metric-value">${escapeHtml(formatMetricValue(metric))}</div>
-                        ${metric.previous_value != null || metric.target_value != null ? `
-                          <div class="d-flex flex-wrap gap-1 mb-2">
-                            ${metric.target_value != null ? `<span class="badge text-bg-light border">${escapeHtml(t("targetValue"))}: ${escapeHtml(formatMetricValue(metric, "target_value"))}</span>` : ""}
-                            ${metric.previous_value != null ? `<span class="badge text-bg-light border">${escapeHtml(t("previousValue"))}: ${escapeHtml(formatMetricValue(metric, "previous_value"))}</span>` : ""}
-                          </div>` : ""}
-                        <div class="small">
-                          ${escapeHtml(t("asOf"))}: ${escapeHtml(formatDate(metric.as_of))}<br>
-                          ${escapeHtml(t("source"))}: ${escapeHtml(metric.source_system)} · ${chip(metric.quality_status)}
+                <div class="performance-project-body">
+                  <div class="performance-inventory-hero">
+                    <div class="performance-inventory-ring" style="--sell-through:${selectedStats.sellThrough.toFixed(1)}%">
+                      <div><strong>${formatDecimal(selectedStats.sellThrough, 1)}%</strong><span>${escapeHtml(t("soldUnits"))}</span></div>
+                    </div>
+                    <div class="performance-inventory-copy">
+                      <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
+                        <div>
+                          <span class="text-secondary small">${escapeHtml(t("salesInventoryPosition"))}</span>
+                          <h3 class="h2 mb-0">${compactNumber(selectedStats.total)} <small>${escapeHtml(t("units"))}</small></h3>
                         </div>
+                        <span class="badge ${selectedStats.commitmentRate >= 50 ? "text-bg-success" : "text-bg-warning"}">
+                          ${formatDecimal(selectedStats.commitmentRate, 1)}% ${escapeHtml(t("committed"))}
+                        </span>
                       </div>
-                    </div>`).join("")}</div>` : `<p class="text-secondary mb-0">${escapeHtml(t("noProjectKpis"))}</p>`}
+                      <div class="performance-inventory-bar" aria-label="${escapeHtml(t("inventorySummary"))}">
+                        ${inventoryRows.filter(([, count]) => count > 0).map(([status, count]) => `
+                          <span class="inventory-segment inventory-${status}"
+                            style="width:${selectedStats.total ? count / selectedStats.total * 100 : 0}%"
+                            title="${escapeHtml(`${t(status)}: ${compactNumber(count)}`)}"></span>`).join("")}
+                      </div>
+                      <div class="performance-inventory-legend">
+                        ${inventoryRows.map(([status, count]) => `
+                          <span><i class="inventory-dot inventory-${status}" aria-hidden="true"></i>${escapeHtml(t(status))} <strong>${compactNumber(count)}</strong></span>`).join("")}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="performance-metric-grid">
+                    ${(selected.metrics || []).map(metric => {
+                      const tone = performanceTone(metric);
+                      const variance = metric.target_value == null || metric.value == null
+                        ? null
+                        : Number(metric.value) - Number(metric.target_value);
+                      return `
+                        <article class="performance-metric-card performance-${tone}">
+                          <div class="performance-metric-top">
+                            <span title="${escapeHtml(metricName(metric))}">${escapeHtml(metricName(metric))}</span>
+                            ${chip(metric.quality_status || metric.data_status)}
+                          </div>
+                          <div class="performance-metric-value">${escapeHtml(formatMetricValue(metric))}</div>
+                          <div class="performance-metric-comparison">
+                            <span>${escapeHtml(t("targetValue"))}: <strong>${escapeHtml(formatMetricValue(metric, "target_value"))}</strong></span>
+                            ${variance != null ? `<span class="performance-variance"><i class="bi ${variance >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right"}" aria-hidden="true"></i>${escapeHtml(formatDecimal(Math.abs(variance), 1))}</span>` : ""}
+                          </div>
+                          <div class="performance-metric-meta">
+                            <i class="bi bi-clock me-1" aria-hidden="true"></i>${escapeHtml(formatDate(metric.as_of))}
+                            <span aria-hidden="true">·</span>
+                            <i class="bi bi-database me-1" aria-hidden="true"></i>${escapeHtml(metric.source_system || "—")}
+                          </div>
+                        </article>`;
+                    }).join("") || `<div class="performance-empty-metrics"><i class="bi bi-clipboard-data" aria-hidden="true"></i>${escapeHtml(t("noProjectKpis"))}</div>`}
+                  </div>
                 </div>
               </section>
-            </div>`;
-        }).join("")}</div>`;
+
+              <aside class="performance-side-stack">
+                <section class="panel performance-action-card">
+                  <div class="panel-header">
+                    <div><span class="performance-eyebrow">${escapeHtml(t("salesFocus"))}</span><h3 class="h6 mb-0">${escapeHtml(t("priorityActions"))}</h3></div>
+                    <i class="bi bi-lightbulb text-warning fs-4" aria-hidden="true"></i>
+                  </div>
+                  <div class="panel-body">
+                    ${actions.length ? actions.map(action => `<div class="performance-action-item"><i class="bi bi-arrow-up-right-circle" aria-hidden="true"></i><span>${escapeHtml(action)}</span></div>`).join("")
+                      : `<div class="performance-all-clear"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>${escapeHtml(t("performanceNoActions"))}</span></div>`}
+                  </div>
+                </section>
+                <section class="panel">
+                  <div class="panel-header"><h3 class="h6 mb-0">${escapeHtml(t("projectSalesFunnel"))}</h3></div>
+                  <div class="panel-body performance-funnel">
+                    ${[
+                      ["available", selectedStats.available, "bi-house-door"],
+                      ["reserved", selectedStats.reserved, "bi-bookmark-check"],
+                      ["contracted", selectedStats.contracted, "bi-file-earmark-check"],
+                      ["sold", selectedStats.sold, "bi-key"]
+                    ].map(([status, count, icon], index) => `
+                      <div class="performance-funnel-row">
+                        <span class="performance-funnel-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+                        <div><span>${escapeHtml(t(status))}</span><strong>${compactNumber(count)}</strong></div>
+                        <small>${selectedStats.total ? formatDecimal(count / selectedStats.total * 100, 1) : "0"}%</small>
+                        ${index < 3 ? `<i class="bi bi-chevron-down performance-funnel-chevron" aria-hidden="true"></i>` : ""}
+                      </div>`).join("")}
+                  </div>
+                </section>
+              </aside>
+            </div>
+
+            <section class="panel performance-ranking-card">
+              <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+                <div><h3 class="h6 mb-1">${escapeHtml(t("portfolioSalesRanking"))}</h3><small class="text-secondary">${escapeHtml(t("portfolioSalesRankingHint"))}</small></div>
+                <span class="badge text-bg-light border">${compactNumber(projectStats.length)} ${escapeHtml(t("projects"))}</span>
+              </div>
+              <div class="table-responsive">
+                <table class="table performance-ranking-table align-middle mb-0">
+                  <thead><tr>
+                    <th>${escapeHtml(t("project"))}</th><th>${escapeHtml(t("totalUnits"))}</th>
+                    <th>${escapeHtml(t("available"))}</th><th>${escapeHtml(t("salesPipelineUnits"))}</th>
+                    <th>${escapeHtml(t("sellThroughRate"))}</th><th>${escapeHtml(t("inventoryStatus"))}</th>
+                  </tr></thead>
+                  <tbody>${[...projectStats].sort((a, b) => b.sellThrough - a.sellThrough).map(item => `
+                    <tr class="${String(item.project.id) === state.performanceProjectId ? "is-selected" : ""}">
+                      <td>
+                        <button class="performance-project-row" type="button"
+                          data-performance-project-profiles="${escapeHtml(item.project.id)}">
+                          <strong>${escapeHtml(item.project.name)}</strong>
+                          <span>${escapeHtml(item.project.city || "—")} · ${compactNumber(item.project.customer_profile_count || 0)} ${escapeHtml(t("customerProfiles"))}</span>
+                        </button>
+                      </td>
+                      <td>${compactNumber(item.total)}</td><td>${compactNumber(item.available)}</td>
+                      <td>${compactNumber(item.committed)}</td>
+                      <td><div class="performance-rate"><strong>${formatDecimal(item.sellThrough, 1)}%</strong><span><i style="width:${Math.min(item.sellThrough, 100)}%"></i></span></div></td>
+                      <td>${chip(item.project.status)}</td>
+                    </tr>`).join("")}</tbody>
+                </table>
+              </div>
+            </section>
+          </div>`;
+      }
+
+      function bindProjectPerformanceActions() {
+        const select = $("performance-project-select");
+        if (select) {
+          select.addEventListener("change", () => {
+            state.performanceProjectId = select.value;
+            const content = $("executive-content");
+            content.innerHTML = renderProjectPerformance(state.projectPerformance);
+            bindProjectPerformanceActions();
+          });
+        }
+        document.querySelectorAll("[data-performance-project-profiles]").forEach(button => {
+          button.addEventListener("click", () => {
+            state.performanceProjectId = button.dataset.performanceProjectProfiles;
+            openProjectProfiles(button.dataset.performanceProjectProfiles);
+          });
+        });
+      }
+
+      async function openProjectProfiles(projectId) {
+        state.projectProfiles.projectId = projectId;
+        state.projectProfiles.page = 1;
+        state.projectProfiles.search = "";
+        state.projectProfiles.profileKind = "";
+        $("project-profiles-search").value = "";
+        document.querySelectorAll("[data-profile-kind]").forEach(button => {
+          button.classList.toggle("active", button.dataset.profileKind === "");
+        });
+        bootstrap.Modal.getOrCreateInstance($("project-profiles-modal")).show();
+        await loadProjectProfiles();
+      }
+
+      async function loadProjectProfiles() {
+        const stateElement = $("project-profiles-state");
+        const list = $("project-profiles-list");
+        const pagination = $("project-profiles-pagination");
+        stateElement.classList.remove("d-none");
+        stateElement.innerHTML = `<div class="spinner-border text-primary" aria-hidden="true"></div><div class="mt-2">${escapeHtml(t("loadingCustomerProfiles"))}</div>`;
+        list.classList.add("d-none");
+        pagination.classList.add("d-none");
+        try {
+          const params = new URLSearchParams({
+            page: String(state.projectProfiles.page),
+            page_size: String(state.projectProfiles.pageSize),
+          });
+          if (state.projectProfiles.search) {
+            params.set("search", state.projectProfiles.search);
+          }
+          if (state.projectProfiles.profileKind) {
+            params.set("profile_kind", state.projectProfiles.profileKind);
+          }
+          const data = await api(
+            `${apiBase}/executive/project-performance/${encodeURIComponent(state.projectProfiles.projectId)}/profiles?${params}`
+          );
+          $("project-profiles-title").textContent = data.project_name;
+          $("project-profiles-subtitle").textContent = t("projectProfilesSubtitle", {
+            count: compactNumber(data.total),
+          });
+          $("project-profiles-all-count").textContent = compactNumber(
+            data.lead_count + data.customer_count
+          );
+          $("project-profiles-lead-count").textContent = compactNumber(data.lead_count);
+          $("project-profiles-customer-count").textContent = compactNumber(data.customer_count);
+          list.innerHTML = data.items.length ? data.items.map(profile => {
+            const metadata = profile.metadata || {};
+            const name = profile.full_name || t("anonymousCustomer");
+            const initials = name.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join("").toUpperCase();
+            const isCustomer = profile.profile_kind === "customer";
+            const transaction = metadata.transaction || {};
+            return `
+              <article class="project-profile-card project-profile-${profile.profile_kind}">
+                <div class="project-profile-card-top">
+                  <span class="project-profile-avatar">${escapeHtml(initials || "—")}</span>
+                  <div class="min-w-0">
+                    <strong class="d-block text-truncate">${escapeHtml(name)}</strong>
+                    <span class="project-profile-kind">
+                      <i class="bi ${isCustomer ? "bi-key-fill" : "bi-megaphone"}" aria-hidden="true"></i>
+                      ${escapeHtml(isCustomer ? t("realCustomer") : t("digitalLead"))}
+                    </span>
+                  </div>
+                  ${chip(profile.profile_status)}
+                </div>
+                <dl class="project-profile-details">
+                  <div><dt><i class="bi bi-envelope" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("email"))}</span></dt><dd>${escapeHtml(profile.email || "—")}</dd></div>
+                  <div><dt><i class="bi bi-telephone" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("phone"))}</span></dt><dd>${escapeHtml(profile.phone || "—")}</dd></div>
+                  <div><dt><i class="bi bi-cash-stack" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("budgetRange"))}</span></dt><dd>${escapeHtml(formatBudgetRange(metadata.budget_min_vnd, metadata.budget_max_vnd))}</dd></div>
+                  <div><dt><i class="bi bi-house-door" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("bedroomPreference"))}</span></dt><dd>${metadata.preferred_bedrooms ? escapeHtml(t("bedroomCount", {count: compactNumber(metadata.preferred_bedrooms)})) : "—"}</dd></div>
+                  <div><dt><i class="bi ${isCustomer ? "bi-receipt" : "bi-funnel"}" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(isCustomer ? t("transaction") : t("leadStage"))}</span></dt><dd>${escapeHtml(isCustomer
+                    ? `${transaction.transaction_code || "—"} · ${formatMoney(transaction.amount_vnd)}`
+                    : humanize(metadata.lead_stage))}</dd></div>
+                </dl>
+                <div class="project-profile-footer">
+                  <span><i class="bi ${isCustomer ? "bi-check2-circle" : "bi-broadcast"} me-1" aria-hidden="true"></i>${escapeHtml(isCustomer
+                    ? t("transactionVerified")
+                    : humanize(metadata.acquisition_channel || "—"))}</span>
+                  <span>${escapeHtml(profile.last_contact_at ? formatDate(profile.last_contact_at) : "—")}</span>
+                </div>
+              </article>`;
+          }).join("") : `<div class="project-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>${escapeHtml(t("noCustomerProfiles"))}</span></div>`;
+          stateElement.classList.add("d-none");
+          list.classList.remove("d-none");
+          pagination.classList.toggle("d-none", data.total <= data.page_size);
+          const start = data.total ? (data.page - 1) * data.page_size + 1 : 0;
+          const end = Math.min(data.page * data.page_size, data.total);
+          $("project-profiles-count").textContent = t("profilePageRange", {
+            start: compactNumber(start),
+            end: compactNumber(end),
+            total: compactNumber(data.total),
+          });
+          $("project-profiles-previous").disabled = data.page <= 1;
+          $("project-profiles-next").disabled = !data.has_next;
+        } catch (error) {
+          stateElement.textContent = error.message;
+          showError(error.message);
+        }
+      }
+
+      function formatBudgetRange(min, max) {
+        if (min == null && max == null) return "—";
+        if (min == null) return `≤ ${formatMoney(max)}`;
+        if (max == null) return `≥ ${formatMoney(min)}`;
+        return `${compactNumber(Number(min) / 1_000_000)}–${compactNumber(Number(max) / 1_000_000)} ${t("millionVnd")}`;
       }
 
       function formatMetricValue(metric, field = "value") {
@@ -1266,6 +1600,7 @@
         $("executive-content").classList.add("d-none");
         try {
           const data = await api(`${apiBase}${config.endpoint}`);
+          if (state.view === "project-performance") state.projectPerformance = data;
           const content = $("executive-content");
           if (state.view === "executive-brief") content.innerHTML = renderExecutiveBrief(data);
           if (state.view === "investment-pipeline") {
@@ -1274,7 +1609,10 @@
               button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.opportunityId));
             });
           }
-          if (state.view === "project-performance") content.innerHTML = renderProjectPerformance(data);
+          if (state.view === "project-performance") {
+            content.innerHTML = renderProjectPerformance(data);
+            bindProjectPerformanceActions();
+          }
           $("executive-loading").classList.add("d-none");
           content.classList.remove("d-none");
         } catch (error) {
@@ -1740,6 +2078,33 @@
         }
       });
       $("enterprise-chat-new").addEventListener("click", startNewEnterpriseChat);
+      $("project-profiles-search-form").addEventListener("submit", event => {
+        event.preventDefault();
+        state.projectProfiles.page = 1;
+        state.projectProfiles.search = $("project-profiles-search").value.trim();
+        loadProjectProfiles();
+      });
+      document.querySelectorAll("[data-profile-kind]").forEach(button => {
+        button.addEventListener("click", () => {
+          state.projectProfiles.profileKind = button.dataset.profileKind;
+          state.projectProfiles.page = 1;
+          document.querySelectorAll("[data-profile-kind]").forEach(option => {
+            option.classList.toggle(
+              "active",
+              option.dataset.profileKind === state.projectProfiles.profileKind
+            );
+          });
+          loadProjectProfiles();
+        });
+      });
+      $("project-profiles-previous").addEventListener("click", () => {
+        state.projectProfiles.page = Math.max(1, state.projectProfiles.page - 1);
+        loadProjectProfiles();
+      });
+      $("project-profiles-next").addEventListener("click", () => {
+        state.projectProfiles.page += 1;
+        loadProjectProfiles();
+      });
       $("new-dashboard-user").addEventListener("click", () => openDashboardUserModal());
       $("dashboard-user-form").addEventListener("submit", saveDashboardUser);
       $("dashboard-user-role").addEventListener("change", () => {

@@ -719,6 +719,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n-aria-label="language"' in response.text
     assert 'id="executive-view"' in response.text
     assert 'id="enterprise-chat-view"' in response.text
+    assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
     assert 'id="enterprise-chat-form"' in response.text
     assert 'data-view-link="enterprise-chat"' in response.text
@@ -739,6 +740,11 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     dashboard_js = (
         Path(__file__).parents[1] / "resources/js/dashboard.js"
     ).read_text()
+    assert "performance-summary-strip" in dashboard_js
+    assert "performanceActionAvailability" in dashboard_js
+    assert "performance-project-select" in dashboard_js
+    assert "performanceProjectId" in dashboard_js
+    assert "metricName" in dashboard_js
     assert '"X-Dashboard-Role": state.role' in dashboard_js
     assert "canAccessView" in dashboard_js
     assert 'data-view-link="executive-brief"' in response.text
@@ -1007,6 +1013,54 @@ def test_opportunity_detail_api_returns_persisted_analysis(monkeypatch):
     assert response.status_code == 200
     assert len(response.json()["scenarios"]) == 1
     assert response.json()["reports"][0]["status"] == "ready_for_review"
+
+
+def test_project_customer_profiles_api_returns_paginated_project_data(monkeypatch):
+    project_id = uuid4()
+
+    async def fake_profiles(
+        identity, requested_id, *, page, page_size, search, profile_kind
+    ):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == project_id
+        assert (page, page_size, search, profile_kind) == (
+            2, 20, "nguyen", "lead"
+        )
+        return {
+            "project_id": project_id,
+            "project_name": "ENTERPRISE River Park",
+            "items": [{
+                "cdp_profile_id": "real-estate-profile-0001",
+                "profile_kind": "lead",
+                "profile_status": "active",
+                "full_name": "Nguyen Minh An",
+                "metadata": {"project_id": str(project_id)},
+            }],
+            "total": 31,
+            "page": 2,
+            "page_size": 20,
+            "has_next": False,
+            "lead_count": 31,
+            "customer_count": 22,
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.project_customer_profiles",
+        fake_profiles,
+    )
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/executive/project-performance/{project_id}/profiles",
+        params={
+            "page": 2,
+            "page_size": 20,
+            "search": "nguyen",
+            "profile_kind": "lead",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["project_name"] == "ENTERPRISE River Park"
+    assert response.json()["items"][0]["metadata"]["project_id"] == str(project_id)
 
 
 def test_admin_routes_fail_closed_outside_development(monkeypatch):

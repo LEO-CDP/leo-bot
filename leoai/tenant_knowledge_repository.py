@@ -1361,6 +1361,17 @@ class TenantKnowledgeRepository:
             projects = [dict(row) for row in project_result.mappings()]
             inventory_result = await unit.session.execute(inventory_counts)
             metric_result = await unit.session.execute(metric_values)
+            profile_count_result = await unit.session.execute(
+                text("""
+                    SELECT metadata ->> 'project_id' AS project_id,
+                           count(*) AS customer_profile_count
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND metadata ->> 'project_id' IS NOT NULL
+                    GROUP BY metadata ->> 'project_id'
+                """),
+                {"tenant_id": tenant_id},
+            )
 
         inventory_by_project: dict[UUID, dict[str, int]] = {}
         for row in inventory_result.mappings():
@@ -1368,6 +1379,10 @@ class TenantKnowledgeRepository:
                 row["inventory_status"]
             ] = int(row["count"])
         metrics_by_project: dict[UUID, dict[str, dict[str, Any]]] = {}
+        profile_counts = {
+            str(row["project_id"]): int(row["customer_profile_count"])
+            for row in profile_count_result.mappings()
+        }
         for row in metric_result.mappings():
             project_id = row["project_id"]
             if project_id is None:
@@ -1380,7 +1395,110 @@ class TenantKnowledgeRepository:
             project["metrics"] = list(
                 metrics_by_project.get(project_id, {}).values()
             )
+            project["customer_profile_count"] = profile_counts.get(
+                str(project_id), 0
+            )
         return projects
+
+    async def project_customer_profiles(
+        self,
+        tenant_id: str,
+        project_id: UUID,
+        *,
+        page: int,
+        page_size: int,
+        search: str | None = None,
+        profile_kind: str | None = None,
+    ) -> dict[str, Any] | None:
+        async with self.transaction(tenant_id) as unit:
+            project = await unit.session.execute(
+                text("""
+                    SELECT id, name
+                    FROM real_estate_projects
+                    WHERE tenant_id = :tenant_id AND id = :project_id
+                """),
+                {"tenant_id": tenant_id, "project_id": project_id},
+            )
+            project_row = project.mappings().first()
+            if project_row is None:
+                return None
+            search_sql = ""
+            parameters: dict[str, Any] = {
+                "tenant_id": tenant_id,
+                "project_id": str(project_id),
+                "page_size": page_size,
+                "offset": (page - 1) * page_size,
+            }
+            if search:
+                search_sql = """
+                    AND (
+                        coalesce(full_name, '') ILIKE :search
+                        OR coalesce(email, '') ILIKE :search
+                        OR coalesce(phone, '') ILIKE :search
+                    )
+                """
+                parameters["search"] = f"%{search}%"
+            kind_sql = ""
+            if profile_kind:
+                kind_sql = "AND profile_kind = :profile_kind"
+                parameters["profile_kind"] = profile_kind
+            kind_counts_result = await unit.session.execute(
+                text("""
+                    SELECT profile_kind, count(*) AS total
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND metadata ->> 'project_id' = :project_id
+                      AND profile_kind IN ('lead', 'customer')
+                    GROUP BY profile_kind
+                """),
+                parameters,
+            )
+            kind_counts = {
+                str(row["profile_kind"]): int(row["total"])
+                for row in kind_counts_result.mappings()
+            }
+            count_result = await unit.session.execute(
+                text(f"""
+                    SELECT count(*) AS total
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND metadata ->> 'project_id' = :project_id
+                      {kind_sql}
+                      {search_sql}
+                """),
+                parameters,
+            )
+            total = int(count_result.scalar_one())
+            rows = await unit.session.execute(
+                text(f"""
+                    SELECT cdp_profile_id, profile_kind, profile_status,
+                           full_name, email, phone, age, gender,
+                           preferred_language, last_contact_at, metadata,
+                           created_at, updated_at
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND metadata ->> 'project_id' = :project_id
+                      {kind_sql}
+                      {search_sql}
+                    ORDER BY
+                      CASE profile_kind WHEN 'customer' THEN 0 ELSE 1 END,
+                      last_contact_at DESC NULLS LAST,
+                      full_name
+                    LIMIT :page_size OFFSET :offset
+                """),
+                parameters,
+            )
+        return {
+            "project_id": project_row["id"],
+            "project_name": project_row["name"],
+            "items": [dict(row) for row in rows.mappings()],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "has_next": page * page_size < total,
+            "lead_count": kind_counts.get("lead", 0),
+            "customer_count": kind_counts.get("customer", 0),
+        }
 
     async def close(self) -> None:
         if self.engine is not None:
