@@ -336,6 +336,26 @@
             ["attributes", "attributes", "json"],
           ],
         },
+        "knowledge-sources": {
+          fields: [
+            ["name", "sourceName", "text", true],
+            ["source_type", "sourceType", "select", true, "uploaded_document", [
+              "uploaded_document", "knowledge_base_article", "report_analytics",
+              "research_paper", "book_summary", "dataset", "web_page", "other"
+            ]],
+            ["code_name", "code", "text"],
+            ["uri", "sourceUrl", "text"],
+            ["owner_unit", "ownerUnit", "text"],
+            ["legal_entity_code", "legalEntity", "relation"],
+            ["project_id", "linkedProject", "relation"],
+            ["opportunity_id", "linkedOpportunity", "relation"],
+            ["visibility_scope", "visibility", "select", true, "internal", ["internal"]],
+            ["effective_from", "effectiveFrom", "datetime"],
+            ["effective_until", "effectiveUntil", "datetime"],
+            ["source_record_id", "sourceRecord", "text"],
+            ["metadata", "metadata", "json"],
+          ],
+        },
       };
       const customerProfileFields = [
         ["cdp_profile_id", "profileId", "text", true],
@@ -1078,6 +1098,12 @@
         const manageable = Boolean(managementConfig[state.view] && canManageCurrentView());
         $("new-record").classList.toggle("d-none", !manageable);
         $("import-records").classList.toggle("d-none", !manageable);
+        $("import-records").querySelector("span").textContent = t(
+          state.view === "knowledge-sources" ? "uploadFile" : "importData"
+        );
+        $("new-record").querySelector("span").textContent = t(
+          state.view === "knowledge-sources" ? "addSource" : "addRecord"
+        );
         const profileManage = canManageCustomerProfiles();
         $("customer-profiles-new").classList.toggle("d-none", !profileManage);
         $("customer-profiles-import").classList.toggle("d-none", !profileManage);
@@ -1101,6 +1127,15 @@
             value: "id",
             label: record => record.project_code
               ? `${record.project_code} · ${record.name}`
+              : record.name,
+          };
+        }
+        if (field === "opportunity_id") {
+          return {
+            resource: "opportunities",
+            value: "id",
+            label: record => record.opportunity_code
+              ? `${record.opportunity_code} · ${record.name}`
               : record.name,
           };
         }
@@ -1407,6 +1442,116 @@
         $("data-import-result").className = "alert d-none mt-3 mb-0";
         $("data-import-result").textContent = "";
         bootstrap.Modal.getOrCreateInstance($("data-import-modal")).show();
+      }
+      function populateKnowledgeUploadRelations(field, records, definition) {
+        const select = $(field);
+        select.innerHTML = `<option value="">${escapeHtml(t("notSet"))}</option>` +
+          records.map(record => `
+            <option value="${escapeHtml(record[definition.value])}">
+              ${escapeHtml(definition.label(record))}
+            </option>`).join("");
+      }
+      async function openKnowledgeSourceUpload() {
+        if (!canManageKnowledge()) return;
+        $("knowledge-source-upload-form").reset();
+        $("knowledge-source-upload-name").value = "";
+        $("knowledge-source-upload-metadata").value = "{}";
+        $("knowledge-source-upload-result").className =
+          "alert d-none mt-3 mb-0";
+        const relationTargets = [
+          ["knowledge-source-upload-entity", relationDefinition(
+            "knowledge-sources", "legal_entity_code"
+          )],
+          ["knowledge-source-upload-project", relationDefinition(
+            "knowledge-sources", "project_id"
+          )],
+          ["knowledge-source-upload-opportunity", relationDefinition(
+            "knowledge-sources", "opportunity_id"
+          )],
+        ];
+        relationTargets.forEach(([field]) => {
+          $(field).innerHTML =
+            `<option value="">${escapeHtml(t("loadingRecords"))}</option>`;
+          $(field).disabled = true;
+        });
+        bootstrap.Modal.getOrCreateInstance(
+          $("knowledge-source-upload-modal")
+        ).show();
+        await Promise.all(relationTargets.map(async ([field, definition]) => {
+          try {
+            const data = await api(
+              `${apiBase}/resources/${definition.resource}?page=1&page_size=100`
+            );
+            populateKnowledgeUploadRelations(field, data.items, definition);
+          } catch (error) {
+            $(field).innerHTML =
+              `<option value="">${escapeHtml(t("notSet"))}</option>`;
+            $(field).insertAdjacentHTML(
+              "afterend",
+              `<small class="text-warning">${escapeHtml(
+                t("relationManualEntryHint")
+              )}</small>`
+            );
+          } finally {
+            $(field).disabled = false;
+          }
+        }));
+        $("knowledge-source-upload-name").focus();
+      }
+      async function submitKnowledgeSourceUpload(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const file = $("knowledge-source-upload-file").files[0];
+        let metadata;
+        try {
+          metadata = JSON.parse(
+            $("knowledge-source-upload-metadata").value || "{}"
+          );
+        } catch {
+          toast(t("invalidJsonField", {field: t("metadata")}), "danger");
+          return;
+        }
+        const fields = Object.fromEntries(new FormData(form).entries());
+        delete fields.file;
+        delete fields.metadata;
+        fields.metadata = metadata;
+        Object.keys(fields).forEach(field => {
+          if (fields[field] === "") delete fields[field];
+        });
+        ["effective_from", "effective_until"].forEach(field => {
+          if (fields[field]) fields[field] = new Date(fields[field]).toISOString();
+        });
+        const request = new FormData();
+        request.append("file", file);
+        request.append("metadata", JSON.stringify(fields));
+        const button = $("knowledge-source-upload-submit");
+        const resultBox = $("knowledge-source-upload-result");
+        button.disabled = true;
+        button.innerHTML =
+          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("uploadingAndIngesting"))}`;
+        resultBox.className = "alert alert-info mt-3 mb-0";
+        resultBox.textContent = t("processingKnowledgeSource");
+        try {
+          const source = await api(`${apiBase}/knowledge-sources/upload`, {
+            method: "POST",
+            body: request,
+          });
+          resultBox.className = "alert alert-success mt-3 mb-0";
+          resultBox.textContent = t("knowledgeSourceUploaded", {
+            name: source.name || file.name,
+            chunks: compactNumber(source.chunk_count || 0),
+          });
+          state.overview = null;
+          await loadList();
+        } catch (error) {
+          resultBox.className = "alert alert-danger mt-3 mb-0";
+          resultBox.textContent = error.message;
+        } finally {
+          button.disabled = false;
+          button.innerHTML =
+            `<i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span>${escapeHtml(t("uploadAndIngest"))}</span>`;
+        }
       }
       function downloadImportTemplate() {
         if (!importContext) return;
@@ -3385,8 +3530,21 @@
       );
       $("new-record").addEventListener("click", () => openRecordEditor());
       $("import-records").addEventListener("click", () =>
-        openDataImport(state.view)
+        state.view === "knowledge-sources"
+          ? openKnowledgeSourceUpload()
+          : openDataImport(state.view)
       );
+      $("knowledge-source-upload-form").addEventListener(
+        "submit",
+        submitKnowledgeSourceUpload
+      );
+      $("knowledge-source-upload-file").addEventListener("change", event => {
+        const file = event.target.files[0];
+        if (file && !$("knowledge-source-upload-name").value.trim()) {
+          $("knowledge-source-upload-name").value =
+            file.name.replace(/\.[^.]+$/, "");
+        }
+      });
       $("record-delete-form").addEventListener(
         "submit",
         deleteManagedRecord

@@ -36,6 +36,9 @@ uuid6
 redis
 numpy
 openpyxl
+pypdf
+python-docx
+python-pptx
 
 # GraphQL and Dagster
 dagster-webserver>=1.13.25,<2

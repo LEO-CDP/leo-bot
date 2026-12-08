@@ -773,6 +773,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="new-record"' in response.text
     assert 'id="import-records"' in response.text
     assert 'id="data-import-modal"' in response.text
+    assert 'id="knowledge-source-upload-modal"' in response.text
     assert 'id="record-delete-modal"' in response.text
     assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
@@ -804,6 +805,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "canAccessView" in dashboard_js
     assert "openRecordEditor" in dashboard_js
     assert "openDataImport" in dashboard_js
+    assert "openKnowledgeSourceUpload" in dashboard_js
+    assert '"knowledge-sources": {' in dashboard_js
     assert "openRecordDeleteModal" in dashboard_js
     assert "editRecordAction" in dashboard_js
     assert 'data-view-link="executive-brief"' in response.text

@@ -1,0 +1,92 @@
+<div class="modal fade" id="knowledge-source-upload-modal" tabindex="-1"
+  aria-labelledby="knowledge-source-upload-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg customer-profile-modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="knowledge-source-upload-title" class="modal-title h5 mb-1" data-i18n="uploadKnowledgeSource">Upload knowledge source</h2>
+          <small class="text-secondary" data-i18n="uploadKnowledgeSourceHint">PDF, Word, Excel, PowerPoint or Markdown</small>
+        </div>
+        <button class="btn-close" type="button" data-bs-dismiss="modal"
+          data-i18n-aria-label="close" aria-label="Close"></button>
+      </div>
+      <form id="knowledge-source-upload-form">
+        <div class="modal-body">
+          <div class="data-import-dropzone mb-3">
+            <span class="data-import-icon"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i></span>
+            <div>
+              <h3 class="h6 mb-1" data-i18n="chooseKnowledgeFile">Choose a document</h3>
+              <p class="text-secondary small mb-2" data-i18n="knowledgeFileHint">
+                Supported: .pdf, .docx, .xlsx, .pptx, .md, .markdown and .txt.
+              </p>
+              <input id="knowledge-source-upload-file" class="form-control" type="file"
+                accept=".pdf,.docx,.xlsx,.pptx,.md,.markdown,.txt" required>
+            </div>
+          </div>
+          <div class="row g-3">
+            <div class="col-md-7">
+              <label class="form-label" for="knowledge-source-upload-name" data-i18n="sourceName">Source name</label>
+              <input id="knowledge-source-upload-name" class="form-control" name="name" required maxlength="255">
+            </div>
+            <div class="col-md-5">
+              <label class="form-label" for="knowledge-source-upload-type" data-i18n="sourceType">Source type</label>
+              <select id="knowledge-source-upload-type" class="form-select" name="source_type">
+                <option value="uploaded_document" selected data-i18n="uploadedDocument">Uploaded document</option>
+                <option value="knowledge_base_article" data-i18n="knowledgeBaseArticle">Knowledge base article</option>
+                <option value="report_analytics" data-i18n="reportAnalytics">Report / analytics</option>
+                <option value="research_paper" data-i18n="researchPaper">Research paper</option>
+                <option value="dataset" data-i18n="dataset">Dataset</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-owner" data-i18n="ownerUnit">Owner team</label>
+              <input id="knowledge-source-upload-owner" class="form-control" name="owner_unit" maxlength="200">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-record" data-i18n="sourceRecord">Source record ID</label>
+              <input id="knowledge-source-upload-record" class="form-control" name="source_record_id" maxlength="255">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-entity" data-i18n="legalEntity">Legal entity</label>
+              <select id="knowledge-source-upload-entity" class="form-select" name="legal_entity_code"></select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-visibility" data-i18n="visibility">Visibility</label>
+              <select id="knowledge-source-upload-visibility" class="form-select" name="visibility_scope">
+                <option value="internal" selected data-i18n="internal">Internal</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-project" data-i18n="linkedProject">Linked project</label>
+              <select id="knowledge-source-upload-project" class="form-select" name="project_id"></select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-opportunity" data-i18n="linkedOpportunity">Linked opportunity</label>
+              <select id="knowledge-source-upload-opportunity" class="form-select" name="opportunity_id"></select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-from" data-i18n="effectiveFrom">Effective from</label>
+              <input id="knowledge-source-upload-from" class="form-control" name="effective_from" type="datetime-local">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="knowledge-source-upload-until" data-i18n="effectiveUntil">Effective until</label>
+              <input id="knowledge-source-upload-until" class="form-control" name="effective_until" type="datetime-local">
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="knowledge-source-upload-metadata" data-i18n="metadata">Metadata</label>
+              <textarea id="knowledge-source-upload-metadata" class="form-control data-json-input font-monospace"
+                name="metadata" rows="4" spellcheck="false">{}</textarea>
+            </div>
+          </div>
+          <div id="knowledge-source-upload-result" class="alert d-none mt-3 mb-0" role="status"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>
+          <button id="knowledge-source-upload-submit" class="btn btn-primary" type="submit">
+            <i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span data-i18n="uploadAndIngest">Upload and ingest</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

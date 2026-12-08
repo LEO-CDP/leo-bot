@@ -678,17 +678,7 @@ class TenantKnowledgeUnitOfWork:
 
     async def lock_source(self, source_id: UUID) -> Mapping[str, Any] | None:
         result = await self.session.execute(
-            select(
-                knowledge_sources.c.id,
-                knowledge_sources.c.user_id,
-                knowledge_sources.c.name,
-                knowledge_sources.c.status,
-                knowledge_sources.c.approval_status,
-                knowledge_sources.c.visibility_scope,
-                knowledge_sources.c.approved_by,
-                knowledge_sources.c.approved_at,
-                knowledge_sources.c.updated_at,
-            )
+            select(knowledge_sources)
             .where(
                 knowledge_sources.c.tenant_id == self.tenant_id,
                 knowledge_sources.c.id == source_id,
@@ -739,6 +729,22 @@ class TenantKnowledgeUnitOfWork:
                 "Project does not belong to this tenant."
             )
 
+    async def _assert_opportunity_exists(
+        self, opportunity_id: UUID | None
+    ) -> None:
+        if opportunity_id is None:
+            return
+        result = await self.session.execute(
+            select(investment_opportunities.c.id).where(
+                investment_opportunities.c.tenant_id == self.tenant_id,
+                investment_opportunities.c.id == opportunity_id,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise TenantKnowledgeValidationError(
+                "Opportunity does not belong to this tenant."
+            )
+
     async def validate_record(
         self,
         resource: str,
@@ -751,6 +757,7 @@ class TenantKnowledgeUnitOfWork:
             "projects",
             "units",
             "opportunities",
+            "knowledge-sources",
         }:
             raise TenantKnowledgeValidationError(
                 f"Resource '{resource}' is not manageable."
@@ -784,7 +791,7 @@ class TenantKnowledgeUnitOfWork:
                 table.c.project_id == values.get("project_id"),
                 table.c.unit_code == values.get("unit_code"),
             )
-        else:
+        elif resource == "opportunities":
             await self._assert_legal_entity_exists(
                 type_cast(str | None, values.get("legal_entity_code"))
             )
@@ -795,6 +802,27 @@ class TenantKnowledgeUnitOfWork:
             unique_clause = (
                 table.c.opportunity_code == values.get("opportunity_code")
             )
+        else:
+            await self._assert_legal_entity_exists(
+                type_cast(str | None, values.get("legal_entity_code"))
+            )
+            await self._assert_project_exists(
+                type_cast(UUID | None, values.get("project_id"))
+            )
+            await self._assert_opportunity_exists(
+                type_cast(UUID | None, values.get("opportunity_id"))
+            )
+            effective_from = values.get("effective_from")
+            effective_until = values.get("effective_until")
+            if (
+                effective_from is not None
+                and effective_until is not None
+                and effective_until <= effective_from
+            ):
+                raise TenantKnowledgeValidationError(
+                    "effective_until must be later than effective_from."
+                )
+            return
 
         clauses = [table.c.tenant_id == self.tenant_id, unique_clause]
         if excluding_id is not None:
@@ -867,6 +895,14 @@ class TenantKnowledgeUnitOfWork:
         if current is None:
             raise TenantKnowledgeNotFoundError("Record not found.")
         if (
+            resource == "knowledge-sources"
+            and current["approval_status"] not in {"draft", "rejected"}
+        ):
+            raise TenantKnowledgeConflictError(
+                "Approved or governed knowledge sources are immutable; "
+                "create a new version for corrections."
+            )
+        if (
             resource == "units"
             and current["version"] != expected_version
         ):
@@ -879,6 +915,8 @@ class TenantKnowledgeUnitOfWork:
         persisted["updated_at"] = func.now()
         if resource == "units":
             persisted["version"] = current["version"] + 1
+        if resource == "knowledge-sources":
+            persisted["content_version"] = current["content_version"] + 1
         result = await self.session.execute(
             update(definition.table)
             .where(
@@ -915,6 +953,17 @@ class TenantKnowledgeUnitOfWork:
         current = await self.lock_record(resource, record_id)
         if current is None:
             raise TenantKnowledgeNotFoundError("Record not found.")
+        if (
+            resource == "knowledge-sources"
+            and current["approval_status"] not in {"draft", "rejected"}
+            and not (
+                current["status"] == "failed"
+                and current["approval_status"] != "approved"
+            )
+        ):
+            raise TenantKnowledgeConflictError(
+                "Only draft, rejected, or failed knowledge sources can be deleted."
+            )
         result = await self.session.execute(
             delete(definition.table).where(
                 definition.table.c.tenant_id == self.tenant_id,
@@ -931,6 +980,48 @@ class TenantKnowledgeUnitOfWork:
             detail={"source": "data_management", "resource": resource},
             before_hash=_record_hash(current),
         )
+
+    async def replace_source_chunks(
+        self,
+        source_id: UUID,
+        chunks: Sequence[str],
+        embeddings: Sequence[Sequence[float]],
+    ) -> None:
+        if len(chunks) != len(embeddings):
+            raise TenantKnowledgeValidationError(
+                "Chunk and embedding counts must match."
+            )
+        await self.session.execute(
+            delete(knowledge_chunks).where(
+                knowledge_chunks.c.tenant_id == self.tenant_id,
+                knowledge_chunks.c.source_id == source_id,
+            )
+        )
+        for sequence, (content, embedding) in enumerate(zip(chunks, embeddings)):
+            vector = f"[{', '.join(map(str, embedding))}]"
+            await self.session.execute(
+                text(
+                    """
+                    INSERT INTO knowledge_chunks (
+                        id, tenant_id, source_id, content, embedding,
+                        chunk_sequence, metadata
+                    ) VALUES (
+                        :id, :tenant_id, :source_id, :content,
+                        CAST(:embedding AS vector), :chunk_sequence,
+                        CAST(:metadata AS JSONB)
+                    )
+                    """
+                ),
+                {
+                    "id": uuid7(),
+                    "tenant_id": self.tenant_id,
+                    "source_id": source_id,
+                    "content": content,
+                    "embedding": vector,
+                    "chunk_sequence": sequence,
+                    "metadata": json.dumps({"ingestion": "document_upload"}),
+                },
+            )
 
     async def update_source(
         self,
@@ -1283,6 +1374,25 @@ class TenantKnowledgeRepository:
                 values=values,
                 subject=subject,
             )
+
+    async def create_knowledge_source_with_chunks(
+        self,
+        tenant_id: str,
+        values: Mapping[str, Any],
+        chunks: Sequence[str],
+        embeddings: Sequence[Sequence[float]],
+        subject: str,
+    ) -> Mapping[str, Any]:
+        source_id = uuid7()
+        async with self.transaction(tenant_id) as unit:
+            row = await unit.create_record(
+                "knowledge-sources",
+                record_id=source_id,
+                values=values,
+                subject=subject,
+            )
+            await unit.replace_source_chunks(source_id, chunks, embeddings)
+            return row
 
     async def update_record(
         self,

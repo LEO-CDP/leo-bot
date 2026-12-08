@@ -1,11 +1,13 @@
 from typing import Annotated, Any
 from uuid import UUID
+import json
 import logging
 
 from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     HTTPException,
     Path,
     Query,
@@ -98,6 +100,17 @@ def _require_view_access(
             detail=f"Your {role or 'current'} role cannot access this view.",
         )
     return role
+
+
+def _require_source_manage_access(identity: TenantIdentity) -> None:
+    role = _require_view_access(
+        identity, "knowledge-sources", action="manage"
+    )
+    if role not in {"CEO", "Director"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Only CEO and Director roles can manage knowledge sources.",
+        )
 
 
 def _error(exc: TenantKnowledgeError) -> HTTPException:
@@ -411,7 +424,10 @@ async def create_resource(
     payload: dict[str, Any],
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(identity, resource, action="manage")
+    if resource == "knowledge-sources":
+        _require_source_manage_access(identity)
+    else:
+        _require_view_access(identity, resource, action="manage")
     try:
         result = await service.create_record(identity, resource, payload)
         await _invalidate_mutation_caches(identity)
@@ -430,7 +446,10 @@ async def update_resource(
     payload: dict[str, Any],
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(identity, resource, action="manage")
+    if resource == "knowledge-sources":
+        _require_source_manage_access(identity)
+    else:
+        _require_view_access(identity, resource, action="manage")
     try:
         result = await service.update_record(
             identity, resource, record_id, payload
@@ -450,7 +469,10 @@ async def delete_resource(
     record_id: UUID,
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(identity, resource, action="manage")
+    if resource == "knowledge-sources":
+        _require_source_manage_access(identity)
+    else:
+        _require_view_access(identity, resource, action="manage")
     try:
         await service.delete_record(identity, resource, record_id)
         await _invalidate_mutation_caches(identity)
@@ -467,7 +489,10 @@ async def import_resources(
     file: UploadFile = File(...),
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(identity, resource, action="manage")
+    if resource == "knowledge-sources":
+        _require_source_manage_access(identity)
+    else:
+        _require_view_access(identity, resource, action="manage")
     try:
         result = await service.import_records(
             identity, resource, file.filename or "import", await file.read()
@@ -487,9 +512,7 @@ async def transition_knowledge_source(
     payload: GovernanceTransitionRequest,
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(
-        identity, "knowledge-sources", action="manage"
-    )
+    _require_source_manage_access(identity)
     try:
         result = await service.transition_source(
             identity,
@@ -527,9 +550,7 @@ async def retry_knowledge_ingestion(
     source_id: UUID,
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(
-        identity, "knowledge-sources", action="manage"
-    )
+    _require_source_manage_access(identity)
     try:
         result = await service.retry_ingestion(identity, source_id)
         try:
@@ -550,6 +571,44 @@ async def retry_knowledge_ingestion(
             logger.exception(
                 "Dashboard overview cache invalidation failed after ingestion retry."
             )
+        return result
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post(
+    "/knowledge-sources/upload",
+    response_model=dict[str, Any],
+    status_code=201,
+)
+async def upload_knowledge_source(
+    file: UploadFile = File(...),
+    metadata: str | None = Form(default=None),
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_source_manage_access(identity)
+    try:
+        parsed_metadata: dict[str, Any] = {}
+        if metadata:
+            try:
+                raw_metadata = json.loads(metadata)
+            except json.JSONDecodeError as exc:
+                raise TenantKnowledgeValidationError(
+                    "metadata must be a JSON object."
+                ) from exc
+            if not isinstance(raw_metadata, dict):
+                raise TenantKnowledgeValidationError(
+                    "metadata must be a JSON object."
+                )
+            parsed_metadata = raw_metadata
+        result = await service.upload_knowledge_source(
+            identity,
+            file.filename or "upload",
+            file.content_type,
+            await file.read(),
+            parsed_metadata,
+        )
+        await _invalidate_mutation_caches(identity)
         return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc

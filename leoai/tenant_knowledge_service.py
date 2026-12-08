@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Literal, Mapping, cast
@@ -16,6 +17,10 @@ from sqlalchemy.exc import IntegrityError
 from uuid6 import uuid7
 
 from leoai.ai_core import AIClient, get_embedding_model
+from leoai.ai_knowledge_models import (
+    KnowledgeSourceType,
+    tokenized_chunk_text,
+)
 from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.db_utils import DEFAULT_EMBED_DIM, validate_embedding
 from leoai.enterprise_chat_cache import EnterpriseChatCache
@@ -44,6 +49,8 @@ from leoai.tenant_knowledge_models import (
     LegalEntityCreateRequest,
     LegalEntityUpdateRequest,
     KnowledgeGovernanceSummary,
+    KnowledgeSourceCreateRequest,
+    KnowledgeSourceUpdateRequest,
     PaginatedRecords,
     OpportunityCreateRequest,
     OpportunityUpdateRequest,
@@ -96,15 +103,98 @@ CREATE_MODELS: dict[str, type[BaseModel]] = {
     "projects": ProjectCreateRequest,
     "units": UnitCreateRequest,
     "opportunities": OpportunityCreateRequest,
+    "knowledge-sources": KnowledgeSourceCreateRequest,
 }
 UPDATE_MODELS: dict[str, type[BaseModel]] = {
     "legal-entities": LegalEntityUpdateRequest,
     "projects": ProjectUpdateRequest,
     "units": UnitUpdateRequest,
     "opportunities": OpportunityUpdateRequest,
+    "knowledge-sources": KnowledgeSourceUpdateRequest,
 }
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 1000
+MAX_KNOWLEDGE_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_KNOWLEDGE_DOCUMENT_CHARS = 2_000_000
+KNOWLEDGE_UPLOAD_MIME_TYPES = {
+    ".pdf": {"application/pdf"},
+    ".docx": {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    ".xlsx": {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    },
+    ".pptx": {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    },
+    ".md": {"text/markdown", "text/x-markdown"},
+    ".txt": {"text/plain"},
+}
+
+
+def _extract_uploaded_text(filename: str, content: bytes) -> str:
+    extension = os.path.splitext(filename.casefold())[1]
+    try:
+        if extension == ".pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(content))
+            text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        elif extension == ".docx":
+            from docx import Document
+
+            document = Document(io.BytesIO(content))
+            parts = [paragraph.text for paragraph in document.paragraphs]
+            for table in document.tables:
+                for row in table.rows:
+                    parts.append("\t".join(cell.text for cell in row.cells))
+            text = "\n".join(parts)
+        elif extension == ".xlsx":
+            workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+            parts: list[str] = []
+            for worksheet in workbook.worksheets:
+                parts.append(f"# {worksheet.title}")
+                for row in worksheet.iter_rows(values_only=True):
+                    parts.append(
+                        "\t".join("" if value is None else str(value) for value in row)
+                    )
+            text = "\n".join(parts)
+        elif extension == ".pptx":
+            from pptx import Presentation
+
+            presentation = Presentation(io.BytesIO(content))
+            parts = []
+            for slide_number, slide in enumerate(presentation.slides, start=1):
+                parts.append(f"# Slide {slide_number}")
+                parts.extend(
+                    shape.text
+                    for shape in slide.shapes
+                    if getattr(shape, "has_text_frame", False)
+                    and shape.text.strip()
+                )
+            text = "\n".join(parts)
+        elif extension in {".md", ".txt"}:
+            text = content.decode("utf-8-sig")
+        else:
+            raise TenantKnowledgeValidationError(
+                "Unsupported document type. Upload PDF, DOCX, XLSX, PPTX, MD, or TXT."
+            )
+    except TenantKnowledgeValidationError:
+        raise
+    except Exception as exc:
+        raise TenantKnowledgeValidationError(
+            "The uploaded document could not be parsed."
+        ) from exc
+    normalized = text.replace("\x00", "").strip()
+    if not normalized:
+        raise TenantKnowledgeValidationError(
+            "The uploaded document contains no extractable text."
+        )
+    if len(normalized) > MAX_KNOWLEDGE_DOCUMENT_CHARS:
+        raise TenantKnowledgeValidationError(
+            f"The extracted document exceeds {MAX_KNOWLEDGE_DOCUMENT_CHARS} characters."
+        )
+    return normalized
 
 
 def _parse_import_content(
@@ -246,9 +336,11 @@ class TenantKnowledgeService:
         self,
         repository: TenantKnowledgeRepository | None = None,
         overview_cache: DashboardOverviewCache | None = None,
+        embedding_model: Any | None = None,
     ):
         self.repository = repository or TenantKnowledgeRepository()
         self.overview_cache = overview_cache or DashboardOverviewCache()
+        self.embedding_model = embedding_model or get_embedding_model()
 
     async def overview(self, identity: TenantIdentity) -> TenantOverview:
         tenant_id = _tenant(identity)
@@ -366,6 +458,13 @@ class TenantKnowledgeService:
                 f"Resource '{resource}' is not manageable."
             )
         payload = _validate_model(model, values).model_dump(mode="python")
+        if resource == "knowledge-sources":
+            payload.update({
+                "user_id": identity.subject,
+                "status": "pending",
+                "approval_status": "draft",
+                "content_version": 1,
+            })
         try:
             row = await self.repository.create_record(
                 _tenant(identity), resource, payload, identity.subject
@@ -426,6 +525,116 @@ class TenantKnowledgeService:
                 "The record is referenced and cannot be deleted."
             ) from exc
 
+    async def upload_knowledge_source(
+        self,
+        identity: TenantIdentity,
+        filename: str,
+        content_type: str | None,
+        content: bytes,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not content:
+            raise TenantKnowledgeValidationError("The uploaded file is empty.")
+        if len(content) > MAX_KNOWLEDGE_UPLOAD_BYTES:
+            raise TenantKnowledgeValidationError(
+                f"The uploaded file exceeds {MAX_KNOWLEDGE_UPLOAD_BYTES} bytes."
+            )
+        clean_filename = os.path.basename(filename).strip()
+        extension = os.path.splitext(clean_filename.casefold())[1]
+        allowed_mime_types = KNOWLEDGE_UPLOAD_MIME_TYPES.get(extension)
+        normalized_mime = (content_type or "").split(";", 1)[0].strip().casefold()
+        if allowed_mime_types is None:
+            raise TenantKnowledgeValidationError(
+                "Unsupported document type. Upload PDF, DOCX, XLSX, PPTX, MD, or TXT."
+            )
+        if normalized_mime not in allowed_mime_types:
+            raise TenantKnowledgeValidationError(
+                f"File MIME type '{content_type or ''}' does not match "
+                f"the {extension} extension."
+            )
+
+        request_values = dict(metadata or {})
+        request_values.setdefault("name", clean_filename)
+        request_values.setdefault("source_type", "uploaded_document")
+        payload = _validate_model(
+            KnowledgeSourceCreateRequest, request_values
+        ).model_dump(mode="python")
+        extracted_text = _extract_uploaded_text(clean_filename, content)
+        source_type = KnowledgeSourceType(payload["source_type"])
+        chunks = tokenized_chunk_text(extracted_text, source_type)
+        if not chunks:
+            raise TenantKnowledgeValidationError(
+                "The uploaded document did not produce readable chunks."
+            )
+        if getattr(self.embedding_model, "dimensions", None) != 768:
+            raise TenantKnowledgeUnavailableError(
+                "The configured embedding model does not produce 768 dimensions."
+            )
+        try:
+            raw_embeddings = await asyncio.to_thread(
+                self.embedding_model.encode,
+                chunks,
+                batch_size=32,
+                normalize_embeddings=True,
+            )
+            embedding_rows = (
+                raw_embeddings.tolist()
+                if hasattr(raw_embeddings, "tolist")
+                else list(raw_embeddings)
+            )
+            embeddings = [validate_embedding(vector) for vector in embedding_rows]
+        except (RuntimeError, ValueError) as exc:
+            raise TenantKnowledgeUnavailableError(
+                "Document embeddings could not be generated."
+            ) from exc
+        if len(embeddings) != len(chunks):
+            raise TenantKnowledgeUnavailableError(
+                "Embedding provider returned an invalid chunk count."
+            )
+
+        document_metadata = {
+            **payload["metadata"],
+            "document": {
+                "file_name": clean_filename,
+                "file_extension": extension.lstrip("."),
+                "mime_type": normalized_mime,
+                "byte_size": len(content),
+                "extracted_characters": len(extracted_text),
+                "chunk_count": len(chunks),
+            },
+            "embedding_provider": getattr(
+                self.embedding_model, "provider", None
+            ),
+            "embedding_model": getattr(
+                self.embedding_model, "model_name", None
+            ),
+            "embedding_dimensions": 768,
+        }
+        payload.update({
+            "user_id": identity.subject,
+            "status": "active",
+            "approval_status": "draft",
+            "content_version": 1,
+            "checksum_sha256": hashlib.sha256(content).hexdigest(),
+            "metadata": document_metadata,
+        })
+        try:
+            row = await self.repository.create_knowledge_source_with_chunks(
+                _tenant(identity),
+                payload,
+                chunks,
+                embeddings,
+                identity.subject,
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "A knowledge source with the same record version or checksum exists."
+            ) from exc
+        return {
+            **_row_dict(row),
+            "chunk_count": len(chunks),
+        }
+
     async def import_records(
         self,
         identity: TenantIdentity,
@@ -434,7 +643,7 @@ class TenantKnowledgeService:
         content: bytes,
     ) -> DataImportResult:
         model = CREATE_MODELS.get(resource)
-        if model is None:
+        if model is None or resource == "knowledge-sources":
             raise TenantKnowledgeValidationError(
                 f"Resource '{resource}' cannot be imported."
             )

@@ -597,6 +597,83 @@ class DataManagementModel(BaseModel):
         return value
 
 
+KnowledgeSourceTypeValue = Literal[
+    "book_summary",
+    "report_analytics",
+    "uploaded_document",
+    "web_page",
+    "research_paper",
+    "knowledge_base_article",
+    "dataset",
+    "code_repository",
+    "api_documentation",
+    "system_log",
+    "conversation_log",
+    "meeting_transcript",
+    "social_media_post",
+    "video_transcript",
+    "audio_transcript",
+    "other",
+]
+
+
+class KnowledgeSourceCreateRequest(DataManagementModel):
+    name: str = Field(min_length=1, max_length=500)
+    source_type: KnowledgeSourceTypeValue = "other"
+    code_name: str | None = Field(default=None, min_length=1, max_length=50)
+    uri: str | None = None
+    visibility_scope: Literal["internal"] = "internal"
+    owner_unit: str | None = None
+    effective_from: datetime | None = None
+    effective_until: datetime | None = None
+    source_record_id: str | None = None
+    legal_entity_code: str | None = Field(default=None, max_length=100)
+    project_id: UUID | None = None
+    opportunity_id: UUID | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_effectivity(self):
+        if (
+            self.effective_from is not None
+            and self.effective_until is not None
+            and self.effective_until <= self.effective_from
+        ):
+            raise ValueError("effective_until must be later than effective_from.")
+        return self
+
+
+class KnowledgeSourceUpdateRequest(DataManagementModel):
+    name: str | None = Field(default=None, min_length=1, max_length=500)
+    source_type: KnowledgeSourceTypeValue | None = None
+    code_name: str | None = Field(default=None, min_length=1, max_length=50)
+    uri: str | None = None
+    visibility_scope: Literal["internal"] | None = None
+    owner_unit: str | None = None
+    effective_from: datetime | None = None
+    effective_until: datetime | None = None
+    source_record_id: str | None = None
+    legal_entity_code: str | None = Field(default=None, max_length=100)
+    project_id: UUID | None = None
+    opportunity_id: UUID | None = None
+    metadata: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def validate_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one knowledge source field is required.")
+        required = {"name", "source_type", "visibility_scope"} & self.model_fields_set
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required knowledge source fields cannot be null.")
+        if (
+            self.effective_from is not None
+            and self.effective_until is not None
+            and self.effective_until <= self.effective_from
+        ):
+            raise ValueError("effective_until must be later than effective_from.")
+        return self
+
+
 class LegalEntityCreateRequest(DataManagementModel):
     legal_entity_code: str = Field(min_length=1, max_length=100)
     legal_name: str = Field(min_length=1)
