@@ -1537,13 +1537,18 @@
             method: "POST",
             body: request,
           });
-          resultBox.className = "alert alert-success mt-3 mb-0";
-          resultBox.textContent = t("knowledgeSourceUploaded", {
-            name: source.name || file.name,
-            chunks: compactNumber(source.chunk_count || 0),
+          const uploadedSource = source.source || source;
+          resultBox.className = "alert alert-info mt-3 mb-0";
+          resultBox.textContent = t("knowledgeSourceQueued", {
+            name: uploadedSource.name || file.name,
           });
           state.overview = null;
           await loadList();
+          await watchKnowledgeIngestion(
+            uploadedSource.id,
+            uploadedSource.name || file.name,
+            resultBox
+          );
         } catch (error) {
           resultBox.className = "alert alert-danger mt-3 mb-0";
           resultBox.textContent = error.message;
@@ -1552,6 +1557,105 @@
           button.innerHTML =
             `<i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span>${escapeHtml(t("uploadAndIngest"))}</span>`;
         }
+      }
+      async function watchKnowledgeIngestion(sourceId, name, resultBox) {
+        const eventUrl = appendSession(
+          `${apiBase}/knowledge-sources/${encodeURIComponent(sourceId)}/ingestion-events`
+        );
+        if ("EventSource" in window) {
+          const eventResult = await new Promise(resolve => {
+            const events = new EventSource(eventUrl);
+            const timeout = setTimeout(() => {
+              events.close();
+              resolve(false);
+            }, 120000);
+            events.onmessage = event => {
+              try {
+                const status = JSON.parse(event.data);
+                if (status.status === "processing") {
+                  resultBox.textContent = t("knowledgeSourceProgress", {
+                    name,
+                    status: humanize(status.status),
+                    progress: status.progress
+                      ? compactNumber(status.progress)
+                      : "10",
+                  });
+                }
+                if (["active", "failed"].includes(status.status)) {
+                  clearTimeout(timeout);
+                  events.close();
+                  resolve(status);
+                }
+              } catch (error) {
+                console.warn(
+                  "Unable to parse knowledge ingestion event.",
+                  error
+                );
+              }
+            };
+            events.onerror = () => {
+              clearTimeout(timeout);
+              events.close();
+              resolve(false);
+            };
+          });
+          if (eventResult) {
+            const succeeded = eventResult.status === "active";
+            resultBox.className =
+              `alert ${succeeded ? "alert-success" : "alert-danger"} mt-3 mb-0`;
+            resultBox.textContent = succeeded
+              ? t("knowledgeSourceUploaded", {
+                  name,
+                  chunks: compactNumber(eventResult.chunk_count || 0),
+                })
+              : t("knowledgeSourceIngestionFailed", {
+                  name,
+                  message: eventResult.error || t("requestFailedFallback"),
+                });
+            await loadList();
+            state.overview = null;
+            return;
+          }
+        }
+        const terminal = new Set(["active", "failed", "archived"]);
+        const deadline = Date.now() + 10 * 60 * 1000;
+        while (Date.now() < deadline) {
+          try {
+            const status = await api(
+              `${apiBase}/knowledge-sources/${encodeURIComponent(sourceId)}/ingestion-status`
+            );
+            if (terminal.has(status.status)) {
+              const succeeded = status.status === "active";
+              resultBox.className =
+                `alert ${succeeded ? "alert-success" : "alert-danger"} mt-3 mb-0`;
+              resultBox.textContent = succeeded
+                ? t("knowledgeSourceUploaded", {
+                    name,
+                    chunks: compactNumber(status.chunk_count || 0),
+                  })
+                : t("knowledgeSourceIngestionFailed", {
+                    name,
+                    message: status.latest_error || t("requestFailedFallback"),
+                  });
+              await loadList();
+              state.overview = null;
+              return;
+            }
+            resultBox.textContent = t("knowledgeSourceProgress", {
+              name,
+              status: humanize(status.status),
+              progress: compactNumber(status.work_run?.progress || 0),
+            });
+          } catch (error) {
+            resultBox.className = "alert alert-warning mt-3 mb-0";
+            resultBox.textContent = t("knowledgeSourceStatusUnavailable", {
+              message: error.message,
+            });
+          }
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+        resultBox.className = "alert alert-warning mt-3 mb-0";
+        resultBox.textContent = t("knowledgeSourceStillProcessing", {name});
       }
       function downloadImportTemplate() {
         if (!importContext) return;

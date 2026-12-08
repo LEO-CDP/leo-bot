@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import logging
-import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Literal, Mapping, cast
@@ -17,10 +16,6 @@ from sqlalchemy.exc import IntegrityError
 from uuid6 import uuid7
 
 from leoai.ai_core import AIClient, get_embedding_model
-from leoai.ai_knowledge_models import (
-    KnowledgeSourceType,
-    tokenized_chunk_text,
-)
 from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.db_utils import DEFAULT_EMBED_DIM, validate_embedding
 from leoai.enterprise_chat_cache import EnterpriseChatCache
@@ -68,6 +63,14 @@ from leoai.tenant_knowledge_models import (
     identity_can_access,
 )
 from leoai.tenant_knowledge_repository import TenantKnowledgeRepository
+from leoai.knowledge_document_utils import (
+    extract_uploaded_text,
+    stage_upload,
+    staged_upload_path,
+    validate_uploaded_document_metadata,
+)
+from leoai.knowledge_ingestion_dagster import trigger_knowledge_ingestion
+from leoai.knowledge_ingestion_events import publish_knowledge_ingestion_event
 
 __all__ = [
     "TenantKnowledgeConflictError",
@@ -114,87 +117,8 @@ UPDATE_MODELS: dict[str, type[BaseModel]] = {
 }
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 1000
-MAX_KNOWLEDGE_UPLOAD_BYTES = 10 * 1024 * 1024
-MAX_KNOWLEDGE_DOCUMENT_CHARS = 2_000_000
-KNOWLEDGE_UPLOAD_MIME_TYPES = {
-    ".pdf": {"application/pdf"},
-    ".docx": {
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    },
-    ".xlsx": {
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    },
-    ".pptx": {
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    },
-    ".md": {"text/markdown", "text/x-markdown"},
-    ".txt": {"text/plain"},
-}
-
-
 def _extract_uploaded_text(filename: str, content: bytes) -> str:
-    extension = os.path.splitext(filename.casefold())[1]
-    try:
-        if extension == ".pdf":
-            from pypdf import PdfReader
-
-            reader = PdfReader(io.BytesIO(content))
-            text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
-        elif extension == ".docx":
-            from docx import Document
-
-            document = Document(io.BytesIO(content))
-            parts = [paragraph.text for paragraph in document.paragraphs]
-            for table in document.tables:
-                for row in table.rows:
-                    parts.append("\t".join(cell.text for cell in row.cells))
-            text = "\n".join(parts)
-        elif extension == ".xlsx":
-            workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-            parts: list[str] = []
-            for worksheet in workbook.worksheets:
-                parts.append(f"# {worksheet.title}")
-                for row in worksheet.iter_rows(values_only=True):
-                    parts.append(
-                        "\t".join("" if value is None else str(value) for value in row)
-                    )
-            text = "\n".join(parts)
-        elif extension == ".pptx":
-            from pptx import Presentation
-
-            presentation = Presentation(io.BytesIO(content))
-            parts = []
-            for slide_number, slide in enumerate(presentation.slides, start=1):
-                parts.append(f"# Slide {slide_number}")
-                parts.extend(
-                    shape.text
-                    for shape in slide.shapes
-                    if getattr(shape, "has_text_frame", False)
-                    and shape.text.strip()
-                )
-            text = "\n".join(parts)
-        elif extension in {".md", ".txt"}:
-            text = content.decode("utf-8-sig")
-        else:
-            raise TenantKnowledgeValidationError(
-                "Unsupported document type. Upload PDF, DOCX, XLSX, PPTX, MD, or TXT."
-            )
-    except TenantKnowledgeValidationError:
-        raise
-    except Exception as exc:
-        raise TenantKnowledgeValidationError(
-            "The uploaded document could not be parsed."
-        ) from exc
-    normalized = text.replace("\x00", "").strip()
-    if not normalized:
-        raise TenantKnowledgeValidationError(
-            "The uploaded document contains no extractable text."
-        )
-    if len(normalized) > MAX_KNOWLEDGE_DOCUMENT_CHARS:
-        raise TenantKnowledgeValidationError(
-            f"The extracted document exceeds {MAX_KNOWLEDGE_DOCUMENT_CHARS} characters."
-        )
-    return normalized
+    return extract_uploaded_text(filename, content)
 
 
 def _parse_import_content(
@@ -340,7 +264,7 @@ class TenantKnowledgeService:
     ):
         self.repository = repository or TenantKnowledgeRepository()
         self.overview_cache = overview_cache or DashboardOverviewCache()
-        self.embedding_model = embedding_model or get_embedding_model()
+        self.embedding_model = embedding_model
 
     async def overview(self, identity: TenantIdentity) -> TenantOverview:
         tenant_id = _tenant(identity)
@@ -533,25 +457,10 @@ class TenantKnowledgeService:
         content: bytes,
         metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if not content:
-            raise TenantKnowledgeValidationError("The uploaded file is empty.")
-        if len(content) > MAX_KNOWLEDGE_UPLOAD_BYTES:
-            raise TenantKnowledgeValidationError(
-                f"The uploaded file exceeds {MAX_KNOWLEDGE_UPLOAD_BYTES} bytes."
-            )
-        clean_filename = os.path.basename(filename).strip()
-        extension = os.path.splitext(clean_filename.casefold())[1]
-        allowed_mime_types = KNOWLEDGE_UPLOAD_MIME_TYPES.get(extension)
-        normalized_mime = (content_type or "").split(";", 1)[0].strip().casefold()
-        if allowed_mime_types is None:
-            raise TenantKnowledgeValidationError(
-                "Unsupported document type. Upload PDF, DOCX, XLSX, PPTX, MD, or TXT."
-            )
-        if normalized_mime not in allowed_mime_types:
-            raise TenantKnowledgeValidationError(
-                f"File MIME type '{content_type or ''}' does not match "
-                f"the {extension} extension."
-            )
+        clean_filename, normalized_mime = validate_uploaded_document_metadata(
+            filename, content_type, len(content)
+        )
+        extension = clean_filename[clean_filename.rfind("."):].casefold()
 
         request_values = dict(metadata or {})
         request_values.setdefault("name", clean_filename)
@@ -559,39 +468,12 @@ class TenantKnowledgeService:
         payload = _validate_model(
             KnowledgeSourceCreateRequest, request_values
         ).model_dump(mode="python")
-        extracted_text = _extract_uploaded_text(clean_filename, content)
-        source_type = KnowledgeSourceType(payload["source_type"])
-        chunks = tokenized_chunk_text(extracted_text, source_type)
-        if not chunks:
-            raise TenantKnowledgeValidationError(
-                "The uploaded document did not produce readable chunks."
-            )
-        if getattr(self.embedding_model, "dimensions", None) != 768:
-            raise TenantKnowledgeUnavailableError(
-                "The configured embedding model does not produce 768 dimensions."
-            )
-        try:
-            raw_embeddings = await asyncio.to_thread(
-                self.embedding_model.encode,
-                chunks,
-                batch_size=32,
-                normalize_embeddings=True,
-            )
-            embedding_rows = (
-                raw_embeddings.tolist()
-                if hasattr(raw_embeddings, "tolist")
-                else list(raw_embeddings)
-            )
-            embeddings = [validate_embedding(vector) for vector in embedding_rows]
-        except (RuntimeError, ValueError) as exc:
-            raise TenantKnowledgeUnavailableError(
-                "Document embeddings could not be generated."
-            ) from exc
-        if len(embeddings) != len(chunks):
-            raise TenantKnowledgeUnavailableError(
-                "Embedding provider returned an invalid chunk count."
-            )
-
+        source_id = uuid7()
+        run_id = uuid7()
+        checksum = hashlib.sha256(content).hexdigest()
+        staged_path = stage_upload(
+            f"{source_id}-{run_id}", extension, content
+        )
         document_metadata = {
             **payload["metadata"],
             "document": {
@@ -599,40 +481,81 @@ class TenantKnowledgeService:
                 "file_extension": extension.lstrip("."),
                 "mime_type": normalized_mime,
                 "byte_size": len(content),
-                "extracted_characters": len(extracted_text),
-                "chunk_count": len(chunks),
+                "checksum_sha256": checksum,
+                "staged_path": str(staged_path),
+                "chunk_count": 0,
             },
-            "embedding_provider": getattr(
-                self.embedding_model, "provider", None
-            ),
-            "embedding_model": getattr(
-                self.embedding_model, "model_name", None
-            ),
-            "embedding_dimensions": 768,
         }
         payload.update({
             "user_id": identity.subject,
-            "status": "active",
+            "status": "pending",
             "approval_status": "draft",
             "content_version": 1,
-            "checksum_sha256": hashlib.sha256(content).hexdigest(),
+            "checksum_sha256": checksum,
             "metadata": document_metadata,
         })
+        input_hash = _hash_record({
+            "source_id": str(source_id),
+            "checksum_sha256": checksum,
+            "byte_size": len(content),
+        })
         try:
-            row = await self.repository.create_knowledge_source_with_chunks(
+            source, work_run = await self.repository.create_pending_knowledge_source(
                 _tenant(identity),
                 payload,
-                chunks,
-                embeddings,
-                identity.subject,
+                source_id=source_id,
+                work_run_id=run_id,
+                subject=identity.subject,
+                idempotency_key=f"knowledge-upload:{source_id}:{checksum}",
+                input_hash=input_hash,
             )
         except IntegrityError as exc:
+            staged_path.unlink(missing_ok=True)
             raise TenantKnowledgeConflictError(
                 "A knowledge source with the same record version or checksum exists."
             ) from exc
+        except Exception:
+            staged_path.unlink(missing_ok=True)
+            raise
+        try:
+            dagster_run_id = await asyncio.to_thread(
+                trigger_knowledge_ingestion,
+                tenant_id=_tenant(identity),
+                source_id=str(source_id),
+                work_run_id=str(run_id),
+                staged_path=str(staged_path),
+            )
+        except Exception as exc:
+            error = str(exc)[:4000]
+            await self.repository.fail_ingestion_submission(
+                _tenant(identity), source_id, run_id, error
+            )
+            self._publish_ingestion_event(
+                _tenant(identity),
+                source_id,
+                run_id,
+                "failed",
+                error=error,
+            )
+            raise TenantKnowledgeUnavailableError(
+                "Document ingestion could not be queued."
+            ) from exc
+        try:
+            work_run = await self.repository.set_ingestion_external_run(
+                _tenant(identity), run_id, dagster_run_id
+            )
+        except Exception:
+            logger.exception(
+                "Dagster run %s was queued but its ID could not be persisted "
+                "for knowledge work run %s",
+                dagster_run_id,
+                run_id,
+            )
+            work_run = {**_row_dict(work_run), "external_run_id": dagster_run_id}
         return {
-            **_row_dict(row),
-            "chunk_count": len(chunks),
+            "source": {**_row_dict(source), "chunk_count": 0},
+            "work_run": _row_dict(work_run),
+            "dagster_run_id": dagster_run_id,
         }
 
     async def import_records(
@@ -913,11 +836,27 @@ class TenantKnowledgeService:
                 raise TenantKnowledgeConflictError(
                     "Only failed ingestion runs can be retried."
                 )
+            document = (source.get("metadata") or {}).get("document") or {}
+            staged_path = document.get("staged_path")
+            if not isinstance(staged_path, str) or not staged_path:
+                raise TenantKnowledgeConflictError(
+                    "The failed ingestion has no staged source file to retry."
+                )
+            try:
+                staged_path = str(staged_upload_path(staged_path))
+            except TenantKnowledgeValidationError as exc:
+                raise TenantKnowledgeConflictError(
+                    "The failed ingestion staged file is no longer available."
+                ) from exc
 
             now = datetime.now(timezone.utc)
             run_id = uuid7()
             input_hash = _hash_record(
-                {"source_id": str(source_id), "updated_at": source["updated_at"]}
+                {
+                    "source_id": str(source_id),
+                    "work_run_id": str(run_id),
+                    "checksum_sha256": source.get("checksum_sha256"),
+                }
             )
             await unit.mark_source_pending(source_id, updated_at=now)
             run = await unit.create_work_run(
@@ -934,7 +873,82 @@ class TenantKnowledgeService:
                 work_run_id=run_id,
                 detail={"source_name": source["name"]},
             )
-        return _row_dict(run)
+        try:
+            dagster_run_id = await asyncio.to_thread(
+                trigger_knowledge_ingestion,
+                tenant_id=tenant_id,
+                source_id=str(source_id),
+                work_run_id=str(run_id),
+                staged_path=staged_path,
+            )
+        except Exception as exc:
+            error = str(exc)[:4000]
+            await self.repository.fail_ingestion_submission(
+                tenant_id, source_id, run_id, error
+            )
+            self._publish_ingestion_event(
+                tenant_id, source_id, run_id, "failed", error=error
+            )
+            raise TenantKnowledgeUnavailableError(
+                "Document ingestion retry could not be queued."
+            ) from exc
+        try:
+            run = await self.repository.set_ingestion_external_run(
+                tenant_id, run_id, dagster_run_id
+            )
+        except Exception:
+            logger.exception(
+                "Dagster retry run %s was queued but its ID could not be "
+                "persisted for knowledge work run %s",
+                dagster_run_id,
+                run_id,
+            )
+            run = {**_row_dict(run), "external_run_id": dagster_run_id}
+        return {
+            "source": {
+                **_row_dict(source),
+                "status": "pending",
+                "chunk_count": 0,
+            },
+            "work_run": _row_dict(run),
+            "dagster_run_id": dagster_run_id,
+        }
+
+    async def ingestion_status(
+        self, identity: TenantIdentity, source_id: UUID
+    ) -> dict[str, Any]:
+        result = await self.repository.ingestion_status(
+            _tenant(identity), source_id
+        )
+        if result is None:
+            raise TenantKnowledgeNotFoundError("Knowledge source not found.")
+        return result
+
+    @staticmethod
+    def _publish_ingestion_event(
+        tenant_id: str,
+        source_id: UUID,
+        work_run_id: UUID,
+        status: str,
+        *,
+        dagster_run_id: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        try:
+            publish_knowledge_ingestion_event(
+                tenant_id=tenant_id,
+                source_id=str(source_id),
+                work_run_id=str(work_run_id),
+                status=status,
+                dagster_run_id=dagster_run_id,
+                error=error,
+            )
+        except Exception:
+            logger.exception(
+                "Unable to publish knowledge ingestion %s event for %s",
+                status,
+                source_id,
+            )
 
     @staticmethod
     def _governance_dimensions(
@@ -1141,7 +1155,7 @@ class EnterpriseChatService:
         cache: EnterpriseChatCache | None = None,
     ):
         self.repository = repository or TenantKnowledgeRepository()
-        self.embedding_model = embedding_model or get_embedding_model()
+        self.embedding_model = embedding_model
         self.ai_client = ai_client
         self.cache = cache or EnterpriseChatCache()
 
@@ -1215,12 +1229,13 @@ class EnterpriseChatService:
                     )
         terms = self._search_terms(clean_question)
         try:
+            embedding_model = self.embedding_model or get_embedding_model()
             embedding = await asyncio.to_thread(
-                self.embedding_model.encode,
+                embedding_model.encode,
                 clean_question,
                 normalize_embeddings=True,
             )
-            if getattr(self.embedding_model, "dimensions", DEFAULT_EMBED_DIM) != DEFAULT_EMBED_DIM:
+            if getattr(embedding_model, "dimensions", DEFAULT_EMBED_DIM) != DEFAULT_EMBED_DIM:
                 raise TenantKnowledgeUnavailableError(
                     f"Knowledge embeddings must use {DEFAULT_EMBED_DIM} dimensions."
                 )

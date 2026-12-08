@@ -1,5 +1,6 @@
 from typing import Annotated, Any
 from uuid import UUID
+import asyncio
 import json
 import logging
 
@@ -14,6 +15,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.responses import StreamingResponse
 from redis.exceptions import RedisError
 
 from leoai.chat_response_cache import ChatResponseCache
@@ -49,6 +51,15 @@ from leoai.tenant_knowledge_errors import (
     TenantKnowledgeValidationError,
 )
 from leoai.tenant_knowledge_service import EnterpriseChatService, TenantKnowledgeService
+from leoai.knowledge_document_utils import MAX_KNOWLEDGE_UPLOAD_BYTES
+from leoai.knowledge_ingestion_dagster import (
+    get_knowledge_ingestion_dagster_status,
+)
+from leoai.knowledge_ingestion_events import (
+    knowledge_ingestion_source_event_key,
+    decode_knowledge_ingestion_event,
+    subscribe_knowledge_ingestion_events,
+)
 from leobot_router.leobot_admin_router import (
     _active_executive_permissions,
     require_authenticated_admin,
@@ -545,7 +556,7 @@ async def transition_knowledge_source(
         raise _error(exc) from exc
 
 
-@router.post("/knowledge-sources/{source_id}/retry")
+@router.post("/knowledge-sources/{source_id}/retry", status_code=202)
 async def retry_knowledge_ingestion(
     source_id: UUID,
     identity: TenantIdentity = Depends(_identity),
@@ -579,7 +590,7 @@ async def retry_knowledge_ingestion(
 @router.post(
     "/knowledge-sources/upload",
     response_model=dict[str, Any],
-    status_code=201,
+    status_code=202,
 )
 async def upload_knowledge_source(
     file: UploadFile = File(...),
@@ -601,17 +612,169 @@ async def upload_knowledge_source(
                     "metadata must be a JSON object."
                 )
             parsed_metadata = raw_metadata
+        content = await file.read(MAX_KNOWLEDGE_UPLOAD_BYTES + 1)
         result = await service.upload_knowledge_source(
             identity,
             file.filename or "upload",
             file.content_type,
-            await file.read(),
+            content,
             parsed_metadata,
         )
         await _invalidate_mutation_caches(identity)
         return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
+
+
+@router.get("/knowledge-sources/{source_id}/ingestion-status")
+async def get_knowledge_ingestion_status(
+    source_id: UUID,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "knowledge-sources")
+    try:
+        return await service.ingestion_status(identity, source_id)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/knowledge-sources/{source_id}/ingestion-events")
+async def knowledge_source_ingestion_events(
+    source_id: UUID,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "knowledge-sources")
+    try:
+        initial = await service.ingestion_status(identity, source_id)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+    initial_work_run = initial.get("work_run") or {}
+    expected_work_run_id = (
+        str(initial_work_run["id"]) if initial_work_run.get("id") else None
+    )
+
+    async def event_stream():
+        last_event: str | None = None
+        yield "retry: 3000\n\n"
+        try:
+            async with subscribe_knowledge_ingestion_events(
+                str(source_id)
+            ) as (client, subscription):
+                stored = await client.get(
+                    knowledge_ingestion_source_event_key(str(source_id))
+                )
+                if stored:
+                    event = decode_knowledge_ingestion_event(
+                        stored, str(source_id)
+                    )
+                    if (
+                        expected_work_run_id is None
+                        or event["work_run_id"] == expected_work_run_id
+                    ):
+                        encoded = json.dumps(event, separators=(",", ":"))
+                        last_event = encoded
+                        yield f"data: {encoded}\n\n"
+                        if event["status"] in {"active", "failed"}:
+                            return
+                next_db_poll = asyncio.get_running_loop().time()
+                while True:
+                    message = await subscription.get_message(timeout=0.5)
+                    if message is not None:
+                        event = decode_knowledge_ingestion_event(
+                            message["data"], str(source_id)
+                        )
+                        if (
+                            expected_work_run_id is not None
+                            and event["work_run_id"] != expected_work_run_id
+                        ):
+                            continue
+                        encoded = json.dumps(event, separators=(",", ":"))
+                        if encoded != last_event:
+                            last_event = encoded
+                            yield f"data: {encoded}\n\n"
+                        if event["status"] in {"active", "failed"}:
+                            return
+                        continue
+                    now = asyncio.get_running_loop().time()
+                    if now < next_db_poll:
+                        yield ": keep-alive\n\n"
+                        continue
+                    next_db_poll = now + 3
+                    status = await service.ingestion_status(identity, source_id)
+                    work_run = status.get("work_run") or {}
+                    event = {
+                        "source_id": str(source_id),
+                        "status": status["status"],
+                        "chunk_count": status["chunk_count"],
+                        "work_run_id": (
+                            str(work_run["id"]) if work_run.get("id") else None
+                        ),
+                    }
+                    if status["latest_error"]:
+                        event["error"] = status["latest_error"]
+                    external_run_id = work_run.get("external_run_id")
+                    if (
+                        status["status"] not in {"active", "failed"}
+                        and external_run_id
+                    ):
+                        try:
+                            event["dagster_status"] = await asyncio.to_thread(
+                                get_knowledge_ingestion_dagster_status,
+                                str(external_run_id),
+                            )
+                        except Exception:
+                            logger.exception(
+                                "Dagster status fallback failed for source %s",
+                                source_id,
+                            )
+                    encoded = json.dumps(event, separators=(",", ":"))
+                    if encoded != last_event:
+                        last_event = encoded
+                        yield f"data: {encoded}\n\n"
+                    if status["status"] in {"active", "failed"}:
+                        return
+        except RedisError:
+            logger.exception(
+                "Redis ingestion events unavailable for source %s; "
+                "streaming database/Dagster status.",
+                source_id,
+            )
+            while True:
+                status = await service.ingestion_status(identity, source_id)
+                event = {
+                    "source_id": str(source_id),
+                    "status": status["status"],
+                    "chunk_count": status["chunk_count"],
+                    "work_run": status["work_run"],
+                    "error": status["latest_error"],
+                }
+                external_run_id = (
+                    (status.get("work_run") or {}).get("external_run_id")
+                )
+                if (
+                    status["status"] not in {"active", "failed"}
+                    and external_run_id
+                ):
+                    try:
+                        event["dagster_status"] = await asyncio.to_thread(
+                            get_knowledge_ingestion_dagster_status,
+                            str(external_run_id),
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Dagster status fallback failed for source %s",
+                            source_id,
+                        )
+                yield f"data: {json.dumps(event, separators=(',', ':'), default=str)}\n\n"
+                if status["status"] in {"active", "failed"}:
+                    return
+                await asyncio.sleep(3)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/enterprise-chat", response_model=EnterpriseChatResponse)

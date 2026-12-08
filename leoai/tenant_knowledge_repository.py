@@ -1070,6 +1070,56 @@ class TenantKnowledgeUnitOfWork:
             .values(status="pending", updated_at=updated_at)
         )
 
+    async def mark_ingestion_submission_failed(
+        self, source_id: UUID, work_run_id: UUID, error_detail: str
+    ) -> None:
+        now = func.now()
+        await self.session.execute(
+            update(knowledge_sources)
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+            .values(status="failed", updated_at=now)
+        )
+        await self.session.execute(
+            update(ai_work_runs)
+            .where(
+                ai_work_runs.c.tenant_id == self.tenant_id,
+                ai_work_runs.c.id == work_run_id,
+            )
+            .values(
+                status="failed",
+                error_code="dagster_submission_failed",
+                error_detail=error_detail,
+                completed_at=now,
+                updated_at=now,
+            )
+        )
+
+    async def set_work_run_external_id(
+        self, work_run_id: UUID, external_run_id: str
+    ) -> Mapping[str, Any]:
+        result = await self.session.execute(
+            update(ai_work_runs)
+            .where(
+                ai_work_runs.c.tenant_id == self.tenant_id,
+                ai_work_runs.c.id == work_run_id,
+            )
+            .values(external_run_id=external_run_id, updated_at=func.now())
+            .returning(
+                ai_work_runs.c.id,
+                ai_work_runs.c.status,
+                ai_work_runs.c.work_type,
+                ai_work_runs.c.resource_type,
+                ai_work_runs.c.resource_id,
+                ai_work_runs.c.external_run_id,
+                ai_work_runs.c.created_at,
+                ai_work_runs.c.updated_at,
+            )
+        )
+        return dict(result.mappings().one())
+
     async def create_work_run(
         self,
         *,
@@ -1393,6 +1443,109 @@ class TenantKnowledgeRepository:
             )
             await unit.replace_source_chunks(source_id, chunks, embeddings)
             return row
+
+    async def create_pending_knowledge_source(
+        self,
+        tenant_id: str,
+        values: Mapping[str, Any],
+        *,
+        source_id: UUID,
+        work_run_id: UUID,
+        subject: str,
+        idempotency_key: str,
+        input_hash: str,
+    ) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+        async with self.transaction(tenant_id) as unit:
+            source = await unit.create_record(
+                "knowledge-sources",
+                record_id=source_id,
+                values=values,
+                subject=subject,
+            )
+            run = await unit.create_work_run(
+                run_id=work_run_id,
+                source_id=source_id,
+                subject=subject,
+                idempotency_key=idempotency_key,
+                input_hash=input_hash,
+            )
+            await unit.append_audit_event(
+                subject=subject,
+                action="knowledge_source.ingestion_queued",
+                entity_id=source_id,
+                work_run_id=work_run_id,
+                detail={"source_name": source["name"]},
+            )
+            return source, run
+
+    async def set_ingestion_external_run(
+        self, tenant_id: str, work_run_id: UUID, external_run_id: str
+    ) -> Mapping[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            return await unit.set_work_run_external_id(
+                work_run_id, external_run_id
+            )
+
+    async def fail_ingestion_submission(
+        self,
+        tenant_id: str,
+        source_id: UUID,
+        work_run_id: UUID,
+        error_detail: str,
+    ) -> None:
+        async with self.transaction(tenant_id) as unit:
+            await unit.mark_ingestion_submission_failed(
+                source_id, work_run_id, error_detail
+            )
+
+    async def ingestion_status(
+        self, tenant_id: str, source_id: UUID
+    ) -> dict[str, Any] | None:
+        async with self.transaction(tenant_id) as unit:
+            source_result = await unit.session.execute(
+                select(
+                    knowledge_sources.c.id,
+                    knowledge_sources.c.status,
+                    _chunk_count(),
+                ).where(
+                    knowledge_sources.c.tenant_id == tenant_id,
+                    knowledge_sources.c.id == source_id,
+                )
+            )
+            source = source_result.mappings().one_or_none()
+            if source is None:
+                return None
+            run_result = await unit.session.execute(
+                select(
+                    ai_work_runs.c.id,
+                    ai_work_runs.c.status,
+                    ai_work_runs.c.external_run_id,
+                    ai_work_runs.c.progress,
+                    ai_work_runs.c.error_code,
+                    ai_work_runs.c.error_detail,
+                    ai_work_runs.c.started_at,
+                    ai_work_runs.c.completed_at,
+                    ai_work_runs.c.created_at,
+                    ai_work_runs.c.updated_at,
+                )
+                .where(
+                    ai_work_runs.c.tenant_id == tenant_id,
+                    ai_work_runs.c.resource_type == "knowledge_sources",
+                    ai_work_runs.c.resource_id == source_id,
+                    ai_work_runs.c.work_type == "knowledge_ingestion",
+                )
+                .order_by(ai_work_runs.c.created_at.desc())
+                .limit(1)
+            )
+            run = run_result.mappings().one_or_none()
+        return {
+            "status": source["status"],
+            "chunk_count": int(source["chunk_count"] or 0),
+            "work_run": dict(run) if run else None,
+            "latest_error": (
+                run["error_detail"] if run and run["error_detail"] else None
+            ),
+        }
 
     async def update_record(
         self,

@@ -1,5 +1,9 @@
 import json
+from datetime import datetime, timezone
+from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -39,34 +43,57 @@ def test_knowledge_source_request_models_use_conservative_defaults():
 
 
 @pytest.mark.asyncio
-async def test_upload_extracts_chunks_and_persists_document_metadata():
+async def test_upload_stages_pending_source_without_extraction_or_embedding(monkeypatch):
     captured = {}
+    staged = Path("data/knowledge-uploads/test-upload.md").absolute()
 
     class Repository:
-        async def create_knowledge_source_with_chunks(
-            self, tenant_id, values, chunks, embeddings, subject
+        async def create_pending_knowledge_source(
+            self, tenant_id, values, **kwargs
         ):
             captured.update(
                 tenant_id=tenant_id,
                 values=values,
-                chunks=chunks,
-                embeddings=embeddings,
-                subject=subject,
+                **kwargs,
             )
-            return values | {"id": uuid4()}
+            source = values | {"id": kwargs["source_id"]}
+            run = {
+                "id": kwargs["work_run_id"],
+                "status": "queued",
+                "resource_id": kwargs["source_id"],
+            }
+            return source, run
 
-    class EmbeddingModel:
-        dimensions = 768
-        provider = "test"
-        model_name = "test-embed"
+        async def set_ingestion_external_run(
+            self, tenant_id, work_run_id, external_run_id
+        ):
+            captured["external_run_id"] = external_run_id
+            return {
+                "id": work_run_id,
+                "status": "queued",
+                "external_run_id": external_run_id,
+            }
 
-        def encode(self, chunks, **_kwargs):
-            return [[1.0] + [0.0] * 767 for _ in chunks]
+    extractor = Mock(name="extractor")
+    embedding = Mock(name="embedding_model")
+    submit = Mock(return_value="dagster-run-1")
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.extract_uploaded_text",
+        extractor,
+    )
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.stage_upload",
+        lambda *_args, **_kwargs: staged,
+    )
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.trigger_knowledge_ingestion",
+        submit,
+    )
 
     service = TenantKnowledgeService(
         repository=Repository(),
         overview_cache=SimpleNamespace(),
-        embedding_model=EmbeddingModel(),
+        embedding_model=embedding,
     )
     result = await service.upload_knowledge_source(
         identity(),
@@ -78,14 +105,89 @@ async def test_upload_extracts_chunks_and_persists_document_metadata():
 
     assert captured["tenant_id"] == "enterprise"
     assert captured["values"]["approval_status"] == "draft"
-    assert captured["values"]["status"] == "active"
+    assert captured["values"]["status"] == "pending"
     assert captured["values"]["visibility_scope"] == "internal"
     assert captured["values"]["source_type"] == "uploaded_document"
     assert captured["values"]["metadata"]["document"]["file_name"] == "strategy.md"
-    assert captured["values"]["metadata"]["document"]["chunk_count"] >= 1
-    assert len(captured["chunks"]) == len(captured["embeddings"])
-    assert len(captured["embeddings"][0]) == 768
-    assert result["name"] == "Strategy"
+    assert captured["values"]["metadata"]["document"]["chunk_count"] == 0
+    assert captured["values"]["metadata"]["document"]["staged_path"] == str(staged)
+    assert extractor.call_count == 0
+    assert embedding.encode.call_count == 0
+    submit.assert_called_once()
+    assert result["source"]["name"] == "Strategy"
+    assert result["work_run"]["external_run_id"] == "dagster-run-1"
+    assert result["dagster_run_id"] == "dagster-run-1"
+
+
+@pytest.mark.asyncio
+async def test_retry_queues_same_staged_file_as_new_dagster_run(monkeypatch):
+    source_id = uuid4()
+    staged_path = "data/knowledge-uploads/source-run.txt"
+    created_runs = []
+
+    source = {
+        "id": source_id,
+        "name": "Board brief",
+        "status": "failed",
+        "approval_status": "draft",
+        "checksum_sha256": "0" * 64,
+        "updated_at": datetime.now(timezone.utc),
+        "metadata": {
+            "document": {
+                "staged_path": staged_path,
+                "file_name": "brief.txt",
+            }
+        },
+    }
+
+    class Unit:
+        async def lock_source(self, requested_id):
+            assert requested_id == source_id
+            return source
+
+        async def mark_source_pending(self, requested_id, **_kwargs):
+            assert requested_id == source_id
+
+        async def create_work_run(self, **kwargs):
+            created_runs.append(kwargs)
+            return {"id": kwargs["run_id"], "status": "queued"}
+
+        async def append_audit_event(self, **_kwargs):
+            pass
+
+    class Repository:
+        @asynccontextmanager
+        async def transaction(self, _tenant_id):
+            yield Unit()
+
+        async def set_ingestion_external_run(
+            self, _tenant_id, run_id, external_run_id
+        ):
+            return {
+                "id": run_id,
+                "status": "queued",
+                "external_run_id": external_run_id,
+            }
+
+    submit = Mock(return_value="dagster-retry-1")
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.staged_upload_path",
+        lambda path: Path(path).absolute(),
+    )
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.trigger_knowledge_ingestion",
+        submit,
+    )
+
+    service = TenantKnowledgeService(
+        repository=Repository(), overview_cache=SimpleNamespace()
+    )
+    result = await service.retry_ingestion(identity(), source_id)
+
+    assert len(created_runs) == 1
+    assert submit.call_args.kwargs["staged_path"].endswith(staged_path)
+    assert str(created_runs[0]["run_id"]) == submit.call_args.kwargs["work_run_id"]
+    assert result["work_run"]["external_run_id"] == "dagster-retry-1"
 
 
 @pytest.mark.asyncio
@@ -136,7 +238,17 @@ def test_upload_route_accepts_file_and_single_json_metadata_field(monkeypatch):
             content=content,
             metadata=metadata,
         )
-        return {"id": str(uuid4()), "name": metadata["name"], "status": "pending"}
+        source_id = str(uuid4())
+        work_run_id = str(uuid4())
+        return {
+            "source": {
+                "id": source_id,
+                "name": metadata["name"],
+                "status": "pending",
+            },
+            "work_run": {"id": work_run_id, "status": "queued"},
+            "dagster_run_id": "dagster-1",
+        }
 
     async def invalidate(_tenant_id):
         pass
@@ -166,10 +278,93 @@ def test_upload_route_accepts_file_and_single_json_metadata_field(monkeypatch):
         },
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert captured["filename"] == "brief.txt"
     assert captured["content_type"] == "text/plain"
     assert captured["metadata"]["owner_unit"] == "Board Office"
+    assert response.json()["source"]["status"] == "pending"
+    assert response.json()["work_run"]["status"] == "queued"
+
+
+def test_ingestion_status_route_returns_latest_run_and_error(monkeypatch):
+    source_id = uuid4()
+    expected = {
+        "status": "failed",
+        "chunk_count": 0,
+        "work_run": {
+            "id": str(uuid4()),
+            "status": "failed",
+            "external_run_id": "dagster-1",
+        },
+        "latest_error": "parse failed",
+    }
+
+    async def ingestion_status(identity_value, requested_source_id):
+        assert identity_value.tenant_id == "enterprise"
+        assert requested_source_id == source_id
+        return expected
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.ingestion_status",
+        ingestion_status,
+    )
+    response = TestClient(_app_for({
+        "tenant_id": "enterprise",
+        "subject": "director@example.test",
+        "roles": ["leo-admin", "Director"],
+    })).get(
+        f"/api/v1/tenant-knowledge/knowledge-sources/{source_id}/ingestion-status"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_ingestion_events_replays_terminal_redis_state(monkeypatch):
+    source_id = uuid4()
+    terminal = json.dumps({
+        "source_id": str(source_id),
+        "work_run_id": str(uuid4()),
+        "status": "active",
+        "chunk_count": 3,
+    })
+
+    async def ingestion_status(_identity, _source_id):
+        return {
+            "status": "active",
+            "chunk_count": 3,
+            "work_run": None,
+            "latest_error": None,
+        }
+
+    class RedisClient:
+        async def get(self, _key):
+            return terminal
+
+    @asynccontextmanager
+    async def subscribe(_source_id):
+        yield RedisClient(), SimpleNamespace()
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.ingestion_status",
+        ingestion_status,
+    )
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.subscribe_knowledge_ingestion_events",
+        subscribe,
+    )
+    response = TestClient(_app_for({
+        "tenant_id": "enterprise",
+        "subject": "director@example.test",
+        "roles": ["leo-admin", "Director"],
+    })).get(
+        f"/api/v1/tenant-knowledge/knowledge-sources/{source_id}/ingestion-events"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert '"status":"active"' in response.text
+    assert '"chunk_count":3' in response.text
 
 
 def test_sales_cannot_manage_sources_even_with_custom_manage_grant(monkeypatch):
