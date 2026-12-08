@@ -1,13 +1,21 @@
 import logging
+import re
 from pathlib import Path
-from fastapi import APIRouter
-from fastapi.responses import FileResponse, JSONResponse
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
 from main_config import RESOURCES_DIR
 
 logger = logging.getLogger("leobot-assets")
 
 router = APIRouter()
 ICONS_DIR = Path(RESOURCES_DIR) / "icons"
+SURVEY_MARKDOWN_DIR = Path(RESOURCES_DIR) / "markdown"
+SURVEY_FORM_PATTERN = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9._-]*\.md",
+    re.IGNORECASE,
+)
 
 
 def serve_file(path: Path, media_type: str, name: str):
@@ -16,6 +24,33 @@ def serve_file(path: Path, media_type: str, name: str):
         return FileResponse(path, media_type=media_type)
     logger.warning(f"⚠️ Missing asset: {name} at {path}")
     return JSONResponse(status_code=404, content={"error": f"{name} not found"})
+
+
+@router.get("/survey", response_class=HTMLResponse)
+async def survey(
+    request: Request,
+    form: str = Query("leobot-survey.md", max_length=255),
+):
+    """Render a survey using a Markdown form from the resources directory."""
+    if SURVEY_FORM_PATTERN.fullmatch(form) is None:
+        raise HTTPException(status_code=400, detail="Invalid survey form.")
+
+    form_path = SURVEY_MARKDOWN_DIR / form
+    if (
+        not form_path.is_file()
+        or form_path.resolve().parent != SURVEY_MARKDOWN_DIR.resolve()
+    ):
+        raise HTTPException(status_code=404, detail="Survey form not found.")
+
+    survey_url = request.url_for("resources", path=f"markdown/{form}")
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "survey/preview.html",
+        {
+            "survey_id": form_path.stem,
+            "survey_url": survey_url.path,
+        },
+    )
 
 
 @router.get("/favicon.ico")

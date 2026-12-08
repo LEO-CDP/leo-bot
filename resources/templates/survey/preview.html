@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEO Enterprise AI Survey</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
+    <script src="/resources/js/survey.js" defer></script>
+    <style>
+        body {
+            background: #f5f7fa;
+            font-family: Inter, system-ui, sans-serif;
+        }
+
+        .option:has(input:checked) {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .option {
+            cursor: pointer;
+        }
+
+        .step.active {
+            animation: appear .2s ease;
+        }
+
+        @keyframes appear {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+
+<body
+    class="p-4 md:p-8"
+    data-survey-url="{{ survey_url }}"
+    data-survey-id="{{ survey_id }}"
+>
+    <div class="max-w-3xl mx-auto">
+        <header class="bg-slate-900 text-white rounded-2xl p-7 mb-6">
+            <div class="font-bold text-xl mb-5">LEO ENTERPRISE AI</div>
+            <h1 id="surveyTitle" class="text-2xl font-bold">
+                Business Needs Assessment
+            </h1>
+            <p id="surveyDescription" class="text-slate-300 mt-3 text-sm"></p>
+        </header>
+
+        <main class="bg-white border rounded-2xl p-5 md:p-8">
+            <div id="surveyError"
+                 class="hidden mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+                 role="alert"></div>
+
+            <div class="mb-7">
+                <div class="flex justify-between text-sm mb-2">
+                    <span id="progressLabel"></span>
+                    <span id="progressPercent"></span>
+                </div>
+                <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="progressBar"
+                         class="h-full bg-blue-600 transition-all"></div>
+                </div>
+            </div>
+
+            <form id="surveyForm">
+                <div id="surveyContent"></div>
+
+                <div class="flex justify-between mt-8 pt-6 border-t">
+                    <button type="button" id="prevBtn"
+                            class="px-5 py-3 border rounded-xl text-sm disabled:opacity-50"
+                            disabled>
+                        Quay lại
+                    </button>
+                    <button type="button" id="nextBtn"
+                            class="px-6 py-3 bg-blue-600 text-white rounded-xl text-sm"
+                            disabled>
+                        Tiếp theo →
+                    </button>
+                    <button type="submit" id="submitBtn"
+                            class="hidden px-6 py-3 bg-emerald-600 text-white rounded-xl text-sm"
+                            disabled>
+                        Gửi khảo sát
+                    </button>
+                </div>
+            </form>
+        </main>
+    </div>
+</body>
+</html>
