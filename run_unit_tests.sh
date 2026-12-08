@@ -13,16 +13,13 @@ YELLOW="\033[1;33m"
 RED="\033[1;31m"
 NC="\033[0m"
 
-if [[ -x "env/bin/python" ]]; then
-  PYTHON="env/bin/python"
-else
-  PYTHON="$(command -v python3 || true)"
-  if [[ -z "$PYTHON" ]]; then
-    echo -e "${RED}❌ No Python found (expected env/bin/python or python3).${NC}"
-    exit 1
-  fi
-  echo -e "${YELLOW}⚠️  env/bin/python not found, using ${PYTHON}.${NC}"
+VENV_ACTIVATE="$SCRIPT_DIR/env/bin/activate"
+if [[ ! -f "$VENV_ACTIVATE" || ! -x "$SCRIPT_DIR/env/bin/python" ]]; then
+  echo -e "${RED}❌ Python virtual environment not found at $SCRIPT_DIR/env.${NC}" >&2
+  exit 1
 fi
+# shellcheck disable=SC1090
+source "$VENV_ACTIVATE"
 
 # Run the whole tests/ folder unless a test path was passed explicitly.
 PYTEST_TARGET=(tests)
@@ -34,7 +31,7 @@ for arg in "$@"; do
 done
 
 echo -e "${GREEN}🧪 Running Python tests...${NC}"
-"$PYTHON" -m pytest "${PYTEST_TARGET[@]}" --continue-on-collection-errors "$@"
+python -m pytest "${PYTEST_TARGET[@]}" --continue-on-collection-errors "$@"
 PY_STATUS=$?
 
 JS_STATUS=0

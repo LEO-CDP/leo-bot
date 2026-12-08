@@ -76,6 +76,9 @@ elif [[ ! -f "$VENV_PATH/bin/activate" ]]; then
   exit 1
 fi
 
+# shellcheck disable=SC1091
+source env/bin/activate
+
 PYTHON_MINOR="$("$VENV_PATH/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 if [[ "$PYTHON_MINOR" != "3.12" ]]; then
   echo "Python 3.12 is required; $VENV_PATH uses Python $PYTHON_MINOR." >&2

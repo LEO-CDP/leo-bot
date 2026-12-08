@@ -106,6 +106,9 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert 'from sqlalchemy.ext.asyncio import create_async_engine' in production
     assert "Installing missing SQLAlchemy asyncio/runtime dependencies..." in production
     assert 'find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete' in production
+    assert production.index("source env/bin/activate") < production.index(
+        'echo "Using Python $PYTHON_MINOR."'
+    )
     assert production.index(
         'bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh"'
     ) < production.index('echo "Starting Dagster cluster')
@@ -115,6 +118,31 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert execution.index("git pull --quiet") < execution.index("wait_for_postgres")
     assert execution.index("wait_for_postgres") < execution.index('uvicorn "${UVICORN_ARGS[@]}"')
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
+
+
+def test_python_shell_entrypoints_activate_repo_virtual_environment():
+    activation_scripts = (
+        "start_app.sh",
+        "dev_start.sh",
+        "start-seeding-data.sh",
+        "start_dagster.sh",
+        "run_unit_tests.sh",
+    )
+
+    for script_name in activation_scripts:
+        script = (ROOT / script_name).read_text()
+        assert "source " in script and "bin/activate" in script
+
+    assert 'PYTHON="$(command -v python3 || true)"' not in (
+        ROOT / "run_unit_tests.sh"
+    ).read_text()
+    seeding = (ROOT / "start-seeding-data.sh").read_text()
+    assert "SEED_PYTHON=\"python3\"" not in seeding
+    assert "\n  python3 " not in seeding
+    dagster = (ROOT / "start_dagster.sh").read_text()
+    assert "command -v dagster" not in dagster
+    assert "command -v dagster-webserver" not in dagster
+    assert "command -v dagster-daemon" not in dagster
 
 
 def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
@@ -144,6 +172,11 @@ def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
     project = tmp_path / "leo-bot"
     (project / "sql_scripts").mkdir(parents=True)
     (project / "data_seeding").mkdir()
+    (project / "env/bin").mkdir(parents=True)
+    (project / "env/bin/activate").write_text("")
+    fake_python = project / "env/bin/python"
+    fake_python.write_text("#!/bin/sh\nexit 0\n")
+    fake_python.chmod(0o755)
     script = project / "start-seeding-data.sh"
     script.write_text((ROOT / "start-seeding-data.sh").read_text())
     script.chmod(0o755)

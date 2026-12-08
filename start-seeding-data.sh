@@ -5,6 +5,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$SCRIPT_DIR"
+cd "$PROJECT_ROOT"
+
+VENV_ACTIVATE="$PROJECT_ROOT/env/bin/activate"
+if [[ ! -f "$VENV_ACTIVATE" || ! -x "$PROJECT_ROOT/env/bin/python" ]]; then
+  echo "❌ Python virtual environment not found at $PROJECT_ROOT/env." >&2
+  echo "Create it with ./start_app.sh before running this script." >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+source "$VENV_ACTIVATE"
+
 ENV_FILE="$PROJECT_ROOT/.env"
 SCHEMA_FILE="$PROJECT_ROOT/sql_scripts/leo360_schema.sql"
 CLEAR_DATA_FILE="$PROJECT_ROOT/sql_scripts/clear_all_data.sql"
@@ -106,7 +117,7 @@ if [[ "$CLEAR_ALL" == true && ! -f "$CLEAR_DATA_FILE" ]]; then
 fi
 
 admin_database_url() {
-  python3 - "$DATABASE_URL" <<'PY'
+  python - "$DATABASE_URL" <<'PY'
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import sys
 
@@ -242,13 +253,8 @@ if [[ "$DEMO_REAL_ESTATE" == true ]]; then
   apply_sql_file "$REAL_ESTATE_SEED_FILE"
   EMBEDDING_SEED_SCRIPT="$PROJECT_ROOT/data_seeding/embed_real_estate_seed.py"
   if [[ -f "$EMBEDDING_SEED_SCRIPT" ]]; then
-    if [[ -x "$PROJECT_ROOT/env/bin/python" ]]; then
-      SEED_PYTHON="$PROJECT_ROOT/env/bin/python"
-    else
-      SEED_PYTHON="python3"
-    fi
     echo "🧠 Generating semantic embeddings for seeded knowledge..."
-    "$SEED_PYTHON" -m data_seeding.embed_real_estate_seed \
+    python -m data_seeding.embed_real_estate_seed \
       --tenant "$REAL_ESTATE_TENANT_ID"
   fi
 

@@ -5,6 +5,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+VENV_ACTIVATE="$SCRIPT_DIR/env/bin/activate"
+if [[ ! -f "$VENV_ACTIVATE" || ! -x "$SCRIPT_DIR/env/bin/python" ]]; then
+  echo "Python virtual environment not found at $SCRIPT_DIR/env." >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+source "$VENV_ACTIVATE"
+
 MODE="dev"
 SCRIPT_ARGS=()
 PGSQL_ARGS=()
@@ -28,12 +36,9 @@ echo "Starting PostgreSQL and ensuring TARGET_DB is available."
 bash "$PGSQL_SCRIPT" "${PGSQL_ARGS[@]}"
 
 DAGSTER_BIN="$SCRIPT_DIR/env/bin/dagster"
-if [[ ! -x "$DAGSTER_BIN" ]]; then
-  DAGSTER_BIN="$(command -v dagster || true)"
-fi
 
-if [[ -z "$DAGSTER_BIN" || ! -x "$DAGSTER_BIN" ]]; then
-  echo "Dagster is not installed in env/bin or on PATH." >&2
+if [[ ! -x "$DAGSTER_BIN" ]]; then
+  echo "Dagster is not installed in env/bin." >&2
   echo "Install project requirements, then run this script again." >&2
   exit 1
 fi
@@ -43,21 +48,14 @@ if [[ "$MODE" == "dev" ]]; then
 fi
 
 DAGSTER_WEBSERVER_BIN="$SCRIPT_DIR/env/bin/dagster-webserver"
-if [[ ! -x "$DAGSTER_WEBSERVER_BIN" ]]; then
-  DAGSTER_WEBSERVER_BIN="$(command -v dagster-webserver || true)"
-fi
-
 DAGSTER_DAEMON_BIN="$SCRIPT_DIR/env/bin/dagster-daemon"
-if [[ ! -x "$DAGSTER_DAEMON_BIN" ]]; then
-  DAGSTER_DAEMON_BIN="$(command -v dagster-daemon || true)"
-fi
 
-if [[ -z "$DAGSTER_WEBSERVER_BIN" || ! -x "$DAGSTER_WEBSERVER_BIN" ]]; then
-  echo "dagster-webserver is not installed in env/bin or on PATH." >&2
+if [[ ! -x "$DAGSTER_WEBSERVER_BIN" ]]; then
+  echo "dagster-webserver is not installed in env/bin." >&2
   exit 1
 fi
-if [[ -z "$DAGSTER_DAEMON_BIN" || ! -x "$DAGSTER_DAEMON_BIN" ]]; then
-  echo "dagster-daemon is not installed in env/bin or on PATH." >&2
+if [[ ! -x "$DAGSTER_DAEMON_BIN" ]]; then
+  echo "dagster-daemon is not installed in env/bin." >&2
   exit 1
 fi
 
