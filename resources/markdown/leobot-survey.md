@@ -374,11 +374,13 @@
 ### H1. Tên doanh nghiệp
 - type: text
 - required: true
+- maps_to: company_name
 - placeholder: Nhập tên doanh nghiệp
 
 ### H2. Người phụ trách khảo sát
 - type: text
 - required: true
+- maps_to: respondent_name
 - placeholder: Họ và tên
 
 ### H3. Chức vụ / Phòng ban
@@ -389,11 +391,13 @@
 ### H4. Email liên hệ
 - type: email
 - required: true
+- maps_to: respondent_email
 - placeholder: name@company.com
 
 ### H5. Số điện thoại
 - type: tel
 - required: false
+- maps_to: respondent_phone
 - placeholder: Nhập số điện thoại
 
 ### H6. Ghi chú hoặc yêu cầu bổ sung

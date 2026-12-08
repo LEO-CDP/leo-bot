@@ -1,11 +1,13 @@
 import logging
 import re
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from main_config import RESOURCES_DIR
+from leoai.db_utils import DEFAULT_TENANT_ID
 
 logger = logging.getLogger("leobot-assets")
 
@@ -49,6 +51,34 @@ async def survey(
         {
             "survey_id": form_path.stem,
             "survey_url": survey_url.path,
+        },
+    )
+
+
+@router.get("/survey/{code}", response_class=HTMLResponse)
+async def published_survey(
+    request: Request,
+    code: str,
+):
+    if (
+        not code
+        or len(code) > 120
+        or not all(character.isalnum() or character in "-_" for character in code)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid survey code.")
+    tenant = request.query_params.get("tenant", DEFAULT_TENANT_ID)
+    if not 1 <= len(tenant) <= 50:
+        raise HTTPException(status_code=422, detail="Invalid survey tenant.")
+    survey_url = request.url_for("resources", path="js/survey.js")
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "survey/preview.html",
+        {
+            "survey_id": code,
+            "survey_api_url": (
+                f"/api/v1/public/surveys/{code}?{urlencode({'tenant': tenant})}"
+            ),
+            "survey_url": str(survey_url.path),
         },
     )
 

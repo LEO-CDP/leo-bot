@@ -76,7 +76,7 @@
             "enterprise-chat", "work-runs", "overview", "executive-brief",
             "investment-pipeline", "project-performance", "legal-entities",
             "projects", "units", "opportunities", "metrics",
-            "knowledge-sources", "audit-events", "user-management"
+            "knowledge-sources", "surveys", "audit-events", "user-management"
           ],
           agents: ["projects_inventory", "investment_deals", "legal_entities", "business_kpis"]
         },
@@ -84,7 +84,7 @@
           views: [
             "enterprise-chat", "work-runs", "overview", "executive-brief",
             "investment-pipeline", "project-performance", "projects", "units",
-            "opportunities", "metrics", "knowledge-sources", "audit-events"
+            "opportunities", "metrics", "knowledge-sources", "surveys", "audit-events"
           ],
           agents: ["projects_inventory", "investment_deals", "business_kpis"]
         },
@@ -92,7 +92,7 @@
           views: [
             "enterprise-chat", "work-runs", "overview", "executive-brief",
             "project-performance", "projects", "units", "metrics",
-            "knowledge-sources"
+            "knowledge-sources", "surveys"
           ],
           agents: ["projects_inventory", "business_kpis"]
         }
@@ -108,15 +108,17 @@
         ["opportunities", "investmentOpportunities", "bi-bullseye"],
         ["metrics", "kpiCatalog", "bi-bar-chart-line"],
         ["knowledge-sources", "knowledgeSources", "bi-journal-check"],
+        ["surveys", "surveys", "bi-ui-checks-grid"],
         ["work-runs", "workflows", "bi-diagram-3"],
         ["audit-events", "auditLog", "bi-clipboard-data"],
-        ["user-management", "userManagement", "bi-people-gear"]
+        ["user-management", "userManagement", "bi-person-gear"]
       ];
       const rolePermissionPreset = (role) => Object.fromEntries(
         permissionEntities.map(([entity]) => {
           const view = roleCapabilities[role]?.views.includes(entity) ?? false;
           const manage = view && (
             (entity === "knowledge-sources" && ["CEO", "Director"].includes(role))
+            || (entity === "surveys" && ["CEO", "Director"].includes(role))
             || (entity === "user-management" && role === "CEO")
           );
           return [entity, {view, manage}];
@@ -561,27 +563,41 @@
         table.classList.add("d-none");
         try {
           state.users = await api("/api/v1/dashboard-users");
-          $("user-management-body").innerHTML = state.users.map(user => `
+          $("user-management-body").innerHTML = state.users.map(user => {
+            const initials = user.display_name
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(-2)
+              .map(part => part[0])
+              .join("")
+              .toUpperCase();
+            return `
             <tr>
               <td>
-                <strong>${escapeHtml(user.display_name)}</strong>
-                <div class="small text-secondary">${escapeHtml(user.email)}</div>
+                <div class="user-management-person">
+                  <span class="user-management-avatar" aria-hidden="true">${escapeHtml(initials || "—")}</span>
+                  <div class="min-w-0">
+                    <strong>${escapeHtml(user.display_name)}</strong>
+                    <div class="small text-secondary text-truncate">${escapeHtml(user.email)}</div>
+                  </div>
+                </div>
               </td>
-              <td>${escapeHtml(user.username)}</td>
-              <td><span class="badge text-bg-light border">${escapeHtml(user.role)}</span></td>
+              <td><span class="user-management-username"><i class="bi bi-at" aria-hidden="true"></i>${escapeHtml(user.username)}</span></td>
+              <td><span class="badge user-management-role"><i class="bi bi-person-badge me-1" aria-hidden="true"></i>${escapeHtml(user.role)}</span></td>
               <td>
                 <span class="badge ${user.is_active ? "text-bg-success" : "text-bg-secondary"}">
+                  <i class="bi ${user.is_active ? "bi-check-circle" : "bi-dash-circle"} me-1" aria-hidden="true"></i>
                   ${escapeHtml(t(user.is_active ? "active" : "inactive"))}
                 </span>
               </td>
               <td class="text-end">
-                <button class="btn btn-sm btn-light border" type="button"
-                  data-edit-dashboard-user="${user.id}">
-                  <i class="bi bi-pencil" aria-hidden="true"></i>
-                  <span class="visually-hidden">${escapeHtml(t("editUser"))}</span>
+                <button class="btn btn-sm btn-outline-secondary user-management-edit" type="button"
+                  data-edit-dashboard-user="${user.id}" title="${escapeHtml(t("editUser"))}">
+                  <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>${escapeHtml(t("editUser"))}
                 </button>
               </td>
-            </tr>`).join("");
+            </tr>`;
+          }).join("");
           table.classList.remove("d-none");
           status.classList.add("d-none");
           $("user-management-body").querySelectorAll("[data-edit-dashboard-user]")
@@ -1625,7 +1641,7 @@
         const requestedView = (
           moduleConfig[view]
           || executiveConfig[view]
-          || ["overview", "enterprise-chat", "user-management"].includes(view)
+          || ["overview", "enterprise-chat", "user-management", "surveys"].includes(view)
         )
           ? view
           : "overview";
@@ -1646,9 +1662,11 @@
           if (active) link.setAttribute("aria-current", "page");
           else link.removeAttribute("aria-current");
         });
+        syncNavigationGroups();
         const isList = accessAllowed && Boolean(moduleConfig[state.view]);
         const isExecutive = accessAllowed && Boolean(executiveConfig[state.view]);
         const isEnterpriseChat = accessAllowed && state.view === "enterprise-chat";
+        const isSurvey = accessAllowed && state.view === "surveys";
         document.body.classList.toggle("enterprise-chat-active", isEnterpriseChat);
         $("user-management-view").classList.toggle(
           "d-none",
@@ -1656,17 +1674,20 @@
         );
         $("access-restricted-view").classList.toggle("d-none", accessAllowed);
         $("access-restricted-role").textContent = t("accessRestrictedRole", {role: state.role});
-        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || state.view === "user-management");
+        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isSurvey || state.view === "user-management");
         $("overview-view").classList.toggle("d-none", !accessAllowed || state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
         $("executive-view").classList.toggle("d-none", !isExecutive);
         $("enterprise-chat-view").classList.toggle("d-none", !isEnterpriseChat);
+        $("survey-management-view").classList.toggle("d-none", !isSurvey);
         const title = state.view === "overview"
           ? t("tenantKnowledge")
           : isEnterpriseChat
             ? t("aiAgents")
           : state.view === "user-management"
             ? t("userManagement")
+          : isSurvey
+            ? t("surveys")
           : (moduleConfig[state.view]
             ? moduleTitle(moduleConfig[state.view])
             : executiveConfig[state.view]
@@ -1684,6 +1705,8 @@
             ? t("enterpriseChatDescription")
           : state.view === "user-management"
             ? t("userManagementDescription")
+          : isSurvey
+            ? t("surveysDescription")
           : (moduleConfig[state.view]
             ? moduleDescription(moduleConfig[state.view])
             : executiveConfig[state.view]
@@ -1704,6 +1727,13 @@
           loadExecutiveWorkspace();
         } else if (state.view === "user-management") {
           loadDashboardUsers();
+        } else if (isSurvey) {
+          window.LeoSurveyManagement?.show({
+            sessionId,
+            role: state.role,
+            tenantId: document.body.dataset.tenantId,
+            canManage: effectivePermissions().surveys?.manage === true,
+          });
         } else if (!isEnterpriseChat) {
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
@@ -2144,6 +2174,13 @@
         if (open) $("sidebar-close").focus();
       }
 
+      function syncNavigationGroups() {
+        document.querySelectorAll("[data-nav-toggle]").forEach(button => {
+          const children = document.getElementById(button.getAttribute("aria-controls"));
+          button.classList.toggle("active", Boolean(children?.querySelector(".active")));
+        });
+      }
+
       function renderConnectionState(online) {
         const stateElement = $("connection-state");
         stateElement.replaceChildren();
@@ -2243,11 +2280,13 @@
       jQuery("#identity-modal").on("shown.bs.modal", function () {
         jQuery(this).find(".btn-close").trigger("focus");
       });
-      $("tenant-nav-toggle").addEventListener("click", () => {
-        const button = $("tenant-nav-toggle");
-        const collapsed = button.getAttribute("aria-expanded") === "true";
-        button.setAttribute("aria-expanded", collapsed ? "false" : "true");
-        $("tenant-nav-children").classList.toggle("is-collapsed", collapsed);
+      document.querySelectorAll("[data-nav-toggle]").forEach(button => {
+        button.addEventListener("click", () => {
+          const collapsed = button.getAttribute("aria-expanded") === "true";
+          const children = document.getElementById(button.getAttribute("aria-controls"));
+          button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+          children.classList.toggle("is-collapsed", collapsed);
+        });
       });
       document.addEventListener("keydown", event => {
         if (event.key === "Escape" && $("sidebar").classList.contains("show")) {

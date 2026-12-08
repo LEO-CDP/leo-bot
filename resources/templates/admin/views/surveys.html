@@ -1,0 +1,232 @@
+<section id="survey-management-view" class="d-none" aria-labelledby="survey-management-title">
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
+    <div>
+      <h2 id="survey-management-title" class="h4 mb-1">Survey Management</h2>
+      <p class="text-secondary mb-0">Create, manage and analyze surveys to collect business needs, customer insights and cost assessment.</p>
+    </div>
+    <button id="survey-create-button" class="btn btn-primary" type="button">
+      <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Create Survey
+    </button>
+  </div>
+
+  <ul class="nav nav-tabs survey-management-tabs mb-4" role="tablist">
+    <li class="nav-item"><button class="nav-link active" type="button" data-survey-tab="surveys">Surveys</button></li>
+    <li class="nav-item"><button class="nav-link" type="button" data-survey-tab="responses">Responses</button></li>
+    <li class="nav-item"><button class="nav-link" type="button" data-survey-tab="templates">Templates</button></li>
+    <li class="nav-item"><button class="nav-link" type="button" data-survey-tab="analytics">Analytics</button></li>
+    <li class="nav-item"><button class="nav-link" type="button" data-survey-tab="settings">Settings</button></li>
+  </ul>
+
+  <div id="survey-error" class="alert alert-danger d-none" role="alert"></div>
+  <div id="survey-loading" class="py-5 text-center text-secondary d-none">
+    <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+    <div>Loading survey workspace…</div>
+  </div>
+
+  <div data-survey-panel="surveys">
+    <div class="row g-3 mb-4">
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card survey-kpi-card h-100"><div class="card-body">
+          <div class="survey-kpi-icon bg-primary-subtle text-primary"><i class="bi bi-clipboard-check"></i></div>
+          <div class="text-secondary small">Total Surveys</div>
+          <div id="survey-kpi-total" class="h3 mb-0 mt-2">—</div>
+        </div></div>
+      </div>
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card survey-kpi-card h-100"><div class="card-body">
+          <div class="survey-kpi-icon bg-success-subtle text-success"><i class="bi bi-people"></i></div>
+          <div class="text-secondary small">Total Responses</div>
+          <div id="survey-kpi-responses" class="h3 mb-0 mt-2">—</div>
+        </div></div>
+      </div>
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card survey-kpi-card h-100"><div class="card-body">
+          <div class="survey-kpi-icon bg-info-subtle text-info"><i class="bi bi-graph-up-arrow"></i></div>
+          <div class="text-secondary small">Completion Rate</div>
+          <div id="survey-kpi-completion" class="h3 mb-0 mt-2">—</div>
+        </div></div>
+      </div>
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card survey-kpi-card h-100"><div class="card-body">
+          <div class="survey-kpi-icon bg-warning-subtle text-warning"><i class="bi bi-clock-history"></i></div>
+          <div class="text-secondary small">Avg. Completion Time</div>
+          <div id="survey-kpi-duration" class="h3 mb-0 mt-2">—</div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h3 class="h5 mb-1">Surveys</h3>
+          <p class="small text-secondary mb-0">Manage survey definitions, publish to users and track response progress.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <form id="survey-list-filter" class="row g-2 mb-3">
+          <div class="col-12 col-lg">
+            <div class="input-group">
+              <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+              <input id="survey-search" class="form-control" type="search" placeholder="Search surveys by name, code or description…">
+            </div>
+          </div>
+          <div class="col-6 col-lg-auto">
+            <select id="survey-status-filter" class="form-select">
+              <option value="">All status</option>
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+          <div class="col-6 col-lg-auto">
+            <select id="survey-type-filter" class="form-select">
+              <option value="">All types</option>
+              <option value="assessment">Assessment</option>
+              <option value="business">Business</option>
+              <option value="customer">Customer</option>
+              <option value="feedback">Feedback</option>
+              <option value="research">Research</option>
+            </select>
+          </div>
+          <div class="col-12 col-lg-auto">
+            <button class="btn btn-outline-primary w-100" type="submit">Apply</button>
+          </div>
+        </form>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle workspace-table mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Survey Name</th><th>Code</th><th>Type</th><th>Status</th>
+                <th>Responses</th><th>Completion Rate</th><th>Updated At</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="survey-table-body"></tbody>
+          </table>
+        </div>
+        <div id="survey-empty" class="py-5 text-center text-secondary d-none">
+          <i class="bi bi-clipboard-x fs-2 d-block mb-2"></i>
+          No surveys match the selected filters.
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-3">
+          <small id="survey-list-count" class="text-secondary"></small>
+          <div class="btn-group">
+            <button id="survey-page-previous" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-chevron-left"></i></button>
+            <button id="survey-page-next" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-chevron-right"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div data-survey-panel="responses" class="d-none">
+    <div class="panel">
+      <div class="panel-header">
+        <div><h3 class="h5 mb-1">Responses</h3><p class="small text-secondary mb-0">Review submitted answers and raw response data.</p></div>
+        <select id="survey-response-picker" class="form-select survey-toolbar-picker"></select>
+      </div>
+      <div class="panel-body">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle workspace-table mb-0">
+            <thead class="table-light"><tr><th>Response ID</th><th>Respondent</th><th>Email</th><th>Status</th><th>Started At</th><th>Submitted At</th><th>Duration</th><th>Actions</th></tr></thead>
+            <tbody id="survey-responses-body"></tbody>
+          </table>
+        </div>
+        <div id="survey-responses-empty" class="py-5 text-center text-secondary d-none">Select a survey to review responses.</div>
+      </div>
+    </div>
+  </div>
+
+  <div data-survey-panel="templates" class="d-none">
+    <div class="panel panel-body py-5 text-center">
+      <i class="bi bi-layout-text-window-reverse fs-1 text-primary"></i>
+      <h3 class="h5 mt-3">Survey Templates</h3>
+      <p class="text-secondary mb-0">Reusable templates can be created by duplicating a survey from the Surveys tab.</p>
+    </div>
+  </div>
+
+  <div data-survey-panel="analytics" class="d-none">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <select id="survey-analytics-picker" class="form-select survey-toolbar-picker"></select>
+      <button id="survey-report-download" class="btn btn-outline-primary btn-sm" type="button"><i class="bi bi-download me-1"></i>Download report.md</button>
+    </div>
+    <div id="survey-analytics-summary" class="row g-3 mb-4"></div>
+    <div id="survey-question-analytics" class="row g-3"></div>
+  </div>
+
+  <div data-survey-panel="settings" class="d-none">
+    <div class="panel panel-body py-5 text-center">
+      <i class="bi bi-shield-check fs-1 text-primary"></i>
+      <h3 class="h5 mt-3">Survey Security &amp; Governance</h3>
+      <p class="text-secondary mb-0">Tenant isolation, published-version access, Redis rate limiting and audit logging are enabled by the survey API.</p>
+    </div>
+  </div>
+
+  <div class="modal fade" id="survey-editor-modal" tabindex="-1" aria-labelledby="survey-editor-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable survey-editor-dialog">
+      <form id="survey-editor-form" class="modal-content">
+        <div class="modal-header survey-editor-header">
+          <div class="d-flex align-items-start gap-3">
+            <span class="survey-editor-heading-icon" aria-hidden="true"><i class="bi bi-ui-checks-grid"></i></span>
+            <div>
+              <h2 id="survey-editor-title" class="modal-title h5">Create Survey</h2>
+              <p class="small text-secondary mb-0">Define survey details and build questions with Markdown.</p>
+            </div>
+          </div>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body survey-editor-body">
+          <input id="survey-editor-id" type="hidden">
+          <div class="survey-editor-details">
+            <div class="survey-editor-section-heading">
+              <i class="bi bi-card-text" aria-hidden="true"></i>
+              <span>Survey details</span>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-7"><label class="form-label" for="survey-editor-name">Survey Name</label><input id="survey-editor-name" class="form-control" placeholder="e.g. Project buyer needs assessment" required></div>
+              <div class="col-md-5"><label class="form-label" for="survey-editor-code">Code</label><input id="survey-editor-code" class="form-control" placeholder="project-needs-assessment" required pattern="[A-Za-z0-9_-]+"><div class="form-text">Letters, numbers, hyphens and underscores only.</div></div>
+              <div class="col-md-4"><label class="form-label" for="survey-editor-type">Type</label><select id="survey-editor-type" class="form-select"><option value="assessment">Assessment</option><option value="business">Business</option><option value="customer">Customer</option><option value="feedback">Feedback</option><option value="research">Research</option></select></div>
+              <div class="col-md-8"><label class="form-label" for="survey-editor-description">Description <span class="text-secondary fw-normal">(optional)</span></label><input id="survey-editor-description" class="form-control" placeholder="Briefly explain what this survey is for"></div>
+            </div>
+          </div>
+          <div class="survey-editor-workspace">
+            <div class="survey-editor-toolbar">
+              <ul class="nav nav-pills survey-editor-tabs" role="tablist">
+                <li class="nav-item"><button id="survey-source-tab" class="nav-link active" type="button" data-bs-toggle="tab" data-bs-target="#survey-source-panel"><i class="bi bi-code-slash me-1" aria-hidden="true"></i>Markdown Source</button></li>
+                <li class="nav-item"><button id="survey-preview-tab" class="nav-link" type="button" data-bs-toggle="tab" data-bs-target="#survey-preview-panel"><i class="bi bi-eye me-1" aria-hidden="true"></i>Visual Preview</button></li>
+              </ul>
+              <span class="survey-editor-hint"><i class="bi bi-shield-check me-1" aria-hidden="true"></i>Draft is private until published</span>
+            </div>
+            <div class="tab-content survey-editor-tab-content">
+              <div id="survey-source-panel" class="tab-pane fade show active">
+                <textarea id="survey-editor-markdown" class="form-control font-monospace survey-markdown-editor" spellcheck="false" aria-describedby="survey-editor-parse-error" required></textarea>
+                <div id="survey-editor-parse-error" class="survey-editor-parse-error text-danger small" role="alert"></div>
+              </div>
+              <div id="survey-preview-panel" class="tab-pane fade"><div id="survey-editor-preview" class="survey-live-preview"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer survey-editor-footer justify-content-between">
+          <small id="survey-editor-status" class="survey-editor-status text-secondary"><i class="bi bi-pencil-square me-1" aria-hidden="true"></i>Unsaved draft</small>
+          <div class="survey-editor-actions">
+            <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+            <button class="btn btn-outline-primary" id="survey-editor-preview-button" type="button"><i class="bi bi-eye me-1" aria-hidden="true"></i>Preview</button>
+            <button class="btn btn-primary" id="survey-editor-save" type="submit"><i class="bi bi-save me-1" aria-hidden="true"></i>Save Draft</button>
+            <button class="btn btn-success" id="survey-editor-publish" type="button"><i class="bi bi-send-check me-1" aria-hidden="true"></i>Publish</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="survey-response-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title h5">Response Details</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body">
+          <ul class="nav nav-tabs mb-3"><li class="nav-item"><button class="nav-link active" type="button" data-survey-response-mode="formatted">Answers</button></li><li class="nav-item"><button class="nav-link" type="button" data-survey-response-mode="raw">Raw JSON</button></li><li class="nav-item"><button class="nav-link" type="button" data-survey-response-mode="markdown">Markdown</button></li></ul>
+          <div id="survey-response-detail"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

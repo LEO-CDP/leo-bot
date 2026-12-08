@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LEO Enterprise AI Survey</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="/resources/css/survey.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
     <script src="/resources/js/survey.js" defer></script>
     <style>
@@ -36,6 +36,7 @@
 <body
     class="p-4 md:p-8"
     data-survey-url="{{ survey_url }}"
+    data-survey-api-url="{{ survey_api_url | default('') }}"
     data-survey-id="{{ survey_id }}"
 >
     <div class="max-w-3xl mx-auto">

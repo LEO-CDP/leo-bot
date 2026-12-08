@@ -74,3 +74,23 @@ def test_survey_returns_not_found_for_missing_form():
     )
 
     assert response.status_code == 404
+
+
+def test_published_survey_page_uses_public_api():
+    response = make_client().get(
+        "/survey/cost-assessment",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 200
+    assert (
+        'data-survey-api-url="/api/v1/public/surveys/cost-assessment?tenant=enterprise"'
+        in response.text
+    )
+    assert 'data-survey-url="/resources/js/survey.js"' in response.text
+
+
+def test_published_survey_rejects_invalid_codes():
+    response = make_client().get("/survey/not%2Fallowed")
+
+    assert response.status_code in {400, 404}

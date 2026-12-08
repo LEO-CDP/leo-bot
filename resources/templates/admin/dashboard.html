@@ -10,6 +10,7 @@
 </head>
 <body data-session-id="{{ session_id }}"
   data-active-role="{{ executive_roles[0] if executive_roles else 'CEO' }}"
+  data-tenant-id="{{ tenant_id }}"
   data-user-roles="{{ executive_roles | join(',') }}"
   data-user-permissions='{{ (user_permissions or {}) | tojson }}'>
   <a class="skip-link visually-hidden-focusable" href="#main-content" data-i18n="skipToContent">Skip to main content</a>
@@ -24,6 +25,7 @@
         {% include "admin/views/linked.html" %}
         {% include "admin/views/access-restricted.html" %}
         {% include "admin/views/user-management.html" %}
+        {% include "admin/views/surveys.html" %}
         {% include "admin/views/executive.html" %}
         {% include "admin/views/enterprise-chat.html" %}
       </div>
@@ -40,6 +42,7 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
   <script src="/resources/js/dashboard.i18n.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/survey-management.js?_={{ timestamp }}" defer></script>
   <script src="/resources/js/dashboard.js?_={{ timestamp }}" defer></script>
 
 </body>

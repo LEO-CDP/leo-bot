@@ -17,6 +17,10 @@ from leobot_router.leobot_facebook_router import router as facebook_router
 from leobot_router.leobot_zalo_router import router as zalo_router
 from leobot_router.leobot_knowledge_router import router as knowledge_router
 from leobot_router.leobot_tenant_knowledge_router import router as tenant_knowledge_router
+from leobot_router.leobot_survey_router import (
+    management_router as survey_management_router,
+    public_router as public_survey_router,
+)
 
 # Admin (optional Keycloak)
 from leobot_router.leobot_admin_router import keycloak_enabled, router as admin_router
@@ -51,6 +55,8 @@ def create_app() -> FastAPI:
         facebook_router,
         zalo_router,
         knowledge_router,
+        survey_management_router,
+        public_survey_router,
     ]
     for r in routers:
         app.include_router(r)

@@ -35,50 +35,86 @@
         </a>
       </nav>
 
-      <div class="nav-label" data-i18n="ceoWorkspace">CEO &amp; SALES WORKSPACE</div>
       <nav class="workspace-nav">
-        <a href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-nav-exclude="true">
-          <i class="bi bi-house" aria-hidden="true"></i><span data-i18n="dashboard">Dashboard</span>
-        </a>
-        <a href="/dashboard?sid={{ session_id }}&view=executive-brief" data-view-link="executive-brief">
-          <i class="bi bi-journal-richtext" aria-hidden="true"></i><span data-i18n="executiveBrief">Executive Overview</span>
-        </a>
-        <a href="/dashboard?sid={{ session_id }}&view=investment-pipeline" data-view-link="investment-pipeline">
-          <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span data-i18n="investmentPipeline">Deal Pipeline</span>
-        </a>
-        <a href="/dashboard?sid={{ session_id }}&view=project-performance" data-view-link="project-performance">
-          <i class="bi bi-speedometer2" aria-hidden="true"></i><span data-i18n="projectPerformance">Sales &amp; Project Performance</span>
-        </a>
+        <button id="executive-nav-toggle" class="workspace-nav-group workspace-nav-section" type="button" data-nav-toggle
+          aria-expanded="true" aria-controls="executive-nav-children">
+          <i class="bi bi-briefcase" aria-hidden="true"></i><span data-i18n="ceoWorkspace">CEO &amp; Sales Workspace</span>
+          <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
+        </button>
+        <div id="executive-nav-children" class="workspace-subnav">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-nav-exclude="true">
+            <i class="bi bi-house" aria-hidden="true"></i><span data-i18n="dashboard">Dashboard</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=executive-brief" data-view-link="executive-brief">
+            <i class="bi bi-journal-richtext" aria-hidden="true"></i><span data-i18n="executiveBrief">Executive Overview</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=investment-pipeline" data-view-link="investment-pipeline">
+            <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span data-i18n="investmentPipeline">Deal Pipeline</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=project-performance" data-view-link="project-performance">
+            <i class="bi bi-speedometer2" aria-hidden="true"></i><span data-i18n="projectPerformance">Sales &amp; Project Performance</span>
+          </a>
+        </div>
       </nav>
 
       <div class="nav-label" data-i18n="dataKnowledge">PORTFOLIO &amp; KNOWLEDGE</div>
       <nav class="workspace-nav">
-        <button id="tenant-nav-toggle" class="workspace-nav-group active" type="button"
+        <button id="tenant-nav-toggle" class="workspace-nav-group active" type="button" data-nav-toggle
           aria-expanded="true" aria-controls="tenant-nav-children">
           <i class="bi bi-layers" aria-hidden="true"></i><span data-i18n="tenantKnowledge">Business Knowledge</span>
           <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
         </button>
         <div id="tenant-nav-children" class="workspace-subnav">
-          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-i18n="overview">Overview</a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=legal-entities" data-view-link="legal-entities" data-i18n="legalEntities">Legal Entities</a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=projects" data-view-link="projects" data-i18n="projectsUnits">Projects &amp; Inventory</a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=opportunities" data-view-link="opportunities" data-i18n="investmentOpportunities">Land &amp; Investment Deals</a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=metrics" data-view-link="metrics" data-i18n="kpiCatalog">Business KPIs</a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources" data-i18n="knowledgeSources">Approved Sources</a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview">
+            <i class="bi bi-grid-1x2" aria-hidden="true"></i><span data-i18n="overview">Overview</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=legal-entities" data-view-link="legal-entities">
+            <i class="bi bi-buildings" aria-hidden="true"></i><span data-i18n="legalEntities">Legal Entities</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=projects" data-view-link="projects">
+            <i class="bi bi-kanban" aria-hidden="true"></i><span data-i18n="projectsUnits">Projects &amp; Inventory</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=opportunities" data-view-link="opportunities">
+            <i class="bi bi-bullseye" aria-hidden="true"></i><span data-i18n="investmentOpportunities">Land &amp; Investment Deals</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=metrics" data-view-link="metrics">
+            <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span data-i18n="kpiCatalog">Business KPIs</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources">
+            <i class="bi bi-journal-check" aria-hidden="true"></i><span data-i18n="knowledgeSources">Approved Sources</span>
+          </a>
+        </div>
+        <button id="customer-nav-toggle" class="workspace-nav-group" type="button" data-nav-toggle
+          aria-expanded="true" aria-controls="customer-nav-children">
+          <i class="bi bi-people" aria-hidden="true"></i><span data-i18n="customerKnowledge">Customer Knowledge</span>
+          <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
+        </button>
+        <div id="customer-nav-children" class="workspace-subnav">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=project-performance" data-view-link="project-performance">
+            <i class="bi bi-person-plus" aria-hidden="true"></i><span data-i18n="navLeads">Leads</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=project-performance" data-view-link="project-performance">
+            <i class="bi bi-person-check" aria-hidden="true"></i><span data-i18n="navCustomers">Customers</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=surveys" data-view-link="surveys">
+            <i class="bi bi-ui-checks-grid" aria-hidden="true"></i><span data-i18n="surveys">Surveys</span>
+          </a>
         </div>
       </nav>
 
-      <div class="nav-label" data-i18n="administration">ADMINISTRATION</div>
       <nav class="workspace-nav">
-        <a href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events">
-          <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
-        </a>
-        <a href="/dashboard?sid={{ session_id }}&view=user-management" data-view-link="user-management">
-          <i class="bi bi-people-gear" aria-hidden="true"></i><span data-i18n="userManagement">User management</span>
-        </a>
-        <button id="sidebar-account-details" class="workspace-nav-link" type="button"
-          data-bs-toggle="modal" data-bs-target="#identity-modal">
-          <i class="bi bi-person-lock" aria-hidden="true"></i><span data-i18n="currentUser">Account</span>
+        <button id="administration-nav-toggle" class="workspace-nav-group workspace-nav-section" type="button" data-nav-toggle
+          aria-expanded="true" aria-controls="administration-nav-children">
+          <i class="bi bi-sliders2" aria-hidden="true"></i><span data-i18n="administration">Administration</span>
+          <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
         </button>
+        <div id="administration-nav-children" class="workspace-subnav">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events">
+            <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=user-management" data-view-link="user-management">
+            <i class="bi bi-person-gear" aria-hidden="true"></i><span data-i18n="userManagement">User Management</span>
+          </a>
+        </div>
       </nav>
     </aside>

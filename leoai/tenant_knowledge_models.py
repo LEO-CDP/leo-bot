@@ -586,6 +586,7 @@ EXECUTIVE_VIEW_ROLES: dict[str, frozenset[ExecutiveRole]] = {
     "opportunities": frozenset({"CEO", "Director"}),
     "metrics": frozenset({"CEO", "Director", "Sales"}),
     "knowledge-sources": frozenset({"CEO", "Director", "Sales"}),
+    "surveys": frozenset({"CEO", "Director", "Sales"}),
     "audit-events": frozenset({"CEO", "Director"}),
     "user-management": frozenset({"CEO"}),
 }
@@ -602,6 +603,7 @@ def default_executive_permissions(
             can_view
             and (
                 (entity == "knowledge-sources" and role in {"CEO", "Director"})
+                or (entity == "surveys" and role in {"CEO", "Director"})
                 or (entity == "user-management" and role == "CEO")
             )
         )

@@ -132,6 +132,7 @@ const content = document.getElementById("surveyContent");
 function renderQuestion(question) {
 
     const id = question.id;
+    const label = question.label || question.title;
 
     if (["radio", "checkbox", "select"].includes(question.type)) {
 
@@ -139,7 +140,7 @@ function renderQuestion(question) {
             return `
                 <section class="mb-8">
                     <label class="block font-semibold mb-3 text-sm">
-                        ${escapeHTML(question.title)}
+                        ${escapeHTML(label)}
                         ${question.required ? "*" : ""}
                     </label>
                     <select name="${id}"
@@ -160,7 +161,7 @@ function renderQuestion(question) {
             <section class="mb-8">
 
                 <h3 class="font-semibold text-sm mb-3">
-                    ${escapeHTML(question.title)}
+                    ${escapeHTML(label)}
                     ${question.required ? "*" : ""}
                 </h3>
 
@@ -197,7 +198,7 @@ function renderQuestion(question) {
         return `
             <section class="mb-8">
                 <label class="block font-semibold text-sm mb-3">
-                    ${escapeHTML(question.title)}
+                    ${escapeHTML(label)}
                     ${question.required ? "*" : ""}
                 </label>
                 <textarea name="${id}"
@@ -212,12 +213,12 @@ function renderQuestion(question) {
     return `
         <section class="mb-8">
             <label class="block font-semibold text-sm mb-3">
-                ${escapeHTML(question.title)}
+                ${escapeHTML(label)}
                 ${question.required ? "*" : ""}
             </label>
 
             <input
-                type="${["text","email","tel"].includes(question.type)
+                type="${["text","email","tel","number"].includes(question.type)
                     ? question.type : "text"}"
                 name="${id}"
                 value="${escapeHTML(answers[id] || "")}"
@@ -298,7 +299,7 @@ function validateStep() {
     });
 
     if (invalid) {
-        alert("Vui lòng trả lời: " + invalid.title);
+        alert("Vui lòng trả lời: " + (invalid.label || invalid.title));
         return false;
     }
 
@@ -394,21 +395,7 @@ document.getElementById("surveyForm").addEventListener(
 
         if (!validateStep()) return;
 
-        const payload = {
-            survey_id: document.body.dataset.surveyId,
-            submitted_at: new Date().toISOString(),
-            responses: answers
-        };
-
-        console.log("SURVEY SUBMITTED");
-        console.log(JSON.stringify(payload, null, 2));
-
-        // TODO:
-        // POST /api/v1/surveys
-        // Save to PostgreSQL 18
-        // Create CRM lead
-        // Trigger AI assessment
-        alert("Khảo sát đã được ghi nhận!");
+        submitSurvey();
     }
 );
 
@@ -423,24 +410,112 @@ function showSurveyError(message) {
     error.classList.remove("hidden");
 }
 
-async function initSurvey() {
-    const surveyUrl = document.body.dataset.surveyUrl;
+let surveySession = null;
+
+function surveyRequest(path) {
+    const base = new URL(
+        document.body.dataset.surveyApiUrl,
+        window.location.origin
+    );
+    base.pathname += path;
+    return fetch(base);
+}
+
+async function surveyApi(path, options = {}) {
+    const base = new URL(
+        document.body.dataset.surveyApiUrl,
+        window.location.origin
+    );
+    base.pathname += path;
+    const response = await fetch(base, {
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...(options.headers || {})
+        }
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(payload.detail || `Yêu cầu thất bại (${response.status}).`);
+    }
+    return payload;
+}
+
+async function submitSurvey() {
+    const submitButton = document.getElementById("submitBtn");
+    submitButton.disabled = true;
 
     try {
-        if (!surveyUrl) {
-            throw new Error("Không tìm thấy đường dẫn khảo sát.");
+        if (document.body.dataset.surveyApiUrl && surveySession) {
+            await surveyApi(
+                `/sessions/${surveySession.session_id}/submit`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        answers,
+                        source: "public_link"
+                    })
+                }
+            );
+        }
+        else {
+            throw new Error("Khảo sát hiện tại là bản xem trước.");
         }
 
-        if (typeof marked === "undefined") {
-            throw new Error("Không thể tải trình xử lý Markdown.");
+        const form = document.getElementById("surveyForm");
+        form.innerHTML = `
+            <div class="rounded-2xl bg-emerald-50 p-8 text-center">
+                <i class="bi bi-check-circle text-emerald-600 text-4xl"></i>
+                <h2 class="mt-3 text-xl font-bold">Cảm ơn bạn đã hoàn thành khảo sát</h2>
+                <p class="mt-2 text-sm text-slate-600">
+                    Câu trả lời của bạn đã được lưu thành công.
+                </p>
+            </div>
+        `;
+    }
+    catch (error) {
+        console.error("Survey submission failed:", error);
+        showSurveyError(
+            error instanceof Error
+                ? error.message
+                : "Không thể gửi khảo sát."
+        );
+        submitButton.disabled = false;
+    }
+}
+
+async function initSurvey() {
+    const surveyUrl = document.body.dataset.surveyUrl;
+    const surveyApiUrl = document.body.dataset.surveyApiUrl;
+
+    try {
+        if (surveyApiUrl) {
+            const publicSurvey = await surveyApi("");
+            survey = {
+                title: publicSurvey.name,
+                description: publicSurvey.description || publicSurvey.schema.description,
+                sections: publicSurvey.schema.sections
+            };
+            document.body.dataset.surveyId = publicSurvey.code;
+            surveySession = await surveyApi("/sessions", {
+                method: "POST",
+                body: JSON.stringify({source: "public_link"})
+            });
+        }
+        else {
+            if (!surveyUrl) {
+                throw new Error("Không tìm thấy đường dẫn khảo sát.");
+            }
+            if (typeof marked === "undefined") {
+                throw new Error("Không thể tải trình xử lý Markdown.");
+            }
+            const response = await fetch(surveyUrl);
+            if (!response.ok) {
+                throw new Error(`Không thể tải khảo sát (${response.status}).`);
+            }
+            survey = parseSurvey(await response.text());
         }
 
-        const response = await fetch(surveyUrl);
-        if (!response.ok) {
-            throw new Error(`Không thể tải khảo sát (${response.status}).`);
-        }
-
-        survey = parseSurvey(await response.text());
         if (!survey.title || survey.sections.length === 0) {
             throw new Error("Nội dung khảo sát không hợp lệ.");
         }

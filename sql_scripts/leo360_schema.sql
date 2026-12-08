@@ -144,6 +144,12 @@ CREATE INDEX IF NOT EXISTS idx_customer_profile_embedding
     ON customer_profile USING ivfflat (profile_embedding vector_cosine_ops) WITH (lists = 100);
 CREATE INDEX IF NOT EXISTS idx_customer_profile_project
     ON customer_profile (tenant_id, (metadata ->> 'project_id'));
+CREATE INDEX IF NOT EXISTS idx_customer_profile_email
+    ON customer_profile (tenant_id, lower(email))
+    WHERE email IS NOT NULL AND email <> '';
+CREATE INDEX IF NOT EXISTS idx_customer_profile_phone
+    ON customer_profile (tenant_id, phone)
+    WHERE phone IS NOT NULL AND phone <> '';
 
 -- ---------------------------------------------------------------------------
 -- customer_metrics (RFM / CLV snapshot per profile)
@@ -1799,6 +1805,9 @@ CREATE INDEX IF NOT EXISTS idx_sales_leads_project
     ON sales_leads (tenant_id, project_id, unit_id, status);
 CREATE INDEX IF NOT EXISTS idx_sales_leads_duplicate
     ON sales_leads (tenant_id, duplicate_group_id, duplicate_status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_leads_survey_response
+    ON sales_leads (tenant_id, source_channel, source_record_id)
+    WHERE source_channel = 'survey' AND source_record_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS domain_audit_events (
     id             UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -1822,6 +1831,156 @@ CREATE INDEX IF NOT EXISTS idx_domain_audit_events_entity
     ON domain_audit_events (tenant_id, entity_type, entity_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_domain_audit_events_actor
     ON domain_audit_events (tenant_id, actor_subject, occurred_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Customer survey management, immutable published versions and lead responses.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS customer_surveys (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    code              VARCHAR(120) NOT NULL,
+    name              VARCHAR(255) NOT NULL,
+    description       TEXT,
+    survey_type       VARCHAR(50) NOT NULL DEFAULT 'assessment',
+    status            VARCHAR(30) NOT NULL DEFAULT 'draft',
+    current_version   INTEGER NOT NULL DEFAULT 0,
+    draft_version_id  UUID,
+    created_by        TEXT,
+    updated_by        TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, code),
+    CHECK (btrim(code) <> ''),
+    CHECK (btrim(name) <> ''),
+    CHECK (survey_type IN ('assessment', 'business', 'customer', 'feedback', 'research')),
+    CHECK (status IN ('draft', 'published', 'archived')),
+    CHECK (current_version >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS customer_survey_versions (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    survey_id         UUID NOT NULL,
+    version           INTEGER NOT NULL,
+    status            VARCHAR(30) NOT NULL DEFAULT 'draft',
+    markdown_content  TEXT NOT NULL,
+    schema_json       JSONB NOT NULL,
+    published_at      TIMESTAMPTZ,
+    created_by        TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, survey_id, id),
+    UNIQUE (tenant_id, survey_id, version),
+    FOREIGN KEY (tenant_id, survey_id)
+        REFERENCES customer_surveys (tenant_id, id) ON DELETE CASCADE,
+    CHECK (version > 0),
+    CHECK (status IN ('draft', 'published', 'archived')),
+    CHECK (
+        (status = 'published' AND published_at IS NOT NULL)
+        OR (status <> 'published' AND published_at IS NULL)
+    ),
+    CHECK (jsonb_typeof(schema_json) = 'object')
+);
+
+CREATE OR REPLACE FUNCTION protect_customer_survey_published_version()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.status = 'published'
+       AND (
+            NEW.status IS DISTINCT FROM OLD.status
+            OR NEW.survey_id IS DISTINCT FROM OLD.survey_id
+            OR NEW.version IS DISTINCT FROM OLD.version
+            OR NEW.markdown_content IS DISTINCT FROM OLD.markdown_content
+            OR NEW.schema_json IS DISTINCT FROM OLD.schema_json
+            OR NEW.published_at IS DISTINCT FROM OLD.published_at
+       ) THEN
+        RAISE EXCEPTION 'Published survey versions are immutable'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'customer_survey_versions'::regclass
+          AND tgname = 'customer_survey_versions_immutable'
+          AND NOT tgisinternal
+    ) THEN
+        CREATE TRIGGER customer_survey_versions_immutable
+        BEFORE UPDATE ON customer_survey_versions
+        FOR EACH ROW EXECUTE FUNCTION protect_customer_survey_published_version();
+    END IF;
+END
+$$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'customer_surveys'::regclass
+          AND conname = 'customer_surveys_draft_version_fk'
+    ) THEN
+        ALTER TABLE customer_surveys
+            ADD CONSTRAINT customer_surveys_draft_version_fk
+            FOREIGN KEY (tenant_id, draft_version_id)
+            REFERENCES customer_survey_versions (tenant_id, id)
+            ON DELETE SET NULL
+            DEFERRABLE INITIALLY DEFERRED;
+    END IF;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS customer_survey_responses (
+    id                     UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id              VARCHAR(50) NOT NULL,
+    survey_id              UUID NOT NULL,
+    survey_version_id      UUID NOT NULL,
+    response_code          VARCHAR(100) NOT NULL,
+    customer_profile_id    VARCHAR(50),
+    respondent_name        VARCHAR(255),
+    respondent_email       VARCHAR(255),
+    respondent_phone       VARCHAR(100),
+    answers_jsonb          JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status                 VARCHAR(30) NOT NULL DEFAULT 'in_progress',
+    started_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    submitted_at           TIMESTAMPTZ,
+    source                 VARCHAR(50),
+    metadata_jsonb         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, response_code),
+    UNIQUE (tenant_id, survey_version_id, id),
+    FOREIGN KEY (tenant_id, survey_id)
+        REFERENCES customer_surveys (tenant_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (tenant_id, survey_id, survey_version_id)
+        REFERENCES customer_survey_versions (tenant_id, survey_id, id)
+        ON DELETE RESTRICT,
+    FOREIGN KEY (tenant_id, customer_profile_id)
+        REFERENCES customer_profile (tenant_id, cdp_profile_id),
+    CHECK (status IN ('in_progress', 'submitted', 'abandoned')),
+    CHECK (
+        (status = 'submitted' AND submitted_at IS NOT NULL)
+        OR (status <> 'submitted' AND submitted_at IS NULL)
+    ),
+    CHECK (jsonb_typeof(answers_jsonb) = 'object'),
+    CHECK (jsonb_typeof(metadata_jsonb) = 'object')
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_surveys_tenant_status
+    ON customer_surveys (tenant_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_survey_versions_survey
+    ON customer_survey_versions (tenant_id, survey_id, version);
+CREATE INDEX IF NOT EXISTS idx_customer_survey_responses_survey
+    ON customer_survey_responses (tenant_id, survey_id, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_survey_responses_tenant
+    ON customer_survey_responses (tenant_id, status, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_survey_responses_answers
+    ON customer_survey_responses USING GIN (answers_jsonb);
 
 -- The public chat surface must query these views. They contain no private
 -- inventory, internal documents, investment opportunities or executive data.
@@ -2050,7 +2209,8 @@ SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
   'real_estate_projects','real_estate_units','access_grants','ai_work_runs',
   'investment_opportunities','investment_scenarios','investment_reports',
   'business_metric_definitions','business_metric_values','executive_briefs',
-  'management_actions','sales_leads','domain_audit_events'
+  'management_actions','sales_leads','domain_audit_events',
+  'customer_surveys','customer_survey_versions','customer_survey_responses'
 ]::text[]) AS t;
 
 -- Shared reference tables are readable in addition to the active tenant.
