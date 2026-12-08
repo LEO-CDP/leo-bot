@@ -149,6 +149,14 @@
   "error_code": "Mã lỗi",
   "error_detail": "Chi tiết lỗi",
   "started_at": "Bắt đầu",
-  "completed_at": "Hoàn tất"
+  "completed_at": "Hoàn tất",
+  "assessment": "Đánh giá",
+  "business": "Kinh doanh",
+  "feedback": "Phản hồi",
+  "research": "Nghiên cứu",
+  "published": "Đã xuất bản",
+  "submitted": "Đã gửi",
+  "in_progress": "Đang thực hiện",
+  "abandoned": "Đã bỏ dở"
 });
 })();

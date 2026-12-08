@@ -1018,6 +1018,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
     assert '"knowledge-sources": {' in dashboard_js
+
     assert "openRecordDeleteModal" in dashboard_js
     assert "editRecordAction" in dashboard_js
     assert 'data-view-link="executive-brief"' in response.text
@@ -1031,6 +1032,38 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "unsafe-inline" not in response.headers["content-security-policy"]
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_survey_management_is_wired_to_dashboard_i18n():
+    templates_dir = (
+        Path(__file__).parents[1] / "resources/templates/admin/views"
+    )
+    surveys_html = (templates_dir / "surveys.html").read_text()
+    survey_modal_html = (
+        templates_dir / "modals/survey-response.html"
+    ).read_text()
+    dashboard_js = (
+        Path(__file__).parents[1]
+        / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    survey_js = (
+        Path(__file__).parents[1]
+        / "resources/js/admin/survey/management.js"
+    ).read_text()
+    vietnamese_texts = (
+        Path(__file__).parents[1]
+        / "resources/js/admin/dashboard/i18n-texts-vi.js"
+    ).read_text()
+
+    assert 'data-i18n="surveyManagement"' in surveys_html
+    assert 'data-i18n="surveyCompletionRate"' in surveys_html
+    assert 'data-i18n-placeholder="searchSurveysPlaceholder"' in surveys_html
+    assert 'data-i18n="surveyResponseDetails"' in survey_modal_html
+    assert "language: state.language" in dashboard_js
+    assert 'window.LeoDashboardI18n?.text(state.language' in survey_js
+    assert 't("surveyListRange"' in survey_js
+    assert 't("surveyPublishedToast")' in survey_js
+    assert '"surveyManagement": "Quản lý khảo sát"' in vietnamese_texts
 
 
 @pytest.mark.parametrize(

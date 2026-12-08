@@ -8,6 +8,7 @@
     sessionId: "",
     role: "CEO",
     tenantId: "default",
+    language: window.LEO_UI_LANGUAGE || "en",
     canManage: false,
     page: 1,
     surveys: [],
@@ -31,6 +32,14 @@
     })[character]
   );
   const asText = (value) => String(value ?? "").replaceAll("_", " ");
+  const t = (key, parameters = {}) =>
+    window.LeoDashboardI18n?.text(state.language, key, parameters) || key;
+  const humanize = (value) =>
+    window.LeoDashboardI18n?.value(
+      state.language,
+      String(value ?? ""),
+      asText(value).replace(/\b\w/g, character => character.toUpperCase())
+    );
 
   async function api(path, options = {}, responseType = "json") {
     const client = new window.LeoAdminApiClient({
@@ -55,7 +64,7 @@
     const date = new Date(value);
     return Number.isNaN(date.valueOf())
       ? "—"
-      : new Intl.DateTimeFormat(undefined, {
+      : new Intl.DateTimeFormat(state.language === "vi" ? "vi-VN" : "en-US", {
           dateStyle: "medium",
           timeStyle: "short",
         }).format(date);
@@ -63,8 +72,10 @@
 
   function formatDuration(seconds) {
     if (seconds == null) return "—";
-    if (seconds < 60) return `${Math.round(seconds)}s`;
-    return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+    if (seconds < 60) {
+      return `${Math.round(seconds)}${t("surveySecond")}`;
+    }
+    return `${Math.floor(seconds / 60)}${t("surveyMinute")} ${Math.round(seconds % 60)}${t("surveySecond")}`;
   }
 
   function statusBadge(status) {
@@ -76,7 +87,7 @@
       in_progress: "warning",
       abandoned: "secondary",
     };
-    return `<span class="badge rounded-pill text-bg-${colors[status] || "secondary"}">${escapeHtml(asText(status))}</span>`;
+    return `<span class="badge rounded-pill text-bg-${colors[status] || "secondary"}">${escapeHtml(humanize(status))}</span>`;
   }
 
   async function loadOverview() {
@@ -119,7 +130,7 @@
           <small class="text-secondary">${escapeHtml(survey.description || "")}</small>
         </td>
         <td><code>${escapeHtml(survey.code)}</code></td>
-        <td><span class="badge text-bg-light border">${escapeHtml(asText(survey.survey_type))}</span></td>
+        <td><span class="badge text-bg-light border">${escapeHtml(humanize(survey.survey_type))}</span></td>
         <td>${statusBadge(survey.status)}</td>
         <td>${survey.submitted_count}</td>
         <td>
@@ -134,20 +145,20 @@
           <div class="dropdown survey-actions-dropdown">
             <button class="btn btn-sm btn-light survey-actions-trigger dropdown-toggle" type="button"
               data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
-              aria-expanded="false" aria-label="Actions for ${escapeHtml(survey.name)}">
-              <i class="bi bi-three-dots" aria-hidden="true"></i><span>Actions</span>
+              aria-expanded="false" aria-label="${escapeHtml(t("actions"))}: ${escapeHtml(survey.name)}">
+              <i class="bi bi-three-dots" aria-hidden="true"></i><span>${escapeHtml(t("actions"))}</span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end survey-actions-menu">
               <li><h6 class="dropdown-header">${escapeHtml(survey.name)}</h6></li>
-              <li><button class="dropdown-item" type="button" data-survey-action="view" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-view"><i class="bi bi-eye" aria-hidden="true"></i></span><span>View details</span></button></li>
-              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="edit" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-edit"><i class="bi bi-pencil-square" aria-hidden="true"></i></span><span>Edit survey</span></button></li>
-              ${survey.status === "published" ? `<li><button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="${escapeHtml(survey.code)}"><span class="survey-action-icon survey-action-share"><i class="bi bi-link-45deg" aria-hidden="true"></i></span><span>Copy public URL</span></button></li>` : ""}
-              ${survey.status !== "published" && survey.status !== "archived" ? `<li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="publish" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-publish"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span><span>Publish</span></button></li>` : ""}
-              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="duplicate" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-copy"><i class="bi bi-copy" aria-hidden="true"></i></span><span>Duplicate</span></button></li>
-              <li><button class="dropdown-item" type="button" data-survey-action="raw" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-source"><i class="bi bi-filetype-md" aria-hidden="true"></i></span><span>View Markdown</span></button></li>
+              <li><button class="dropdown-item" type="button" data-survey-action="view" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-view"><i class="bi bi-eye" aria-hidden="true"></i></span><span>${escapeHtml(t("viewDetails"))}</span></button></li>
+              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="edit" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-edit"><i class="bi bi-pencil-square" aria-hidden="true"></i></span><span>${escapeHtml(t("editSurveyAction"))}</span></button></li>
+              ${survey.status === "published" ? `<li><button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="${escapeHtml(survey.code)}"><span class="survey-action-icon survey-action-share"><i class="bi bi-link-45deg" aria-hidden="true"></i></span><span>${escapeHtml(t("copyPublicUrl"))}</span></button></li>` : ""}
+              ${survey.status !== "published" && survey.status !== "archived" ? `<li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="publish" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-publish"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span><span>${escapeHtml(t("publish"))}</span></button></li>` : ""}
+              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="duplicate" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-copy"><i class="bi bi-copy" aria-hidden="true"></i></span><span>${escapeHtml(t("duplicate"))}</span></button></li>
+              <li><button class="dropdown-item" type="button" data-survey-action="raw" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-source"><i class="bi bi-filetype-md" aria-hidden="true"></i></span><span>${escapeHtml(t("viewMarkdown"))}</span></button></li>
               ${survey.status === "published" || survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><hr class="dropdown-divider"></li>` : ""}
-              ${survey.status === "published" ? `<li data-survey-manage><button class="dropdown-item survey-action-archive" type="button" data-survey-action="archive" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-archive" aria-hidden="true"></i></span><span>Archive survey</span></button></li>` : ""}
-              ${survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><button class="dropdown-item survey-action-delete" type="button" data-survey-action="delete" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-trash3" aria-hidden="true"></i></span><span>Delete draft</span></button></li>` : ""}
+              ${survey.status === "published" ? `<li data-survey-manage><button class="dropdown-item survey-action-archive" type="button" data-survey-action="archive" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-archive" aria-hidden="true"></i></span><span>${escapeHtml(t("archiveSurvey"))}</span></button></li>` : ""}
+              ${survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><button class="dropdown-item survey-action-delete" type="button" data-survey-action="delete" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-trash3" aria-hidden="true"></i></span><span>${escapeHtml(t("deleteDraft"))}</span></button></li>` : ""}
             </ul>
           </div>
         </td>
@@ -162,7 +173,11 @@
     $("survey-empty").classList.toggle("d-none", result.items.length > 0);
     const start = result.total ? (result.page - 1) * result.page_size + 1 : 0;
     const end = Math.min(result.total, result.page * result.page_size);
-    $("survey-list-count").textContent = `${start}–${end} of ${result.total} surveys`;
+    $("survey-list-count").textContent = t("surveyListRange", {
+      start,
+      end,
+      total: result.total,
+    });
     $("survey-page-previous").disabled = result.page <= 1;
     $("survey-page-next").disabled = !result.has_next;
   }
@@ -174,7 +189,7 @@
     ["survey-response-picker", "survey-analytics-picker"].forEach((id) => {
       const picker = $(id);
       const selected = picker.value;
-      picker.innerHTML = `<option value="">Select a survey…</option>${options}`;
+      picker.innerHTML = `<option value="">${escapeHtml(t("selectSurvey"))}</option>${options}`;
       if (state.surveys.some((survey) => survey.id === selected)) {
         picker.value = selected;
       }
@@ -195,24 +210,24 @@
         );
         url.searchParams.set("tenant", state.tenantId);
         await navigator.clipboard.writeText(url.toString());
-        toast("Public survey URL copied.");
+        toast(t("publicSurveyUrlCopied"));
       } else if (action === "publish") {
         await api(`${apiBase}/${surveyId}/publish`, {method: "POST"});
         await refresh();
-        toast("Survey published.");
+        toast(t("surveyPublishedToast"));
       } else if (action === "archive") {
         await api(`${apiBase}/${surveyId}/archive`, {method: "POST"});
         await refresh();
-        toast("Survey archived.");
+        toast(t("surveyArchivedToast"));
       } else if (action === "duplicate") {
         await api(`${apiBase}/${surveyId}/duplicate`, {method: "POST"});
         await refresh();
-        toast("Survey duplicated as a draft.");
+        toast(t("surveyDuplicatedToast"));
       } else if (action === "delete") {
-        if (!window.confirm("Delete this unpublished survey draft?")) return;
+        if (!window.confirm(t("surveyDeleteConfirmation"))) return;
         await api(`${apiBase}/${surveyId}`, {method: "DELETE"});
         await refresh();
-        toast("Draft deleted.");
+        toast(t("surveyDraftDeletedToast"));
       } else if (action === "raw") {
         await openRawMarkdown(surveyId);
       }
@@ -260,9 +275,10 @@
   async function openEditor(surveyId = "") {
     const create = !surveyId;
     $("survey-editor-id").value = surveyId;
-    $("survey-editor-title").textContent = create ? "Create Survey" : "Edit Survey";
+    $("survey-editor-title").textContent =
+      create ? t("createSurvey") : t("editSurvey");
     $("survey-editor-status").innerHTML = create
-      ? `<i class="bi bi-pencil-square me-1" aria-hidden="true"></i>Unsaved draft`
+      ? `<i class="bi bi-pencil-square me-1" aria-hidden="true"></i>${escapeHtml(t("unsavedSurveyDraft"))}`
       : "";
     $("survey-editor-parse-error").textContent = "";
     $("survey-editor-code").disabled = false;
@@ -280,8 +296,10 @@
       $("survey-editor-description").value = survey.description || "";
       $("survey-editor-type").value = survey.survey_type;
       $("survey-editor-markdown").value = survey.markdown_content;
-      $("survey-editor-status").textContent =
-        `${survey.status} · version ${survey.draft_version || survey.current_version}`;
+      $("survey-editor-status").textContent = t("surveyEditorStatus", {
+        status: humanize(survey.status),
+        version: survey.draft_version || survey.current_version,
+      });
     }
     [
       "survey-editor-name",
@@ -323,9 +341,9 @@
     );
     if (publish) {
       await api(`${apiBase}/${survey.id}/publish`, {method: "POST"});
-      toast("Survey saved and published.");
+      toast(t("surveySavedPublishedToast"));
     } else {
-      toast("Survey draft saved.");
+      toast(t("surveyDraftSavedToast"));
     }
     bootstrap.Modal.getOrCreateInstance($("survey-editor-modal")).hide();
     await refresh();
@@ -333,7 +351,7 @@
 
   async function renderEditorPreview() {
     const preview = $("survey-editor-preview");
-    preview.innerHTML = `<div class="text-secondary">Validating survey definition…</div>`;
+    preview.innerHTML = `<div class="text-secondary">${escapeHtml(t("validatingSurveyDefinition"))}</div>`;
     try {
       const schema = await api(`${apiBase}/parse`, {
         method: "POST",
@@ -372,7 +390,7 @@
           <label class="form-check-label">${escapeHtml(option)}</label>
         </div>`).join("");
     } else if (question.type === "select") {
-      control = `<select class="form-select" disabled><option>Select…</option>${question.options.map((option) => `<option>${escapeHtml(option)}</option>`).join("")}</select>`;
+      control = `<select class="form-select" disabled><option>${escapeHtml(t("selectOptionShort"))}</option>${question.options.map((option) => `<option>${escapeHtml(option)}</option>`).join("")}</select>`;
     } else {
       const type = ["email", "tel", "number"].includes(question.type)
         ? question.type
@@ -393,7 +411,7 @@
     const surveyId = $("survey-response-picker").value;
     if (!surveyId) {
       $("survey-responses-body").innerHTML = "";
-      $("survey-responses-empty").textContent = "Select a survey to review responses.";
+      $("survey-responses-empty").textContent = t("selectSurveyResponses");
       $("survey-responses-empty").classList.remove("d-none");
       return;
     }
@@ -408,11 +426,11 @@
         <td>${escapeHtml(formatDate(response.started_at))}</td>
         <td>${escapeHtml(formatDate(response.submitted_at))}</td>
         <td>${formatDuration(response.duration_seconds)}</td>
-        <td><button class="btn btn-sm btn-outline-primary" data-response-id="${response.id}" type="button">View / Raw</button></td>
+        <td><button class="btn btn-sm btn-outline-primary" data-response-id="${response.id}" type="button">${escapeHtml(t("viewRaw"))}</button></td>
       </tr>`).join("");
     $("survey-responses-empty").classList.toggle("d-none", result.items.length > 0);
     if (!result.items.length) {
-      $("survey-responses-empty").textContent = "No responses have been collected yet.";
+      $("survey-responses-empty").textContent = t("noSurveyResponses");
     }
     LeoAdminDom.all("[data-response-id]", $("survey-responses-body")).forEach((button) => {
       button.addEventListener("click", () => openResponse(button.dataset.responseId));
@@ -468,10 +486,10 @@
     detail.innerHTML = `
       <div class="d-flex flex-wrap gap-3 mb-3">
         <span>${statusBadge(response.status)}</span>
-        <span class="text-secondary">Version ${response.survey_version}</span>
+        <span class="text-secondary">${escapeHtml(t("version"))} ${response.survey_version}</span>
         <span class="text-secondary">${escapeHtml(response.response_code)}</span>
       </div>
-      <div class="table-responsive"><table class="table"><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>
+      <div class="table-responsive"><table class="table"><thead><tr><th>${escapeHtml(t("question"))}</th><th>${escapeHtml(t("answer"))}</th></tr></thead><tbody>
         ${questions.map((question) => {
           const answer = response.answers_jsonb?.[question.id];
           return `<tr><td><div class="fw-semibold">${escapeHtml(question.label)}</div><small class="text-secondary">${escapeHtml(question.section)}</small></td><td>${escapeHtml(Array.isArray(answer) ? answer.join(", ") : answer ?? "—")}</td></tr>`;
@@ -491,10 +509,10 @@
       api(`${apiBase}/${surveyId}/report/questions`),
     ]);
     $("survey-analytics-summary").innerHTML = [
-      ["Total sessions", summary.total_sessions],
-      ["Submitted", summary.submitted_responses],
-      ["Completion", summary.completion_rate == null ? "—" : `${summary.completion_rate.toFixed(1)}%`],
-      ["Avg. completion", formatDuration(summary.average_completion_seconds)],
+      [t("surveyTotalSessions"), summary.total_sessions],
+      [t("surveySubmittedCount"), summary.submitted_responses],
+      [t("surveyCompletion"), summary.completion_rate == null ? "—" : `${summary.completion_rate.toFixed(1)}%`],
+      [t("surveyAverageCompletion"), formatDuration(summary.average_completion_seconds)],
     ].map(([label, value]) => `
       <div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body"><div class="small text-secondary">${label}</div><div class="h3 mb-0 mt-2">${value}</div></div></div></div>`
     ).join("");
@@ -508,8 +526,8 @@
               <div class="d-flex justify-content-between gap-2 small"><span>${escapeHtml(item.option)}</span><span>${item.count} (${item.percentage.toFixed(1)}%)</span></div>
               <div class="progress survey-progress"><div class="progress-bar" style="width:${item.percentage}%"></div></div>
             </div>`).join("") : `
-              <p class="text-secondary mb-1">${question.response_count || 0} responses</p>
-              ${question.type === "number" ? `<div class="small">Average: ${question.average ?? "—"} · Min: ${question.minimum ?? "—"} · Max: ${question.maximum ?? "—"}</div>` : ""}`}
+              <p class="text-secondary mb-1">${escapeHtml(t("surveyQuestionResponses", {count: question.response_count || 0}))}</p>
+              ${question.type === "number" ? `<div class="small">${escapeHtml(t("surveyQuestionAverage", {average: question.average ?? "—", minimum: question.minimum ?? "—", maximum: question.maximum ?? "—"}))}</div>` : ""}`}
         </div></div>
       </div>`).join("");
   }
@@ -527,7 +545,7 @@
 
   function handleError(error) {
     console.error("Survey management operation failed:", error);
-    setError(error.message || "Survey operation failed.");
+    setError(error.message || t("surveyOperationFailed"));
     setLoading(false);
   }
 

@@ -1986,6 +1986,7 @@
                 sessionId,
                 role: state.role,
                 tenantId: document.body.dataset.tenantId,
+                language: state.language,
                 surveyId: link.dataset.surveyId,
                 responseId: link.dataset.surveyResponse,
               });
@@ -2984,6 +2985,7 @@
             sessionId,
             role: state.role,
             tenantId: document.body.dataset.tenantId,
+            language: state.language,
             canManage: effectivePermissions().surveys?.manage === true,
           });
         } else if (isEnterpriseChat) {

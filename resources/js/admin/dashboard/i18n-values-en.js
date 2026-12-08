@@ -149,6 +149,14 @@
   "error_code": "Error code",
   "error_detail": "Error detail",
   "started_at": "Started",
-  "completed_at": "Completed"
+  "completed_at": "Completed",
+  "assessment": "Assessment",
+  "business": "Business",
+  "feedback": "Feedback",
+  "research": "Research",
+  "published": "Published",
+  "submitted": "Submitted",
+  "in_progress": "In progress",
+  "abandoned": "Abandoned"
 });
 })();
