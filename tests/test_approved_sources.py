@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from leoai.tenant_knowledge_errors import TenantKnowledgeConflictError
 from leoai.tenant_knowledge_models import (
+    GovernanceAction,
     KnowledgeSourceCreateRequest,
     KnowledgeSourceUpdateRequest,
     TenantIdentity,
@@ -498,6 +499,88 @@ def test_sales_cannot_manage_sources_even_with_custom_manage_grant(monkeypatch):
     response = TestClient(_app_for(principal)).post(
         "/api/v1/tenant-knowledge/resources/knowledge-sources",
         json={"name": "Sales source"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("role", ["CEO", "Director"])
+def test_ceo_and_director_can_approve_knowledge_source(monkeypatch, role):
+    source_id = uuid4()
+    captured = {}
+
+    async def transition(
+        identity_value,
+        requested_source_id,
+        *,
+        action,
+        reason,
+        visibility_scope,
+        expected_updated_at,
+    ):
+        captured.update(
+            identity=identity_value,
+            source_id=requested_source_id,
+            action=action,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "id": source_id,
+            "approval_status": "approved",
+            "visibility_scope": "internal",
+            "status": "active",
+            "approved_by": identity_value.subject,
+            "approved_at": now,
+            "updated_at": now,
+        }
+
+    async def invalidate_tenant(_tenant_id):
+        captured["tenant_invalidated"] = True
+
+    async def invalidate_places():
+        captured["places_invalidated"] = True
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.transition_source",
+        transition,
+    )
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.enterprise_chat_service",
+        SimpleNamespace(invalidate_tenant=invalidate_tenant),
+    )
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.chat_response_cache",
+        SimpleNamespace(invalidate_places=invalidate_places),
+    )
+
+    response = TestClient(_app_for({
+        "tenant_id": "enterprise",
+        "subject": f"{role.lower()}@example.test",
+        "roles": ["leo-admin", role],
+    })).post(
+        f"/api/v1/tenant-knowledge/knowledge-sources/{source_id}/governance",
+        json={"action": "approve"},
+    )
+
+    assert response.status_code == 200
+    assert captured["action"] == GovernanceAction.APPROVE
+    assert captured["identity"].roles == [role]
+    assert captured["tenant_invalidated"] is True
+    assert captured["places_invalidated"] is True
+
+
+def test_sales_cannot_approve_knowledge_source():
+    source_id = uuid4()
+    response = TestClient(_app_for({
+        "tenant_id": "enterprise",
+        "subject": "sales@example.test",
+        "roles": ["leo-admin", "Sales"],
+        "permissions": {
+            "knowledge-sources": {"view": True, "manage": True},
+        },
+    })).post(
+        f"/api/v1/tenant-knowledge/knowledge-sources/{source_id}/governance",
+        json={"action": "approve"},
     )
 
     assert response.status_code == 403

@@ -790,6 +790,7 @@ async def enterprise_chat(
             payload.language,
             payload.agent_type,
             payload.role,
+            payload.source_ids,
         )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc

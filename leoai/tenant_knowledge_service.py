@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping, Sequence, cast
 from uuid import UUID
 
 from openpyxl import load_workbook
@@ -1115,6 +1115,15 @@ the CEO's question. Prefer short bullet points, clear priorities, and cited
 actions over report-style preambles.
 """
 
+ENTERPRISE_DOCUMENT_CHAT_INSTRUCTION = """
+The request explicitly scopes the answer to selected knowledge documents. Use
+only facts whose kind is "knowledge"; do not supplement, contradict, or replace
+them with organization-wide portfolio records or generic executive knowledge.
+Summarize or answer from the selected document excerpts themselves. Do not
+force document content into inventory, investment, legal-entity, or KPI templates
+unless the excerpts actually support that framing.
+"""
+
 ENTERPRISE_AGENT_CONFIG: dict[str, dict[str, Any]] = {
     "projects_inventory": {
         "resources": ("projects", "units"),
@@ -1194,10 +1203,10 @@ must be complete; never stop mid-row or mid-sentence.
 
 ENTERPRISE_SEARCH_STOP_WORDS = {
     "about", "all", "and", "are", "can", "could", "current", "deal", "deals",
-    "give", "how", "inventory", "is", "latest", "me", "of", "our", "please",
-    "project", "projects", "show", "summary", "the", "what", "which", "with",
-    "bao", "các", "cho", "của", "đầu", "gì", "hiện", "là", "tôi", "toàn",
-    "và", "về", "xin",
+    "give", "how", "in", "into", "inventory", "is", "latest", "me", "of",
+    "on", "our", "please", "project", "projects", "show", "summary", "the",
+    "using", "what", "which", "with", "bao", "các", "cho", "của", "đầu",
+    "gì", "hiện", "là", "tôi", "toàn", "và", "về", "xin",
 }
 
 class EnterpriseChatService:
@@ -1222,6 +1231,7 @@ class EnterpriseChatService:
         language: str,
         agent_type: EnterpriseAgentType | Literal["auto"] = "auto",
         executive_role: ExecutiveRole | None = None,
+        source_ids: Sequence[UUID] = (),
     ) -> EnterpriseChatResponse:
         tenant_id = _tenant(identity)
         clean_question = question.strip()
@@ -1240,13 +1250,20 @@ class EnterpriseChatService:
             raise TenantKnowledgeValidationError(
                 "The requested executive role is not available to this user."
             )
-        active_role = executive_role
+        active_role: ExecutiveRole | None = executive_role
         if active_role is None:
-            active_role = next(
-                role for role in ("CEO", "Director", "Sales")
-                if role in available_roles
+            active_role = cast(
+                ExecutiveRole,
+                next(
+                    role for role in ("CEO", "Director", "Sales")
+                    if role in available_roles
+                ),
             )
         selected_agent = self._resolve_agent_type(clean_question, agent_type)
+        selected_source_ids = sorted({
+            str(source_id) for source_id in source_ids
+        })
+        document_scoped = bool(selected_source_ids)
         agent_views = {
             "projects_inventory": "projects",
             "investment_deals": "opportunities",
@@ -1262,6 +1279,7 @@ class EnterpriseChatService:
             "question": normalized_question,
             "language": language,
             "agent_type": selected_agent,
+            "source_ids": selected_source_ids,
             "roles": [active_role] if active_role else sorted(identity.roles),
             "permissions": identity.permissions,
         }
@@ -1285,10 +1303,15 @@ class EnterpriseChatService:
                     )
         terms = self._search_terms(clean_question)
         try:
+            retrieval_query = (
+                self._retrieval_query(clean_question)
+                if document_scoped
+                else clean_question
+            )
             embedding_model = self.embedding_model or get_embedding_model()
             embedding = await asyncio.to_thread(
                 embedding_model.encode,
-                clean_question,
+                retrieval_query,
                 normalize_embeddings=True,
             )
             if getattr(embedding_model, "dimensions", DEFAULT_EMBED_DIM) != DEFAULT_EMBED_DIM:
@@ -1297,13 +1320,18 @@ class EnterpriseChatService:
                 )
             embedding_values = validate_embedding(embedding, DEFAULT_EMBED_DIM)
             chunks = await self.repository.retrieve_enterprise_chunks(
-                tenant_id, embedding_values, clean_question
-            )
-            agent_data = await self._load_agent_data(
                 tenant_id,
-                selected_agent,
-                terms,
+                embedding_values,
+                retrieval_query,
+                source_ids=selected_source_ids,
             )
+            agent_data: dict[str, Any] = {}
+            if not document_scoped:
+                agent_data = await self._load_agent_data(
+                    tenant_id,
+                    selected_agent,
+                    terms,
+                )
         except Exception as exc:
             logger.exception(
                 "Enterprise knowledge retrieval failed for tenant %s.", tenant_id
@@ -1313,8 +1341,10 @@ class EnterpriseChatService:
             ) from exc
 
         facts, evidence = self._build_evidence(
-            agent_data["overview"].counts,
-            zip(
+            None if document_scoped else agent_data["overview"].counts,
+            ()
+            if document_scoped
+            else zip(
                 ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
                 agent_data["record_groups"],
             ),
@@ -1324,6 +1354,26 @@ class EnterpriseChatService:
             project_performance=agent_data.get("project_performance", []),
             metric_values=agent_data.get("metric_values", []),
         )
+        if document_scoped and not chunks:
+            answer = (
+                "Các nguồn kiến thức đã chọn không có nội dung có thể truy xuất "
+                "cho câu hỏi này."
+                if language == "vi"
+                else "The selected knowledge sources contain no searchable "
+                "content for this question."
+            )
+            return await self._cache_response(
+                tenant_id,
+                cache_payload,
+                EnterpriseChatResponse(
+                    tenant_id=tenant_id,
+                    question=clean_question,
+                    agent_type=selected_agent,
+                    answer=answer,
+                    evidence=[],
+                    generated_at=datetime.now(timezone.utc),
+                ),
+            )
         prompt = self._build_prompt(
             identity,
             clean_question,
@@ -1334,8 +1384,12 @@ class EnterpriseChatService:
         )
         system_instruction = (
             ENTERPRISE_CHAT_SYSTEM_INSTRUCTION
-            + "\n\n"
-            + ENTERPRISE_AGENT_CONFIG[selected_agent]["instructions"]
+            + (
+                "\n\n" + ENTERPRISE_DOCUMENT_CHAT_INSTRUCTION
+                if document_scoped
+                else "\n\n"
+                + ENTERPRISE_AGENT_CONFIG[selected_agent]["instructions"]
+            )
         )
         try:
             client = self.ai_client or self._client()
@@ -1351,12 +1405,20 @@ class EnterpriseChatService:
                 if asyncio.iscoroutinefunction(method)
                 else await asyncio.to_thread(method, prompt, **generation_kwargs)
             )
-            if self._looks_incomplete(str(generated or "").strip()):
+            answer = str(generated or "").strip()
+            if (
+                self._looks_incomplete(answer)
+                or (
+                    document_scoped
+                    and not self._cites_evidence(answer, evidence)
+                )
+            ):
                 recovery_prompt = (
                     prompt
-                    + "\n\nThe previous answer was too long and ended mid-record. "
-                    "Regenerate a much shorter answer with at most 8 table rows, "
-                    "at most 3 actions, and no incomplete final line."
+                    + "\n\nRegenerate a complete, concise answer. Every substantive "
+                    "claim must cite at least one supplied selected-document "
+                    "reference, such as [E1]. Use no unsupported facts, and do not "
+                    "end mid-record or mid-sentence."
                 )
                 recovery_kwargs = {
                     **generation_kwargs,
@@ -1381,6 +1443,10 @@ class EnterpriseChatService:
             raise TenantKnowledgeUnavailableError(
                 "Enterprise AI did not produce a complete answer."
             )
+        if document_scoped and not self._cites_evidence(answer, evidence):
+            raise TenantKnowledgeUnavailableError(
+                "Enterprise AI did not ground its answer in the selected documents."
+            )
         response = EnterpriseChatResponse(
             tenant_id=tenant_id,
             question=clean_question,
@@ -1389,6 +1455,18 @@ class EnterpriseChatService:
             evidence=evidence,
             generated_at=datetime.now(timezone.utc),
         )
+        return await self._cache_response(
+            tenant_id,
+            cache_payload,
+            response,
+        )
+
+    async def _cache_response(
+        self,
+        tenant_id: str,
+        cache_payload: dict[str, Any],
+        response: EnterpriseChatResponse,
+    ) -> EnterpriseChatResponse:
         try:
             await self.cache.set(
                 tenant_id,
@@ -1485,6 +1563,30 @@ class EnterpriseChatService:
         )[:8]
 
     @staticmethod
+    def _retrieval_query(question: str) -> str:
+        without_output_language = re.sub(
+            r"\b(?:(?:in|on|into|using)\s+)?(?:vietnamese|english)\b"
+            r"|bằng\s+tiếng\s+việt|sang\s+tiếng\s+việt|tiếng\s+việt",
+            "",
+            question,
+            flags=re.IGNORECASE,
+        )
+        normalized = " ".join(without_output_language.split())
+        return (
+            normalized
+            if EnterpriseChatService._search_terms(normalized)
+            else "document overview main topics and key details"
+        )
+
+    @staticmethod
+    def _cites_evidence(
+        answer: str,
+        evidence: Sequence[EnterpriseChatEvidence],
+    ) -> bool:
+        citations = set(re.findall(r"\[E\d+\]", answer))
+        return any(f"[{item.reference}]" in citations for item in evidence)
+
+    @staticmethod
     def _client() -> AIClient:
         return AIClient()
 
@@ -1543,7 +1645,7 @@ Prefer a bounded executive summary over enumerating every retrieved record.
 
     @staticmethod
     def _build_evidence(
-        counts: Mapping[str, Any],
+        counts: Mapping[str, Any] | None,
         record_groups: Any,
         chunks: list[dict[str, Any]],
         *,
@@ -1589,12 +1691,13 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                 )
             )
 
-        add_fact(
-            kind="record",
-            title="Portfolio overview",
-            content=dict(counts),
-            resource="overview",
-        )
+        if counts is not None:
+            add_fact(
+                kind="record",
+                title="Portfolio overview",
+                content=dict(counts),
+                resource="overview",
+            )
         brief, actions = executive_brief
         if brief:
             add_fact(

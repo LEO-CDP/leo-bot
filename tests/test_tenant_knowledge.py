@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from io import BytesIO
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -128,6 +129,7 @@ async def test_repository_sets_transaction_local_tenant_context():
 @pytest.mark.asyncio
 async def test_enterprise_vector_query_compiles_all_bind_parameters():
     captured: dict[str, Any] = {}
+    selected_source_id = uuid4()
 
     class Rows:
         def mappings(self):
@@ -168,6 +170,7 @@ async def test_enterprise_vector_query_compiles_all_bind_parameters():
         "enterprise",
         [1.0] + [0.0] * 767,
         "River Park inventory",
+        source_ids=[str(selected_source_id)],
     )
 
     compiled = str(
@@ -178,6 +181,10 @@ async def test_enterprise_vector_query_compiles_all_bind_parameters():
     assert ":search_text" not in compiled
     assert "CAST($" in compiled
     assert captured["parameters"]["search_text"] == "River Park inventory"
+    assert captured["parameters"]["restrict_sources"] is True
+    assert json.loads(captured["parameters"]["source_ids"]) == [
+        str(selected_source_id)
+    ]
 
 
 @pytest.mark.asyncio
@@ -239,10 +246,11 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
 
     class Repository:
         async def retrieve_enterprise_chunks(
-            self, tenant_id, embedding, query
+            self, tenant_id, embedding, query, *, source_ids=()
         ):
             captured["chunk_tenant"] = tenant_id
             captured["retrieval_query"] = query
+            captured["source_ids"] = source_ids
             assert len(embedding) == 768
             return [
                 {
@@ -330,6 +338,7 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
     assert result.answer.endswith("[E1].")
     assert captured["chunk_tenant"] == "enterprise"
     assert captured["retrieval_query"].startswith("How many units")
+    assert captured["source_ids"] == []
     assert captured["overview_tenant"] == "enterprise"
     assert all(call[0] == "enterprise" for call in captured["record_calls"])
     assert "River Park has 12 units available" in captured["prompt"]
@@ -348,6 +357,7 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
     assert any(item.kind == "record" for item in result.evidence)
     assert {call[1] for call in captured["record_calls"]} == {"projects", "units"}
     assert captured["cache_store"][2]["agent_type"] == "projects_inventory"
+    assert captured["cache_store"][1]["source_ids"] == []
     assert captured["generation_kwargs"]["max_output_tokens"] == 3200
     normalized_instruction = " ".join(
         captured["generation_kwargs"]["system_instruction"].lower().split()
@@ -357,6 +367,131 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
         item.snippet.lstrip().startswith(("{", "["))
         for item in result.evidence
     )
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_selected_sources_use_document_content_only():
+    source_id = uuid4()
+    captured: dict[str, Any] = {}
+
+    class Embedding:
+        dimensions = 768
+
+        def encode(self, query, *, normalize_embeddings):
+            captured["embedding_query"] = query
+            assert normalize_embeddings is True
+            return SimpleNamespace(tolist=lambda: [1.0] + [0.0] * 767)
+
+    class Repository:
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query, *, source_ids=()
+        ):
+            captured["retrieval"] = (tenant_id, query, source_ids)
+            assert len(embedding) == 768
+            return [
+                {
+                    "id": uuid4(),
+                    "content": (
+                        "The selected annual report records a 2026 revenue "
+                        "target of 500 billion VND."
+                    ),
+                    "source_name": "Annual report",
+                    "source_id": source_id,
+                    "uri": "internal://annual-report",
+                }
+            ]
+
+        def __getattr__(self, name):
+            raise AssertionError(f"structured repository method {name} was used")
+
+    class Client:
+        def generate_content(self, prompt, **kwargs):
+            captured["prompt"] = prompt
+            captured["system_instruction"] = kwargs["system_instruction"]
+            return "Mục tiêu doanh thu năm 2026 là 500 tỷ đồng [E1]."
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            return None
+
+        async def set(self, tenant_id, payload, response):
+            captured["cache"] = (tenant_id, payload, response)
+            return True
+
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client(), Cache()
+    ).answer(
+        TenantIdentity(
+            tenant_id="enterprise",
+            subject="director@example.test",
+            roles=["leo-admin", "Director"],
+        ),
+        "summary on Vietnamese",
+        "vi",
+        "auto",
+        "Director",
+        [source_id],
+    )
+
+    assert captured["retrieval"] == (
+        "enterprise",
+        "document overview main topics and key details",
+        [str(source_id)],
+    )
+    assert captured["embedding_query"] == (
+        "document overview main topics and key details"
+    )
+    assert "selected annual report" in captured["prompt"].lower()
+    assert "portfolio overview" not in captured["prompt"].lower()
+    assert "explicitly scopes" in captured["system_instruction"].lower()
+    assert result.answer.endswith("[E1].")
+    assert [item.kind for item in result.evidence] == ["knowledge"]
+    assert result.evidence[0].title == "Annual report"
+
+
+@pytest.mark.asyncio
+async def test_enterprise_chat_selected_sources_do_not_fall_back_to_records():
+    source_id = uuid4()
+
+    class Embedding:
+        dimensions = 768
+
+        def encode(self, *_args, **_kwargs):
+            return SimpleNamespace(tolist=lambda: [1.0] + [0.0] * 767)
+
+    class Repository:
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query, *, source_ids=()
+        ):
+            return []
+
+        def __getattr__(self, name):
+            raise AssertionError(f"structured repository method {name} was used")
+
+    class Client:
+        def generate_content(self, *_args, **_kwargs):
+            raise AssertionError("generation should not run without document content")
+
+    class Cache:
+        async def get(self, *_args):
+            return None
+
+        async def set(self, *_args):
+            return True
+
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client(), Cache()
+    ).answer(
+        tenant_identity(),
+        "summary on Vietnamese",
+        "vi",
+        "auto",
+        "CEO",
+        [source_id],
+    )
+
+    assert "không có nội dung" in result.answer.lower()
+    assert result.evidence == []
 
 
 @pytest.mark.parametrize(
@@ -531,13 +666,23 @@ async def test_enterprise_chat_returns_cached_response_before_database_or_model(
 
 
 def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
-    async def fake_answer(identity, question, language, agent_type, executive_role):
+    source_id = uuid4()
+
+    async def fake_answer(
+        identity,
+        question,
+        language,
+        agent_type,
+        executive_role,
+        source_ids,
+    ):
         assert identity.tenant_id == "enterprise"
         assert identity.subject == "admin@example.test"
         assert question == "Summarize inventory risk."
         assert language == "en"
         assert agent_type == "projects_inventory"
         assert executive_role == "CEO"
+        assert source_ids == [source_id]
         return {
             "tenant_id": "enterprise",
             "question": question,
@@ -568,6 +713,7 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
             "language": "en",
             "agent_type": "projects_inventory",
             "role": "CEO",
+            "source_ids": [str(source_id)],
         },
     )
 
@@ -780,8 +926,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "Knowledge Source Health" in response.text
     assert "Approved Sources" not in response.text
     assert "/resources/css/dashboard.css" in response.text
-    assert "/resources/js/dashboard.i18n.js" in response.text
-    assert "/resources/js/dashboard.js" in response.text
+    assert "/resources/js/admin/dashboard/i18n.js" in response.text
+    assert "/resources/js/admin/dashboard/app.js" in response.text
     assert "<style" not in response.text
     assert "<script nonce=" not in response.text
     assert 'id="dashboard-language"' in response.text
@@ -809,6 +955,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
     assert 'id="enterprise-chat-form"' in response.text
+    assert 'id="enterprise-source-picker"' in response.text
+    assert 'id="enterprise-source-search"' in response.text
+    assert 'id="enterprise-knowledge-summary-panel"' in response.text
     assert 'data-view-link="enterprise-chat"' in response.text
     platform_position = response.text.index('data-i18n="platform"')
     workspace_position = response.text.index('data-i18n="ceoWorkspace"')
@@ -819,13 +968,19 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-agent-type="business_kpis"' in response.text
     assert response.text.count('class="enterprise-agent-group"') == 4
     assert '${apiBase}/enterprise-chat' in (
-        (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
+        (
+            Path(__file__).parents[1]
+            / "resources/js/admin/dashboard/app.js"
+        ).read_text()
     )
     assert '|| "enterprise-chat"' in (
-        (Path(__file__).parents[1] / "resources/js/dashboard.js").read_text()
+        (
+            Path(__file__).parents[1]
+            / "resources/js/admin/dashboard/app.js"
+        ).read_text()
     )
     dashboard_js = (
-        Path(__file__).parents[1] / "resources/js/dashboard.js"
+        Path(__file__).parents[1] / "resources/js/admin/dashboard/app.js"
     ).read_text()
     assert "performance-summary-strip" in dashboard_js
     assert "performanceActionAvailability" in dashboard_js
@@ -838,6 +993,21 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "openDataImport" in dashboard_js
     assert "openKnowledgeSourceUpload" in dashboard_js
     assert "uploadKnowledgeSource" in dashboard_js
+    assert '["CEO", "Director"].includes(state.role)' in dashboard_js
+    assert "knowledge-source-summary-grid" in dashboard_js
+    assert 'appendAction("btn-success"' in dashboard_js
+    assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
+    assert "document.querySelector" not in dashboard_js
+    assert "/resources/js/admin/core/dom.js" in response.text
+    assert "/resources/js/admin/dashboard/config.js" in response.text
+    assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
+    assert "/resources/js/admin/dashboard/knowledge-sources.js" in response.text
+    assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
+    enterprise_chat_js = (
+        Path(__file__).parents[1]
+        / "resources/js/admin/dashboard/enterprise-chat.js"
+    ).read_text()
+    assert "source_ids: this.state.enterpriseKnowledge.items.length" in enterprise_chat_js
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
     assert '"knowledge-sources": {' in dashboard_js

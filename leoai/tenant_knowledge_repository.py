@@ -1845,6 +1845,7 @@ class TenantKnowledgeRepository:
         query: str,
         *,
         limit: int = 6,
+        source_ids: Sequence[str] = (),
     ) -> list[dict[str, Any]]:
         if len(embedding) != DEFAULT_EMBED_DIM:
             raise TenantKnowledgeValidationError(
@@ -1884,6 +1885,14 @@ class TenantKnowledgeRepository:
                       AND ks.visibility_scope IN ('internal', 'partner', 'public')
                       AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
                       AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+                      AND (
+                          CAST(:restrict_sources AS boolean) = FALSE
+                          OR kc.source_id::text IN (
+                              SELECT jsonb_array_elements_text(
+                                  CAST(:source_ids AS jsonb)
+                              )
+                          )
+                      )
                     ORDER BY
                         (ts_rank_cd(
                             to_tsvector(
@@ -1913,6 +1922,8 @@ class TenantKnowledgeRepository:
                     "query_vector": to_pgvector(embedding),
                     "search_text": clean_query,
                     "limit": max(1, min(12, limit)),
+                    "restrict_sources": bool(source_ids),
+                    "source_ids": json.dumps([str(value) for value in source_ids]),
                 },
             )
             return [dict(row) for row in result.mappings()]

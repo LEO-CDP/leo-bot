@@ -1,5 +1,8 @@
-    (() => {
+(() => {
       "use strict";
+
+      class DashboardApplication {
+        start() {
       const LANGUAGE_STORAGE_KEY = "leobot_ui_language";
       const ROLE_STORAGE_KEY = "leobot_ui_role";
       const SIDEBAR_COMPACT_KEY = "leobot_sidebar_compact";
@@ -78,6 +81,14 @@
           selectedId: null,
           detail: null,
         },
+        enterpriseKnowledge: {
+          items: [],
+          selectedIds: new Set(),
+          draftIds: new Set(),
+          loaded: false,
+          loading: false,
+          error: "",
+        },
         recordDetail: null,
         recordEditorMode: "view",
         sidebarCompact: (() => {
@@ -94,52 +105,15 @@
       let listController;
       let customerProfilesController;
       let importContext = null;
-      const roleCapabilities = {
-        CEO: {
-          views: [
-            "enterprise-chat", "work-runs", "overview", "executive-brief",
-            "investment-pipeline", "project-performance", "legal-entities",
-            "projects", "units", "opportunities", "metrics",
-            "knowledge-sources", "customer-profiles", "surveys",
-            "audit-events", "user-management"
-          ],
-          agents: ["projects_inventory", "investment_deals", "legal_entities", "business_kpis"]
-        },
-        Director: {
-          views: [
-            "enterprise-chat", "work-runs", "overview", "executive-brief",
-            "investment-pipeline", "project-performance", "projects", "units",
-            "opportunities", "metrics", "knowledge-sources",
-            "customer-profiles", "surveys", "audit-events"
-          ],
-          agents: ["projects_inventory", "investment_deals", "business_kpis"]
-        },
-        Sales: {
-          views: [
-            "enterprise-chat", "work-runs", "overview", "executive-brief",
-            "project-performance", "projects", "units", "metrics",
-            "knowledge-sources", "customer-profiles", "surveys"
-          ],
-          agents: ["projects_inventory", "business_kpis"]
-        }
-      };
-      const permissionEntities = [
-        ["enterprise-chat", "aiAgents", "bi-robot"],
-        ["executive-brief", "executiveBrief", "bi-journal-richtext"],
-        ["investment-pipeline", "investmentPipeline", "bi-graph-up-arrow"],
-        ["project-performance", "projectPerformance", "bi-speedometer2"],
-        ["legal-entities", "legalEntities", "bi-buildings"],
-        ["projects", "projectsUnits", "bi-building"],
-        ["units", "unitInventory", "bi-box-seam"],
-        ["opportunities", "investmentOpportunities", "bi-bullseye"],
-        ["metrics", "kpiCatalog", "bi-bar-chart-line"],
-        ["knowledge-sources", "knowledgeSources", "bi-journal-check"],
-        ["customer-profiles", "customerProfile", "bi-person-vcard"],
-        ["surveys", "surveys", "bi-ui-checks-grid"],
-        ["work-runs", "workflows", "bi-diagram-3"],
-        ["audit-events", "auditLog", "bi-clipboard-data"],
-        ["user-management", "userManagement", "bi-person-gear"]
-      ];
+      const dashboardConfig = new window.LeoDashboardConfig();
+      const {
+        roleCapabilities,
+        permissionEntities,
+        executiveConfig,
+        moduleConfig,
+        managementConfig,
+        customerProfileFields,
+      } = dashboardConfig;
       const rolePermissionPreset = (role) => Object.fromEntries(
         permissionEntities.map(([entity]) => {
           const view = roleCapabilities[role]?.views.includes(entity) ?? false;
@@ -176,216 +150,13 @@
         }[agent]) : false);
       const canManageKnowledge = () =>
         effectivePermissions()["knowledge-sources"]?.manage === true;
+      const canApproveKnowledge = () =>
+        canManageKnowledge() && ["CEO", "Director"].includes(state.role);
       const canManageCustomerProfiles = () =>
         effectivePermissions()["customer-profiles"]?.manage === true;
       const canManageCurrentView = () =>
         effectivePermissions()[state.view]?.manage === true;
-      const executiveConfig = {
-        "executive-brief": {
-          endpoint: "/executive/brief",
-          titleKey: "executiveBrief",
-          descriptionKey: "executiveBriefDescription"
-        },
-        "investment-pipeline": {
-          endpoint: "/executive/investment-pipeline",
-          titleKey: "investmentPipeline",
-          descriptionKey: "investmentPipelineDescription"
-        },
-        "project-performance": {
-          endpoint: "/executive/project-performance",
-          titleKey: "projectPerformance",
-          descriptionKey: "projectPerformanceDescription"
-        }
-      };
-      const moduleConfig = {
-        "legal-entities": {
-          resource: "legal-entities", titleKey: "legalEntities",
-          descriptionKey: "legalEntitiesDescription",
-          icon: "bi-buildings",
-          columns: [["legal_name","legalName"],["legal_entity_code","code"],["status","status"],["default_currency","currency"],["parent_legal_entity_code","parent"],["updated_at","updated"]],
-          filters: [["status","status",["active","inactive","merged","archived"]]]
-        },
-        "projects": {
-          resource: "projects", titleKey: "projectsUnits",
-          descriptionKey: "projectsDescription",
-          icon: "bi-kanban",
-          columns: [["name","project"],["project_code","code"],["legal_entity_code","legalEntity"],["status","lifecycle"],["sales_approval_status","salesApproval"],["city","location"],["updated_at","updated"]],
-          filters: [["status","lifecycle",["draft","planning","selling","under_review","completed","archived"]],["sales_approval_status","salesApproval",["draft","pending_review","approved","suspended","withdrawn"]]]
-        },
-        "units": {
-          resource: "units", titleKey: "unitInventory",
-          descriptionKey: "unitsDescription",
-          icon: "bi-box-seam",
-          columns: [["unit_code","unit"],["project_id","project"],["block_code","block"],["unit_type","type"],["inventory_status","status"],["list_price","listPrice"],["status_as_of","statusAsOf"],["version","version"]],
-          filters: [["inventory_status","inventory",["draft","available","hold","reserved","booking","contracted","sold","blocked","withdrawn"]],["is_public","publicEligibility",["true","false"]]]
-        },
-        "opportunities": {
-          resource: "opportunities", titleKey: "investmentOpportunities",
-          descriptionKey: "opportunitiesDescription",
-          icon: "bi-bullseye",
-          columns: [["name","opportunity"],["opportunity_code","code"],["owner_unit","ownerUnit"],["status","lifecycle"],["verification_status","verification"],["asking_price","askingPrice"],["updated_at","updated"]],
-          filters: [["status","lifecycle",["new","screening","needs_input","ready_for_review","rejected","approved","converted","archived"]],["verification_status","verification",["unverified","partially_verified","verified","conflicting","stale"]]]
-        },
-        "metrics": {
-          resource: "metrics", titleKey: "kpiCatalog",
-          descriptionKey: "metricsDescription",
-          icon: "bi-bar-chart-line",
-          columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"]],
-          filters: [["status","status",["draft","active","retired"]]]
-        },
-        "knowledge-sources": {
-          resource: "knowledge-sources", titleKey: "knowledgeSources",
-          descriptionKey: "knowledgeSourcesDescription",
-          icon: "bi-database-check",
-          searchPlaceholderKey: "knowledgeSearchPlaceholder",
-          columns: [["name","source"],["source_type","sourceType"],["status","ingestion"],["approval_status","approval"],["visibility_scope","visibility"],["chunk_count","indexedChunks"],["content_version","version"],["updated_at","updated"]],
-          filters: [
-            ["status","ingestion",["pending","processing","active","failed","archived"]],
-            ["approval_status","approval",["draft","pending_review","approved","rejected","expired","withdrawn"]],
-            ["visibility_scope","visibility",["internal","partner","public"]]
-          ]
-        },
-        "audit-events": {
-          resource: "audit-events", titleKey: "auditLog",
-          descriptionKey: "auditDescription",
-          icon: "bi-clipboard-data",
-          columns: [["occurred_at","occurred"],["actor_subject","actor"],["action","action"],["entity_type","entity"],["entity_id","entityId"]],
-          filters: []
-        },
-        "work-runs": {
-          resource: "work-runs", titleKey: "processingJobs",
-          descriptionKey: "processingJobsDescription",
-          icon: "bi-cpu",
-          searchPlaceholderKey: "processingJobSearchPlaceholder",
-          columns: [["source_name","operation"],["source_file_name","sourceFile"],["status","status"],["progress","progress"],["started_at","started"],["updated_at","updated"]],
-          filters: [["status","status",["queued","running","needs_input","ready_for_review","failed","cancelled","completed","superseded"]]]
-        }
-      };
-      const managementConfig = {
-        "legal-entities": {
-          fields: [
-            ["legal_entity_code", "code", "text", true],
-            ["legal_name", "legalName", "text", true],
-            ["trading_name", "tradingName", "text"],
-            ["registration_number", "registrationNumber", "text"],
-            ["tax_code", "taxId", "text"],
-            ["country", "country", "text", true, "Vietnam"],
-            ["timezone", "timezone", "text", true, "Asia/Ho_Chi_Minh"],
-            ["default_currency", "currency", "text", true, "VND"],
-            ["parent_legal_entity_code", "parent", "relation"],
-            ["status", "status", "select", true, "active", ["active", "inactive", "merged", "archived"]],
-            ["metadata", "metadata", "json"],
-          ],
-          relation: "legal-entities",
-          relationValue: "legal_entity_code",
-          relationLabel: "legal_name",
-        },
-        "projects": {
-          fields: [
-            ["project_code", "code", "text", true],
-            ["name", "project", "text", true],
-            ["legal_entity_code", "legalEntity", "relation"],
-            ["project_type", "type", "text"],
-            ["status", "status", "select", true, "draft", ["draft", "planning", "selling", "under_review", "completed", "archived"]],
-            ["sales_approval_status", "salesApproval", "select", true, "draft", ["draft", "pending_review", "approved", "suspended", "withdrawn"]],
-            ["address", "address", "textarea"],
-            ["district", "district", "text"],
-            ["city", "city", "text"],
-            ["region_id", "region", "text"],
-            ["latitude", "latitude", "number"],
-            ["longitude", "longitude", "number"],
-            ["description", "description", "textarea"],
-            ["published_at", "publishedAt", "datetime"],
-            ["source_system", "source", "text"],
-            ["source_record_id", "sourceRecord", "text"],
-            ["source_updated_at", "sourceUpdated", "datetime"],
-            ["attributes", "attributes", "json"],
-          ],
-        },
-        "units": {
-          fields: [
-            ["unit_code", "unit", "text", true],
-            ["project_id", "project", "relation", true],
-            ["block_code", "block", "text"],
-            ["floor_number", "floor", "number"],
-            ["unit_type", "type", "text"],
-            ["bedroom_count", "bedrooms", "number"],
-            ["bathroom_count", "bathrooms", "number"],
-            ["net_area_m2", "netArea", "number"],
-            ["gross_area_m2", "grossArea", "number"],
-            ["orientation", "orientation", "text"],
-            ["view_description", "view", "text"],
-            ["list_price", "listPrice", "number"],
-            ["currency", "currency", "text", true, "VND"],
-            ["price_version", "priceVersion", "number", false, 1],
-            ["inventory_status", "inventory", "select", true, "draft", ["draft", "available", "hold", "reserved", "booking", "contracted", "sold", "blocked", "withdrawn"]],
-            ["status_as_of", "statusAsOf", "datetime", true],
-            ["is_public", "publicEligibility", "boolean"],
-            ["source_system", "source", "text"],
-            ["source_record_id", "sourceRecord", "text"],
-            ["source_updated_at", "sourceUpdated", "datetime"],
-            ["attributes", "attributes", "json"],
-          ],
-        },
-        "opportunities": {
-          fields: [
-            ["opportunity_code", "code", "text", true],
-            ["name", "opportunity", "text", true],
-            ["legal_entity_code", "legalEntity", "relation", true],
-            ["project_id", "linkedProject", "relation"],
-            ["address", "address", "textarea", true],
-            ["latitude", "latitude", "number"],
-            ["longitude", "longitude", "number"],
-            ["land_area_m2", "landArea", "number"],
-            ["asking_price", "askingPrice", "number"],
-            ["currency", "currency", "text", true, "VND"],
-            ["owner_subject", "owner", "text", true],
-            ["owner_unit", "ownerUnit", "text", true],
-            ["status", "status", "select", true, "new", ["new", "screening", "needs_input", "ready_for_review", "rejected", "approved", "converted", "archived"]],
-            ["verification_status", "verification", "select", true, "unverified", ["unverified", "partially_verified", "verified", "conflicting", "stale"]],
-            ["source_system", "source", "text"],
-            ["source_record_id", "sourceRecord", "text"],
-            ["attributes", "attributes", "json"],
-          ],
-        },
-        "knowledge-sources": {
-          fields: [
-            ["name", "sourceName", "text", true],
-            ["source_type", "sourceType", "select", true, "uploaded_document", [
-              "uploaded_document", "knowledge_base_article", "report_analytics",
-              "research_paper", "book_summary", "dataset", "web_page", "other"
-            ]],
-            ["code_name", "code", "text"],
-            ["uri", "sourceUrl", "text"],
-            ["owner_unit", "ownerUnit", "text"],
-            ["legal_entity_code", "legalEntity", "relation"],
-            ["project_id", "linkedProject", "relation"],
-            ["opportunity_id", "linkedOpportunity", "relation"],
-            ["visibility_scope", "visibility", "select", true, "internal", ["internal"]],
-            ["effective_from", "effectiveFrom", "datetime"],
-            ["effective_until", "effectiveUntil", "datetime"],
-            ["source_record_id", "sourceRecord", "text"],
-            ["metadata", "metadata", "json"],
-          ],
-        },
-      };
-      const customerProfileFields = [
-        ["cdp_profile_id", "profileId", "text", true],
-        ["full_name", "name", "text"],
-        ["email", "email", "email"],
-        ["phone", "phone", "tel"],
-        ["country", "country", "text"],
-        ["age", "age", "number"],
-        ["gender", "gender", "text"],
-        ["preferred_language", "language", "text"],
-        ["profile_kind", "profileKind", "select", true, "customer", ["customer", "lead", "partner", "employee", "anonymous"]],
-        ["profile_status", "status", "select", true, "active", ["active", "inactive", "archived", "blocked"]],
-        ["data_classification", "classification", "select", false, "confidential", ["public", "internal", "confidential", "restricted"]],
-        ["last_contact_at", "lastContact", "datetime"],
-        ["metadata", "profileContext", "json"],
-      ];
-
-      const $ = (id) => document.getElementById(id);
+      const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
       const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
         "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;"
       })[c]);
@@ -453,7 +224,7 @@
       function applyStaticTranslations() {
         document.documentElement.lang = state.language;
         document.title = `${t("tenantKnowledgeManagement")} · LEO`;
-        document.querySelectorAll("[data-i18n]").forEach(element => {
+        LeoAdminDom.all("[data-i18n]").forEach(element => {
           element.textContent = t(element.dataset.i18n);
         });
         [
@@ -461,12 +232,12 @@
           ["data-i18n-placeholder", "placeholder"],
           ["data-i18n-title", "title"]
         ].forEach(([dataset, attribute]) => {
-          document.querySelectorAll(`[${dataset}]`).forEach(element => {
+          LeoAdminDom.all(`[${dataset}]`).forEach(element => {
             element.setAttribute(attribute, t(element.getAttribute(dataset)));
           });
         });
         $("dashboard-language").value = state.language;
-        document.querySelectorAll(
+        LeoAdminDom.all(
           ".workspace-nav a, .workspace-nav-group"
         ).forEach(element => {
           const label = [...element.children].find(
@@ -480,13 +251,13 @@
         setSidebarCompact(state.sidebarCompact, false);
       }
       function applyRoleAccess() {
-        document.querySelectorAll("[data-agent-type]").forEach(group => {
+        LeoAdminDom.all("[data-agent-type]").forEach(group => {
           group.classList.toggle("d-none", !canUseAgent(group.dataset.agentType));
         });
-        document.querySelectorAll("[data-scope-agent]").forEach(scope => {
+        LeoAdminDom.all("[data-scope-agent]").forEach(scope => {
           scope.classList.toggle("d-none", !canUseAgent(scope.dataset.scopeAgent));
         });
-        document.querySelectorAll(
+        LeoAdminDom.all(
           "[data-view-link], [data-view], [data-go-view]"
         ).forEach(element => {
           const view = element.dataset.viewLink
@@ -497,11 +268,14 @@
             !canAccessView(view)
           );
         });
-        document.querySelectorAll("[data-current-user-role]").forEach(element => {
+        LeoAdminDom.all("[data-current-user-role]").forEach(element => {
           element.textContent = state.role;
         });
+        const knowledgeChatAccess = canAccessView("knowledge-sources");
+        $("enterprise-source-toolbar").classList.toggle("d-none", !knowledgeChatAccess);
+        $("enterprise-knowledge-summary-panel").classList.toggle("d-none", !knowledgeChatAccess);
         syncManagementControls();
-        document.querySelectorAll("[data-user-role-option]").forEach(option => {
+        LeoAdminDom.all("[data-user-role-option]").forEach(option => {
           const active = option.dataset.userRoleOption === state.role;
           option.classList.toggle("is-active", active);
           option.setAttribute("aria-pressed", active ? "true" : "false");
@@ -517,6 +291,8 @@
           console.warn("Unable to save dashboard role preference.", error);
         }
         startNewEnterpriseChat();
+        state.enterpriseKnowledge.loaded = false;
+        state.enterpriseKnowledge.error = "";
         applyRoleAccess();
         showView(state.view);
         toast(t("switchedLoginRole", {role}));
@@ -582,182 +358,34 @@
         box.classList.remove("d-none");
       }
       function clearError() { $("page-error").classList.add("d-none"); }
-      function renderEnterpriseMarkdown(markdown) {
-        const source = typeof markdown === "string" ? markdown : String(markdown ?? "");
-        if (!window.marked?.parse) return source;
-        const parser = new DOMParser();
-        const documentFragment = parser.parseFromString(
-          marked.parse(source, {gfm: true, breaks: true}),
-          "text/html"
-        );
-        documentFragment.querySelectorAll(
-          "script, iframe, object, embed, style, form, input, button"
-        ).forEach(node => node.remove());
-        documentFragment.querySelectorAll("*").forEach(node => {
-          [...node.attributes].forEach(attribute => {
-            const name = attribute.name.toLowerCase();
-            const value = attribute.value.trim().toLowerCase();
-            if (
-              name.startsWith("on")
-              || name === "srcdoc"
-              || name === "style"
-              || (["href", "src"].includes(name)
-                && value.startsWith("javascript:"))
-            ) {
-              node.removeAttribute(attribute.name);
-            }
-          });
-        });
-        documentFragment.querySelectorAll("a").forEach(link => {
-          const href = link.getAttribute("href");
-          if (!href) return;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-        });
-        return documentFragment.body;
-      }
-      function enterpriseAgentLabel(agentType) {
-        return t({
-          projects_inventory: "agentProjectsInventory",
-          investment_deals: "agentInvestmentDeals",
-          legal_entities: "agentLegalEntities",
-          business_kpis: "agentBusinessKpis",
-        }[agentType] || "internalDataAgent");
-      }
-      function appendEnterpriseMessage(
-        role,
-        text,
-        evidence = [],
-        agentType = "auto"
-      ) {
-        const article = document.createElement("article");
-        article.className = `enterprise-message enterprise-message-${role}${agentType === "auto" ? "" : ` enterprise-agent-${agentType}`}`;
-        const meta = document.createElement("div");
-        meta.className = "enterprise-message-meta";
-        const author = document.createElement("span");
-        author.textContent = role === "user" ? t("you") : "LEO";
-        const channel = document.createElement("span");
-        channel.textContent = role === "user"
-          ? t("executiveWorkspaceLabel", {role: state.role})
-          : enterpriseAgentLabel(agentType);
-        meta.append(author, channel);
-        const body = document.createElement("div");
-        body.className = "enterprise-message-body";
-        if (role === "assistant") {
-          const rendered = renderEnterpriseMarkdown(text);
-          if (typeof rendered === "string") {
-            body.textContent = rendered;
-          } else {
-            while (rendered.firstChild) body.appendChild(rendered.firstChild);
-          }
-        } else {
-          body.textContent = text;
-        }
-        article.append(meta, body);
-        if (role === "assistant" && evidence.length) {
-          const details = document.createElement("details");
-          details.className = "enterprise-evidence";
-          const summary = document.createElement("summary");
-          summary.textContent = t("evidenceReferences", {count: evidence.length});
-          const list = document.createElement("ul");
-          list.className = "enterprise-evidence-list";
-          evidence.forEach(item => {
-            const row = document.createElement("li");
-            row.className = "enterprise-evidence-item card border-0";
-            const cardBody = document.createElement("div");
-            cardBody.className = "card-body p-2 d-flex align-items-start gap-2";
-            const reference = document.createElement("span");
-            reference.className = "enterprise-evidence-reference";
-            reference.textContent = item.reference;
-            const content = document.createElement("div");
-            content.className = "min-w-0 flex-grow-1";
-            const label = document.createElement("strong");
-            label.textContent = item.title;
-            const source = document.createElement("span");
-            source.className = "enterprise-evidence-source badge text-bg-light border";
-            source.textContent = item.resource ? humanize(item.resource) : humanize(item.kind);
-            const snippet = document.createElement("p");
-            snippet.textContent = item.snippet || "";
-            content.append(label, source, snippet);
-            cardBody.append(reference, content);
-            row.appendChild(cardBody);
-            list.appendChild(row);
-          });
-          details.append(summary, list);
-          article.appendChild(details);
-        }
-        const messages = $("enterprise-chat-messages");
-        messages.classList.add("has-conversation");
-        messages.appendChild(article);
-        messages.scrollTop = messages.scrollHeight;
-        return article;
-      }
-      function appendEnterpriseLoading(agentType = "auto") {
-        const article = appendEnterpriseMessage(
-          "assistant",
-          "",
-          [],
-          agentType
-        );
-        article.setAttribute("aria-busy", "true");
-        const body = article.querySelector(".enterprise-message-body");
-        body.classList.add("enterprise-message-loading");
-        const spinner = document.createElement("span");
-        spinner.className = "spinner-border spinner-border-sm text-primary";
-        spinner.setAttribute("aria-hidden", "true");
-        const label = document.createElement("span");
-        label.textContent = t("consultingInternalData");
-        body.append(spinner, label);
-        return article;
-      }
-      async function sendEnterpriseQuestion(agentType = "auto") {
-        const input = $("enterprise-chat-input");
-        const button = $("enterprise-chat-send");
-        const question = input.value.trim();
-        if (!question || button.disabled) return;
-        clearError();
-        appendEnterpriseMessage("user", question);
-        input.value = "";
-        button.disabled = true;
-        $("enterprise-chat-form").setAttribute("aria-busy", "true");
-        const loading = appendEnterpriseLoading(agentType);
-        try {
-          const result = await api(`${apiBase}/enterprise-chat`, {
-            method: "POST",
-            body: JSON.stringify({
-              question,
-              language: state.language,
-              agent_type: agentType,
-              role: userRoles.includes(state.role) ? state.role : undefined
-            })
-          });
-          loading.remove();
-          appendEnterpriseMessage(
-            "assistant",
-            result.answer,
-            result.evidence || [],
-            result.agent_type
-          );
-        } catch (error) {
-          loading.remove();
-          const message = t("enterpriseChatFailed", {message: error.message});
-          const article = appendEnterpriseMessage("assistant", message);
-          article.classList.add("enterprise-message-error");
-          showError(message);
-        } finally {
-          button.disabled = false;
-          $("enterprise-chat-form").removeAttribute("aria-busy");
-          input.focus();
-        }
-      }
-      function startNewEnterpriseChat() {
-        const messages = $("enterprise-chat-messages");
-        messages.querySelectorAll(".enterprise-message").forEach(message => message.remove());
-        messages.classList.remove("has-conversation");
-        $("enterprise-chat-input").value = "";
-        clearError();
-        $("enterprise-chat-input").focus();
-      }
+      const enterpriseChat = new window.LeoEnterpriseChatController({
+        state,
+        dom: window.LeoAdminDom,
+        api,
+        apiBase,
+        userRoles,
+        translate: t,
+        humanize,
+        clearError,
+        showError,
+      });
+      const enterpriseSources = new window.LeoEnterpriseKnowledgeSourceController({
+        state,
+        dom: window.LeoAdminDom,
+        api,
+        apiBase,
+        translate: t,
+        escapeHtml,
+        humanize,
+        canAccess: () => canAccessView("knowledge-sources"),
+      });
+      const enterpriseSourceSubtitle = source => enterpriseSources.subtitle(source);
+      const renderEnterpriseSourceSelection = () => enterpriseSources.renderSelection();
+      const renderEnterpriseSourcePicker = () => enterpriseSources.renderPicker();
+      const setEnterpriseSourcePicker = open => enterpriseSources.setPickerOpen(open);
+      const loadEnterpriseKnowledgeSources = () => enterpriseSources.load();
+      const sendEnterpriseQuestion = agentType => enterpriseChat.send(agentType);
+      const startNewEnterpriseChat = () => enterpriseChat.startNew();
       async function loadDashboardUsers() {
         clearError();
         const status = $("user-management-state");
@@ -804,7 +432,7 @@
           }).join("");
           table.classList.remove("d-none");
           status.classList.add("d-none");
-          $("user-management-body").querySelectorAll("[data-edit-dashboard-user]")
+          LeoAdminDom.all("[data-edit-dashboard-user]", $("user-management-body"))
             .forEach(button => {
               button.addEventListener("click", () => {
                 const user = state.users.find(item => item.id === Number(button.dataset.editDashboardUser));
@@ -818,11 +446,13 @@
       }
       function collectDashboardPermissions() {
         return Object.fromEntries(
-          [...$("dashboard-user-permissions").querySelectorAll("[data-permission-view]")]
+          LeoAdminDom.all("[data-permission-view]", $("dashboard-user-permissions"))
             .map(viewCheckbox => {
               const entity = viewCheckbox.dataset.permissionView;
-              const manageCheckbox = $("dashboard-user-permissions")
-                .querySelector(`[data-permission-manage="${entity}"]`);
+              const manageCheckbox = LeoAdminDom.one(
+                `[data-permission-manage="${entity}"]`,
+                $("dashboard-user-permissions")
+              );
               const view = viewCheckbox.checked;
               return [entity, {view, manage: view && manageCheckbox.checked}];
             })
@@ -866,26 +496,24 @@
               </tr>`;
           }
         ).join("");
-        $("dashboard-user-permissions")
-          .querySelectorAll("[data-permission-view]")
+        LeoAdminDom.all("[data-permission-view]", $("dashboard-user-permissions"))
           .forEach(viewCheckbox => {
             viewCheckbox.addEventListener("change", () => {
-              const manageCheckbox = $("dashboard-user-permissions")
-                .querySelector(
-                  `[data-permission-manage="${viewCheckbox.dataset.permissionView}"]`
-                );
+              const manageCheckbox = LeoAdminDom.one(
+                `[data-permission-manage="${viewCheckbox.dataset.permissionView}"]`,
+                $("dashboard-user-permissions")
+              );
               if (!viewCheckbox.checked) manageCheckbox.checked = false;
             });
           });
-        $("dashboard-user-permissions")
-          .querySelectorAll("[data-permission-manage]")
+        LeoAdminDom.all("[data-permission-manage]", $("dashboard-user-permissions"))
           .forEach(manageCheckbox => {
             manageCheckbox.addEventListener("change", () => {
               if (!manageCheckbox.checked) return;
-              const viewCheckbox = $("dashboard-user-permissions")
-                .querySelector(
-                  `[data-permission-view="${manageCheckbox.dataset.permissionManage}"]`
-                );
+              const viewCheckbox = LeoAdminDom.one(
+                `[data-permission-view="${manageCheckbox.dataset.permissionManage}"]`,
+                $("dashboard-user-permissions")
+              );
               viewCheckbox.checked = true;
             });
           });
@@ -1072,7 +700,7 @@
         applyRoleAccess();
         $("overview-loading").classList.add("d-none");
         $("overview-content").classList.remove("d-none");
-        document.querySelector(".hero + #page-error")?.scrollIntoView?.({block:"nearest"});
+        LeoAdminDom.one(".hero + #page-error")?.scrollIntoView?.({block:"nearest"});
       }
 
       async function loadOverview() {
@@ -1124,7 +752,7 @@
                 ${content}<i class="bi bi-arrow-up-right knowledge-source-metric-arrow" aria-hidden="true"></i>
               </button>`;
         }).join("");
-        container.querySelectorAll("[data-knowledge-status]").forEach(button => {
+        LeoAdminDom.all("[data-knowledge-status]", container).forEach(button => {
           button.addEventListener("click", () => {
             state.page = 1;
             state.filters = {};
@@ -1195,7 +823,7 @@
               <small>${escapeHtml(metric.label)}</small>
             </span>
           </button>`).join("");
-        $("processing-job-metrics").querySelectorAll("[data-processing-status]").forEach(button => {
+        LeoAdminDom.all("[data-processing-status]", $("processing-job-metrics")).forEach(button => {
           button.addEventListener("click", () => {
             state.page = 1;
             state.filters = {};
@@ -1284,13 +912,13 @@
         const knowledgeSources = state.view === "knowledge-sources";
         $("new-record").classList.toggle("d-none", !manageable);
         $("import-records").classList.toggle("d-none", !manageable);
-        $("import-records").querySelector("span").textContent = t(
+        LeoAdminDom.one("span", $("import-records")).textContent = t(
           knowledgeSources ? "uploadKnowledgeDocument" : "importData"
         );
-        $("new-record").querySelector("span").textContent = t(
+        LeoAdminDom.one("span", $("new-record")).textContent = t(
           knowledgeSources ? "addKnowledgeSource" : "addRecord"
         );
-        $("import-records").querySelector("i").className =
+        LeoAdminDom.one("i", $("import-records")).className =
           `bi ${knowledgeSources ? "bi-cloud-arrow-up" : "bi-upload"} me-1`;
         $("import-records").classList.toggle("btn-primary", knowledgeSources);
         $("import-records").classList.toggle("btn-outline-primary", !knowledgeSources);
@@ -1524,7 +1152,7 @@
             if (record) openRecord(record);
             else bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
           });
-          $("record-editor-form").querySelector("input, select, textarea")?.focus();
+          LeoAdminDom.one("input, select, textarea", $("record-editor-form"))?.focus();
         } catch (error) {
           $("record-modal-body").innerHTML =
             `<div class="alert alert-danger m-0">${escapeHtml(error.message)}</div>`;
@@ -1703,7 +1331,7 @@
         bar.parentElement.setAttribute("aria-valuenow", String(safePercent));
         const steps = ["upload", "extract", "embed", "index"];
         const activeIndex = Math.max(0, steps.indexOf(step));
-        document.querySelectorAll("[data-upload-step]").forEach(element => {
+        LeoAdminDom.all("[data-upload-step]").forEach(element => {
           const index = steps.indexOf(element.dataset.uploadStep);
           element.classList.toggle("is-active", index === activeIndex);
           element.classList.toggle("is-complete", index < activeIndex);
@@ -1711,7 +1339,7 @@
       }
       function updateKnowledgeUploadFileDisplay(file) {
         const selected = $("knowledge-upload-selected");
-        const copy = document.querySelector(".knowledge-upload-drop-copy");
+        const copy = LeoAdminDom.one(".knowledge-upload-drop-copy");
         if (!file) {
           selected.classList.add("d-none");
           copy.classList.remove("d-none");
@@ -2107,7 +1735,7 @@
           });
           $("list-previous").disabled = result.page <= 1;
           $("list-next").disabled = !result.has_next;
-          $("list-body").querySelectorAll("[data-record-index]").forEach(button => {
+          LeoAdminDom.all("[data-record-index]", $("list-body")).forEach(button => {
             button.addEventListener("click", () => openRecord(result.items[Number(button.dataset.recordIndex)]));
           });
         } catch (error) {
@@ -2222,8 +1850,9 @@
           });
           $("customer-profiles-previous").disabled = data.page <= 1;
           $("customer-profiles-next").disabled = !data.has_next;
-          $("customer-profiles-body").querySelectorAll(
-            "[data-customer-profile-id]"
+          LeoAdminDom.all(
+            "[data-customer-profile-id]",
+            $("customer-profiles-body")
           ).forEach(button => {
             button.addEventListener("click", () =>
               openCustomerProfile(button.dataset.customerProfileId)
@@ -2343,8 +1972,9 @@
       }
 
       function bindCustomerProfileActivityActions() {
-        $("customer-profile-modal-body").querySelectorAll(
-          "[data-survey-response]"
+        LeoAdminDom.all(
+          "[data-survey-response]",
+          $("customer-profile-modal-body")
         ).forEach(link => {
           link.addEventListener("click", async event => {
             event.preventDefault();
@@ -2411,8 +2041,9 @@
           "submit",
           saveCustomerProfileEdit
         );
-        $("customer-profile-edit-form").querySelector(
-          "input, select, textarea"
+        LeoAdminDom.one(
+          "input, select, textarea",
+          $("customer-profile-edit-form")
         )?.focus();
         if (!$("customer-profile-modal").classList.contains("show")) {
           bootstrap.Modal.getOrCreateInstance(
@@ -3092,7 +2723,7 @@
             bindProjectPerformanceActions();
           });
         }
-        document.querySelectorAll("[data-performance-project-profiles]").forEach(button => {
+        LeoAdminDom.all("[data-performance-project-profiles]").forEach(button => {
           button.addEventListener("click", () => {
             state.performanceProjectId = button.dataset.performanceProjectProfiles;
             openProjectProfiles(button.dataset.performanceProjectProfiles);
@@ -3106,7 +2737,7 @@
         state.projectProfiles.search = "";
         state.projectProfiles.profileKind = "";
         $("project-profiles-search").value = "";
-        document.querySelectorAll("[data-profile-kind]").forEach(button => {
+        LeoAdminDom.all("[data-profile-kind]").forEach(button => {
           button.classList.toggle("active", button.dataset.profileKind === "");
         });
         bootstrap.Modal.getOrCreateInstance($("project-profiles-modal")).show();
@@ -3226,7 +2857,7 @@
           if (state.view === "executive-brief") content.innerHTML = renderExecutiveBrief(data);
           if (state.view === "investment-pipeline") {
             content.innerHTML = renderInvestmentPipeline(data);
-            content.querySelectorAll("[data-opportunity-id]").forEach(button => {
+            LeoAdminDom.all("[data-opportunity-id]", content).forEach(button => {
               button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.opportunityId));
             });
           }
@@ -3255,13 +2886,13 @@
         state.page = 1;
         state.filters = {};
         state.quickFilters = {};
-        document.querySelectorAll("[data-view]").forEach(button => {
+        LeoAdminDom.all("[data-view]").forEach(button => {
           const active = button.dataset.view === state.view;
           button.classList.toggle("active", active);
           button.setAttribute("aria-selected", active ? "true" : "false");
           button.tabIndex = active ? 0 : -1;
         });
-        document.querySelectorAll("[data-view-link]").forEach(link => {
+        LeoAdminDom.all("[data-view-link]").forEach(link => {
           const active = !link.dataset.navExclude && link.dataset.viewLink === state.view;
           link.classList.toggle("active", active);
           if (active) link.setAttribute("aria-current", "page");
@@ -3355,6 +2986,8 @@
             tenantId: document.body.dataset.tenantId,
             canManage: effectivePermissions().surveys?.manage === true,
           });
+        } else if (isEnterpriseChat) {
+          loadEnterpriseKnowledgeSources();
         } else if (!isEnterpriseChat) {
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
@@ -3582,13 +3215,48 @@
 
       function renderKnowledgeSourceDetail(record) {
         const uploadedFileName = record.metadata?.document?.file_name;
+        const approvalIcon = record.approval_status === "approved"
+          ? "bi-patch-check-fill"
+          : record.approval_status === "pending_review"
+            ? "bi-hourglass-split"
+            : record.approval_status === "rejected"
+              ? "bi-x-circle"
+              : "bi-shield-lock";
+        const sourceIcon = record.source_type === "uploaded_document"
+          ? "bi-file-earmark-arrow-up"
+          : record.source_type === "knowledge_base_article"
+            ? "bi-journal-richtext"
+            : record.source_type === "report_analytics"
+              ? "bi-file-earmark-bar-graph"
+              : record.source_type === "web_page"
+                ? "bi-globe2"
+                : "bi-file-earmark-richtext";
         return detailHero(
           record,
-          "bi-file-earmark-richtext",
+          sourceIcon,
           record.name,
           record.code_name || record.uri || "",
           [record.status, record.approval_status, record.visibility_scope]
-        ) + detailTabs([
+        ) + `
+          <div class="knowledge-source-summary-grid" aria-label="${escapeHtml(t("sourceSummary"))}">
+            <article class="knowledge-source-summary-card">
+              <span class="knowledge-source-summary-icon"><i class="bi ${approvalIcon}" aria-hidden="true"></i></span>
+              <div><small>${escapeHtml(t("approval"))}</small><strong>${escapeHtml(humanize(record.approval_status))}</strong></div>
+            </article>
+            <article class="knowledge-source-summary-card">
+              <span class="knowledge-source-summary-icon"><i class="bi ${record.status === "active" ? "bi-database-check" : "bi-arrow-repeat"}" aria-hidden="true"></i></span>
+              <div><small>${escapeHtml(t("ingestion"))}</small><strong>${escapeHtml(humanize(record.status))}</strong></div>
+            </article>
+            <article class="knowledge-source-summary-card">
+              <span class="knowledge-source-summary-icon"><i class="bi bi-eye" aria-hidden="true"></i></span>
+              <div><small>${escapeHtml(t("visibility"))}</small><strong>${escapeHtml(humanize(record.visibility_scope))}</strong></div>
+            </article>
+            <article class="knowledge-source-summary-card">
+              <span class="knowledge-source-summary-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
+              <div><small>${escapeHtml(t("responsibleTeam"))}</small><strong>${escapeHtml(record.owner_unit || "—")}</strong></div>
+            </article>
+          </div>
+        ` + detailTabs([
           {
             label: t("governance"),
             icon: "bi-shield-check",
@@ -3822,66 +3490,62 @@
         $("record-modal-body").innerHTML = (renderers[state.view] || renderGenericDetail)(record);
         bindLegalRelationshipActions();
         const actions = $("record-modal-actions");
-        actions.innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
-        if (managementConfig[state.view] && canManageCurrentView()) {
-          const editButton = document.createElement("button");
-          editButton.type = "button";
-          editButton.className = "btn btn-outline-primary";
-          editButton.innerHTML =
-            `<i class="bi bi-pencil me-1" aria-hidden="true"></i>${escapeHtml(t("editRecordAction"))}`;
-          editButton.addEventListener("click", () => openRecordEditor(record));
-          actions.prepend(editButton);
-          const deleteButton = document.createElement("button");
-          deleteButton.type = "button";
-          deleteButton.className = "btn btn-outline-danger";
-          deleteButton.innerHTML =
-            `<i class="bi bi-trash3 me-1" aria-hidden="true"></i>${escapeHtml(t("deleteRecord"))}`;
-          deleteButton.addEventListener("click", openRecordDeleteModal);
-          actions.prepend(deleteButton);
-        }
-        if (state.view === "knowledge-sources" && canManageKnowledge()) {
+        window.jQuery(actions).empty();
+        const appendAction = (className, icon, label, handler, options = {}) => {
+          const button = window.jQuery("<button>", {
+            type: "button",
+            class: `btn ${className}`,
+          });
+          if (options.disabled) button.prop("disabled", true);
+          if (options.title) button.attr("title", options.title);
+          button.html(
+            `<i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}`
+          );
+          button.on("click", handler);
+          window.jQuery(actions).append(button);
+        };
+        if (state.view === "knowledge-sources" && canApproveKnowledge()) {
           const approval = record.approval_status;
-          const actionButtons = [
-            ["submit_review","submitReview","btn-outline-primary",["draft","rejected"].includes(approval)],
-            ["approve","approve","btn-success",approval === "pending_review"],
-            ["reject","reject","btn-outline-danger",approval === "pending_review"],
-            ["withdraw","withdraw","btn-outline-danger",["draft","pending_review","approved"].includes(approval)],
-            ["expire","expire","btn-outline-warning",approval === "approved"]
-          ].filter(([, , , enabled]) => enabled);
-          actionButtons.forEach(([action,labelKey,style]) => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = `btn ${style}`;
-            button.textContent = t(labelKey);
-            button.addEventListener("click", () => governanceAction(record,action));
-            actions.prepend(button);
+          const governanceButtons = [
+            ["withdraw","withdraw","btn-outline-secondary","bi-arrow-counterclockwise",["draft","pending_review","approved"].includes(approval)],
+            ["reject","reject","btn-outline-danger","bi-x-circle",approval === "pending_review"],
+            ["approve","approve","btn-success","bi-check2-circle",approval === "pending_review"],
+            ["submit_review","submitReview","btn-outline-primary","bi-send",["draft","rejected"].includes(approval)],
+            ["expire","expire","btn-outline-warning","bi-calendar-x",approval === "approved"],
+          ].filter(([, , , , enabled]) => enabled);
+          governanceButtons.forEach(([action,labelKey,style,icon]) => {
+            appendAction(style, icon, t(labelKey), () =>
+              governanceAction(record, action)
+            );
           });
           if (record.status === "failed") {
-            const retry = document.createElement("button");
-            retry.type = "button";
-            retry.className = "btn btn-outline-primary";
-            retry.textContent = t("retryIngestion");
-            retry.addEventListener("click", () => retryIngestion(record));
-            actions.prepend(retry);
+            appendAction(
+              "btn-outline-primary",
+              "bi-arrow-clockwise",
+              t("retryIngestion"),
+              () => retryIngestion(record)
+            );
           }
           if (record.approval_status === "approved") {
-            const visibility = document.createElement("select");
-            visibility.className = "form-select w-auto";
-            visibility.setAttribute("aria-label", t("knowledgeVisibility"));
-            visibility.innerHTML = ["internal","partner","public"].map(value =>
+            const visibility = window.jQuery("<select>", {
+              class: "form-select w-auto",
+              "aria-label": t("knowledgeVisibility"),
+            });
+            visibility.html(["internal","partner","public"].map(value =>
               `<option value="${value}" ${record.visibility_scope === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
-            ).join("");
-            const setVisibility = document.createElement("button");
-            setVisibility.type = "button";
-            setVisibility.className = "btn btn-outline-primary";
-            setVisibility.textContent = t("setVisibility");
-            setVisibility.addEventListener("click", async () => {
+            ).join(""));
+            window.jQuery(actions).append(visibility);
+            appendAction(
+              "btn-outline-primary",
+              "bi-eye",
+              t("setVisibility"),
+              async () => {
               try {
                 await api(`${apiBase}/knowledge-sources/${record.id}/governance`, {
                   method: "POST",
                   body: JSON.stringify({
                     action: "set_visibility",
-                    visibility_scope: visibility.value,
+                    visibility_scope: visibility.val(),
                     expected_updated_at: record.updated_at
                   })
                 });
@@ -3890,22 +3554,54 @@
                 loadList();
                 state.overview = null;
               } catch (error) { toast(error.message, "danger"); }
-            });
-            actions.prepend(setVisibility);
-            actions.prepend(visibility);
+              }
+            );
           }
         }
+        if (managementConfig[state.view] && canManageCurrentView()) {
+          const approval = state.view === "knowledge-sources"
+            ? record.approval_status
+            : null;
+          const governedSource = state.view === "knowledge-sources"
+            && ["pending_review", "approved", "withdrawn", "expired"].includes(approval);
+          appendAction(
+            "btn-outline-danger",
+            "bi-trash3",
+            t("deleteRecord"),
+            openRecordDeleteModal,
+            {
+              disabled: governedSource,
+              title: governedSource ? t("approvalWorkflow") : "",
+            }
+          );
+          appendAction(
+            "btn-outline-primary",
+            "bi-pencil-square",
+            t("editRecordAction"),
+            () => openRecordEditor(record),
+            {
+              disabled: governedSource,
+              title: governedSource ? t("approvalWorkflow") : "",
+            }
+          );
+        }
+        appendAction(
+          "btn-light border",
+          "bi-x-lg",
+          t("close"),
+          () => bootstrap.Modal.getOrCreateInstance($("record-modal")).hide()
+        );
         bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
       }
 
       function bindLegalRelationshipActions() {
-        $("record-modal-body").querySelectorAll("[data-related-project]").forEach(button => {
+        LeoAdminDom.all("[data-related-project]", $("record-modal-body")).forEach(button => {
           button.addEventListener("click", () => openRelatedRecord("projects", button.dataset.relatedProject));
         });
-        $("record-modal-body").querySelectorAll("[data-related-opportunity]").forEach(button => {
+        LeoAdminDom.all("[data-related-opportunity]", $("record-modal-body")).forEach(button => {
           button.addEventListener("click", () => openOpportunityAnalysis(button.dataset.relatedOpportunity));
         });
-        $("record-modal-body").querySelectorAll("[data-related-entity]").forEach(button => {
+        LeoAdminDom.all("[data-related-entity]", $("record-modal-body")).forEach(button => {
           button.addEventListener("click", async () => {
             const response = await api(
               `${apiBase}/resources/legal-entities/${button.dataset.relatedEntity}`
@@ -3926,8 +3622,15 @@
         }
       }
       async function governanceAction(record, action) {
+        const confirmationKey = {
+          approve: "approveConfirm",
+          reject: "rejectConfirm",
+          withdraw: "withdrawConfirm",
+          expire: "expireConfirm",
+        }[action];
+        if (confirmationKey && !window.confirm(t(confirmationKey))) return;
         const reason = ["reject","withdraw","expire"].includes(action)
-          ? window.prompt(t("decisionReason")) || undefined
+          ? window.prompt(`${t("reasonOptional")}:\n${t("decisionReason")}`)?.trim() || undefined
           : undefined;
         try {
           await api(`${apiBase}/knowledge-sources/${record.id}/governance`, {
@@ -3952,10 +3655,10 @@
       }
 
       function bindViewActions() {
-        document.querySelectorAll("[data-go-view]").forEach(element => {
+        LeoAdminDom.all("[data-go-view]").forEach(element => {
           element.onclick = () => showView(element.dataset.goView);
         });
-        document.querySelectorAll("[data-go-filter]").forEach(element => {
+        LeoAdminDom.all("[data-go-filter]").forEach(element => {
           element.onclick = () => {
             const [name,value] = element.dataset.goFilter.split(":");
             showView("knowledge-sources");
@@ -3990,7 +3693,7 @@
         button.title = t(
           state.sidebarCompact ? "expandSidebar" : "collapseSidebar"
         );
-        button.querySelector("i").className =
+        LeoAdminDom.one("i", button).className =
           `bi ${state.sidebarCompact
             ? "bi-chevron-double-right"
             : "bi-chevron-double-left"}`;
@@ -4007,9 +3710,12 @@
       }
 
       function syncNavigationGroups() {
-        document.querySelectorAll("[data-nav-toggle]").forEach(button => {
-          const children = document.getElementById(button.getAttribute("aria-controls"));
-          button.classList.toggle("active", Boolean(children?.querySelector(".active")));
+        LeoAdminDom.all("[data-nav-toggle]").forEach(button => {
+          const children = LeoAdminDom.byId(button.getAttribute("aria-controls"));
+          button.classList.toggle(
+            "active",
+            Boolean(LeoAdminDom.one(".active", children))
+          );
         });
       }
 
@@ -4025,8 +3731,8 @@
         stateElement.append(icon, label);
       }
 
-      document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));
-      document.querySelectorAll("[data-view-link]").forEach(link => link.addEventListener("click", event => {
+      LeoAdminDom.all("[data-view]").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));
+      LeoAdminDom.all("[data-view-link]").forEach(link => link.addEventListener("click", event => {
         event.preventDefault(); showView(link.dataset.viewLink);
       }));
       $("dashboard-language").addEventListener("change", event => {
@@ -4162,17 +3868,81 @@
         }
       });
       $("enterprise-chat-new").addEventListener("click", startNewEnterpriseChat);
+      $("enterprise-source-toggle").addEventListener("click", () => {
+        setEnterpriseSourcePicker();
+      });
+      $("enterprise-source-picker-close").addEventListener("click", () => {
+        setEnterpriseSourcePicker(false);
+        $("enterprise-source-toggle").focus();
+      });
+      $("enterprise-source-cancel").addEventListener("click", () => {
+        setEnterpriseSourcePicker(false);
+        $("enterprise-source-toggle").focus();
+      });
+      $("enterprise-source-apply").addEventListener("click", () => {
+        state.enterpriseKnowledge.selectedIds = new Set(
+          state.enterpriseKnowledge.draftIds
+        );
+        setEnterpriseSourcePicker(false);
+        renderEnterpriseSourceSelection();
+        $("enterprise-chat-input").focus();
+      });
+      $("enterprise-source-search").addEventListener("input", () => {
+        renderEnterpriseSourcePicker();
+      });
+      $("enterprise-source-select-all").addEventListener("change", event => {
+        const query = $("enterprise-source-search").value.trim().toLocaleLowerCase();
+        const visible = state.enterpriseKnowledge.items.filter(source => [
+          source.name,
+          source.code_name,
+          source.source_type,
+          enterpriseSourceSubtitle(source),
+        ].some(value => String(value || "").toLocaleLowerCase().includes(query)));
+        visible.forEach(source => {
+          if (event.target.checked) state.enterpriseKnowledge.draftIds.add(String(source.id));
+          else state.enterpriseKnowledge.draftIds.delete(String(source.id));
+        });
+        renderEnterpriseSourcePicker();
+      });
+      $("enterprise-source-list").addEventListener("change", event => {
+        const checkbox = event.target.closest('input[type="checkbox"]');
+        if (!checkbox) return;
+        if (checkbox.checked) state.enterpriseKnowledge.draftIds.add(checkbox.value);
+        else state.enterpriseKnowledge.draftIds.delete(checkbox.value);
+        renderEnterpriseSourcePicker();
+      });
+      $("enterprise-source-manage").addEventListener("click", () => {
+        setEnterpriseSourcePicker(false);
+        showView("knowledge-sources");
+      });
+      document.addEventListener("click", event => {
+        if (
+          !$("enterprise-source-picker").classList.contains("d-none")
+          && !$("enterprise-source-toolbar").contains(event.target)
+        ) {
+          setEnterpriseSourcePicker(false);
+        }
+      });
+      document.addEventListener("keydown", event => {
+        if (
+          event.key === "Escape"
+          && !$("enterprise-source-picker").classList.contains("d-none")
+        ) {
+          setEnterpriseSourcePicker(false);
+          $("enterprise-source-toggle").focus();
+        }
+      });
       $("project-profiles-search-form").addEventListener("submit", event => {
         event.preventDefault();
         state.projectProfiles.page = 1;
         state.projectProfiles.search = $("project-profiles-search").value.trim();
         loadProjectProfiles();
       });
-      document.querySelectorAll("[data-profile-kind]").forEach(button => {
+      LeoAdminDom.all("[data-profile-kind]").forEach(button => {
         button.addEventListener("click", () => {
           state.projectProfiles.profileKind = button.dataset.profileKind;
           state.projectProfiles.page = 1;
-          document.querySelectorAll("[data-profile-kind]").forEach(option => {
+          LeoAdminDom.all("[data-profile-kind]").forEach(option => {
             option.classList.toggle(
               "active",
               option.dataset.profileKind === state.projectProfiles.profileKind
@@ -4202,13 +3972,13 @@
           rolePermissionPreset($("dashboard-user-role").value)
         )
       );
-      document.querySelectorAll("[data-enterprise-prompt-key]").forEach(button => {
+      LeoAdminDom.all("[data-enterprise-prompt-key]").forEach(button => {
         button.addEventListener("click", () => {
           $("enterprise-chat-input").value = t(button.dataset.enterprisePromptKey);
           sendEnterpriseQuestion(button.dataset.enterpriseAgent || "auto");
         });
       });
-      document.querySelectorAll("[data-user-role-option]").forEach(button => {
+      LeoAdminDom.all("[data-user-role-option]").forEach(button => {
         button.addEventListener("click", () => setRole(button.dataset.userRoleOption));
       });
       $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
@@ -4220,10 +3990,10 @@
       jQuery("#identity-modal").on("shown.bs.modal", function () {
         jQuery(this).find(".btn-close").trigger("focus");
       });
-      document.querySelectorAll("[data-nav-toggle]").forEach(button => {
+      LeoAdminDom.all("[data-nav-toggle]").forEach(button => {
         button.addEventListener("click", () => {
           const collapsed = button.getAttribute("aria-expanded") === "true";
-          const children = document.getElementById(button.getAttribute("aria-controls"));
+          const children = LeoAdminDom.byId(button.getAttribute("aria-controls"));
           button.setAttribute("aria-expanded", collapsed ? "false" : "true");
           children.classList.toggle("is-collapsed", collapsed);
         });
@@ -4234,9 +4004,9 @@
           $("sidebar-toggle").focus();
         }
       });
-      document.querySelector(".module-tabs").addEventListener("keydown", event => {
+      LeoAdminDom.one(".module-tabs").addEventListener("keydown", event => {
         if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
-        const tabs = [...document.querySelectorAll(".module-tabs [role='tab']")];
+        const tabs = [...LeoAdminDom.all(".module-tabs [role='tab']")];
         const current = tabs.indexOf(document.activeElement);
         if (current < 0) return;
         event.preventDefault();
@@ -4259,4 +4029,9 @@
         showView(view, {updateHistory: false});
       });
       showView(initialView, {updateHistory: false, replaceHistory: true});
+        }
+      }
+
+      window.LeoDashboardApplication = DashboardApplication;
+      window.jQuery(() => new DashboardApplication().start());
     })();

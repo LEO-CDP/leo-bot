@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  class SurveyManagementController {
+    start() {
   const apiBase = "/api/v1/tenant-knowledge/surveys";
   const state = {
     sessionId: "",
@@ -17,7 +19,7 @@
   let activeRefresh = null;
   let refreshTimer = null;
 
-  const $ = (id) => document.getElementById(id);
+  const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
   const escapeHtml = (value) => String(value ?? "").replace(
     /[&<>"']/g,
     (character) => ({
@@ -30,32 +32,12 @@
   );
   const asText = (value) => String(value ?? "").replaceAll("_", " ");
 
-  function requestUrl(path) {
-    const url = new URL(path, window.location.origin);
-    if (state.sessionId && state.sessionId !== "development") {
-      url.searchParams.set("sid", state.sessionId);
-    }
-    return url.pathname + url.search;
-  }
-
   async function api(path, options = {}, responseType = "json") {
-    const response = await fetch(requestUrl(path), {
-      cache: "no-store",
-      ...options,
-      headers: {
-        Accept: responseType === "text" ? "text/markdown" : "application/json",
-        "X-Dashboard-Role": state.role,
-        ...(options.body ? {"Content-Type": "application/json"} : {}),
-        ...(options.headers || {}),
-      },
+    const client = new window.LeoAdminApiClient({
+      sessionId: state.sessionId,
+      role: state.role,
     });
-    const payload = responseType === "text"
-      ? await response.text()
-      : await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(payload.detail || `Survey request failed (${response.status}).`);
-    }
-    return payload;
+    return client.request(path, options, responseType);
   }
 
   function setError(message = "") {
@@ -171,10 +153,10 @@
         </td>
       </tr>
     `).join("");
-    body.querySelectorAll("[data-survey-manage]").forEach((element) => {
+    LeoAdminDom.all("[data-survey-manage]", body).forEach((element) => {
       element.classList.toggle("d-none", !state.canManage);
     });
-    body.querySelectorAll("[data-survey-action]").forEach((button) => {
+    LeoAdminDom.all("[data-survey-action]", body).forEach((button) => {
       button.addEventListener("click", handleSurveyAction);
     });
     $("survey-empty").classList.toggle("d-none", result.items.length > 0);
@@ -403,7 +385,7 @@
   async function openRawMarkdown(surveyId) {
     const markdown = await api(`${apiBase}/${surveyId}/markdown`, {}, "text");
     $("survey-response-detail").innerHTML = `<pre class="survey-raw-view">${escapeHtml(markdown)}</pre>`;
-    $("survey-response-modal").querySelectorAll("[data-survey-response-mode]").forEach((button) => button.classList.add("d-none"));
+    LeoAdminDom.all("[data-survey-response-mode]", $("survey-response-modal")).forEach((button) => button.classList.add("d-none"));
     bootstrap.Modal.getOrCreateInstance($("survey-response-modal")).show();
   }
 
@@ -432,7 +414,7 @@
     if (!result.items.length) {
       $("survey-responses-empty").textContent = "No responses have been collected yet.";
     }
-    $("survey-responses-body").querySelectorAll("[data-response-id]").forEach((button) => {
+    LeoAdminDom.all("[data-response-id]", $("survey-responses-body")).forEach((button) => {
       button.addEventListener("click", () => openResponse(button.dataset.responseId));
     });
   }
@@ -441,7 +423,7 @@
     state.selectedResponse = await api(
       `${apiBase}/${state.selectedSurvey}/responses/${responseId}`
     );
-    $("survey-response-modal").querySelectorAll("[data-survey-response-mode]").forEach((button) => {
+    LeoAdminDom.all("[data-survey-response-mode]", $("survey-response-modal")).forEach((button) => {
       button.classList.remove("d-none");
     });
     await renderResponse("formatted");
@@ -533,10 +515,10 @@
   }
 
   function activateTab(name) {
-    document.querySelectorAll("[data-survey-tab]").forEach((button) => {
+    LeoAdminDom.all("[data-survey-tab]").forEach((button) => {
       button.classList.toggle("active", button.dataset.surveyTab === name);
     });
-    document.querySelectorAll("[data-survey-panel]").forEach((panel) => {
+    LeoAdminDom.all("[data-survey-panel]").forEach((panel) => {
       panel.classList.toggle("d-none", panel.dataset.surveyPanel !== name);
     });
     if (name === "responses") loadResponses().catch(handleError);
@@ -598,7 +580,7 @@
       state.page += 1;
       loadSurveys().catch(handleError);
     });
-    document.querySelectorAll("[data-survey-tab]").forEach((button) => {
+    LeoAdminDom.all("[data-survey-tab]").forEach((button) => {
       button.addEventListener("click", () => activateTab(button.dataset.surveyTab));
     });
     $("survey-response-picker").addEventListener("change", () => loadResponses().catch(handleError));
@@ -613,9 +595,9 @@
       renderEditorPreview();
     });
     $("survey-preview-tab").addEventListener("shown.bs.tab", renderEditorPreview);
-    document.querySelectorAll("[data-survey-response-mode]").forEach((button) => {
+    LeoAdminDom.all("[data-survey-response-mode]").forEach((button) => {
       button.addEventListener("click", () => {
-        document.querySelectorAll("[data-survey-response-mode]").forEach((item) => item.classList.toggle("active", item === button));
+        LeoAdminDom.all("[data-survey-response-mode]").forEach((item) => item.classList.toggle("active", item === button));
         renderResponse(button.dataset.surveyResponseMode).catch(handleError);
       });
     });
@@ -660,4 +642,9 @@
       refresh(true).catch(handleError);
     }
   });
+    }
+  }
+
+  window.LeoSurveyManagementController = SurveyManagementController;
+  new SurveyManagementController().start();
 })();

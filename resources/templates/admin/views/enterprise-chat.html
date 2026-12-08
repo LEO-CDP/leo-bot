@@ -59,6 +59,56 @@
 
                 <form id="enterprise-chat-form" class="enterprise-chat-composer">
                   <label class="visually-hidden" for="enterprise-chat-input" data-i18n="enterpriseQuestion">Ask an enterprise question</label>
+                  <div id="enterprise-source-toolbar" class="enterprise-source-toolbar">
+                    <div class="enterprise-source-control">
+                      <span class="enterprise-source-label" data-i18n="knowledgeSources">Knowledge Sources</span>
+                      <button id="enterprise-source-toggle" class="btn enterprise-source-toggle" type="button"
+                        aria-expanded="false" aria-controls="enterprise-source-picker">
+                        <i class="bi bi-database-check" aria-hidden="true"></i>
+                        <span id="enterprise-source-toggle-label" data-i18n="allKnowledgeSources">All sources</span>
+                        <span id="enterprise-source-toggle-count" class="badge text-bg-light">0</span>
+                        <i class="bi bi-chevron-down enterprise-source-chevron" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                    <div id="enterprise-selected-sources" class="enterprise-selected-sources" aria-live="polite"></div>
+                    <section id="enterprise-source-picker" class="enterprise-source-picker d-none"
+                      aria-labelledby="enterprise-source-picker-title">
+                      <div class="enterprise-source-picker-header">
+                        <div>
+                          <h3 id="enterprise-source-picker-title" class="h6 mb-1" data-i18n="selectKnowledgeSources">Choose knowledge sources</h3>
+                          <p class="mb-0" data-i18n="selectKnowledgeSourcesHint">LEO will prioritize only the approved documents you select.</p>
+                        </div>
+                        <button id="enterprise-source-picker-close" class="btn-close" type="button"
+                          data-i18n-aria-label="closeKnowledgeSourcePicker" aria-label="Close knowledge source picker"></button>
+                      </div>
+                      <div class="enterprise-source-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input id="enterprise-source-search" class="form-control" type="search"
+                          autocomplete="off" data-i18n-placeholder="searchKnowledgeSources"
+                          placeholder="Search approved knowledge sources…">
+                      </div>
+                      <div class="enterprise-source-list-heading">
+                        <label class="form-check enterprise-source-select-all">
+                          <input id="enterprise-source-select-all" class="form-check-input" type="checkbox">
+                          <span class="form-check-label" data-i18n="selectAll">Select all</span>
+                        </label>
+                        <button id="enterprise-source-manage" class="btn btn-link btn-sm" type="button"
+                          data-i18n="manageSources">Manage sources</button>
+                      </div>
+                      <div id="enterprise-source-list" class="enterprise-source-list"
+                        role="group" aria-label="Approved knowledge sources"></div>
+                      <div class="enterprise-source-picker-footer">
+                        <span id="enterprise-source-selection-count" class="small text-secondary"></span>
+                        <div class="d-flex gap-2">
+                          <button id="enterprise-source-cancel" class="btn btn-light border" type="button" data-i18n="cancel">Cancel</button>
+                          <button id="enterprise-source-apply" class="btn btn-primary" type="button">
+                            <i class="bi bi-check2" aria-hidden="true"></i>
+                            <span data-i18n="applySources">Apply</span>
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
                   <div class="enterprise-composer-shell">
                     <textarea id="enterprise-chat-input" class="form-control" rows="2" maxlength="4000"
                       placeholder="Ask about projects, deals, legal entities or KPIs…"
@@ -84,6 +134,27 @@
             </div>
 
             <aside class="col-12 col-xl-4 col-xxl-3">
+              <section id="enterprise-knowledge-summary-panel" class="panel enterprise-knowledge-summary mb-3" aria-labelledby="enterprise-knowledge-summary-title">
+                <div class="panel-header">
+                  <div class="enterprise-guide-heading">
+                    <span class="enterprise-guide-icon"><i class="bi bi-database-check" aria-hidden="true"></i></span>
+                    <div>
+                      <h2 id="enterprise-knowledge-summary-title" class="h6 mb-1" data-i18n="knowledgeSources">Knowledge Sources</h2>
+                      <p id="enterprise-knowledge-summary-subtitle" class="mb-0" data-i18n="knowledgeSourcesChatHint">Choose the evidence available to chat.</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="panel-body">
+                  <div class="enterprise-knowledge-metrics">
+                    <div><strong id="enterprise-knowledge-active-count">0</strong><span data-i18n="activeSources">Active</span></div>
+                    <div><strong id="enterprise-knowledge-selected-count">0</strong><span data-i18n="selectedSources">Selected</span></div>
+                  </div>
+                  <button id="enterprise-open-sources" class="btn btn-outline-primary w-100" type="button" data-go-view="knowledge-sources">
+                    <span data-i18n="openKnowledgeSources">Open Knowledge Sources</span>
+                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </section>
               <section class="panel enterprise-chat-guide" aria-labelledby="enterprise-chat-guide-title">
                 <div class="panel-header">
                   <div class="enterprise-guide-heading">

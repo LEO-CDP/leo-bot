@@ -1205,6 +1205,7 @@ class EnterpriseChatRequest(BaseModel):
     language: Literal["en", "vi"] = "en"
     agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
     role: ExecutiveRole | None = None
+    source_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
 class EnterpriseChatEvidence(BaseModel):
