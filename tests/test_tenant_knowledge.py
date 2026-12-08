@@ -18,6 +18,7 @@ from leoai.tenant_knowledge_models import (
 )
 from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
 from leoai.enterprise_chat_cache import EnterpriseChatCache
+from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.tenant_knowledge_repository import (
     ResourceQueryBuilder,
     TenantKnowledgeRepository,
@@ -447,6 +448,41 @@ async def test_enterprise_chat_cache_is_tenant_scoped_and_revisioned():
 
 
 @pytest.mark.asyncio
+async def test_dashboard_overview_cache_is_tenant_scoped_and_expires():
+    class Redis:
+        def __init__(self):
+            self.values = {}
+            self.expiry = {}
+
+        def get(self, key):
+            return self.values.get(key)
+
+        def set(self, key, value, ex):
+            self.values[key] = value
+            self.expiry[key] = ex
+            return True
+
+        def delete(self, key):
+            return self.values.pop(key, None) is not None
+
+    redis = Redis()
+    cache = DashboardOverviewCache(redis)
+    overview = {
+        "tenant_id": "enterprise-a",
+        "tenant_name": "Enterprise A",
+        "counts": {},
+    }
+
+    await cache.set("enterprise-a", overview)
+
+    assert await cache.get("enterprise-a") == overview
+    assert await cache.get("enterprise-b") is None
+    assert redis.expiry[cache.key("enterprise-a")] == 180
+    await cache.invalidate_tenant("enterprise-a")
+    assert await cache.get("enterprise-a") is None
+
+
+@pytest.mark.asyncio
 async def test_enterprise_chat_returns_cached_response_before_database_or_model():
     cached = {
         "tenant_id": "enterprise",
@@ -648,6 +684,8 @@ def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
             "investment_opportunities": 1,
             "knowledge_sources": 5,
             "knowledge_chunks": 20,
+            "customer_profiles": 24,
+            "surveys": 3,
         },
         "governance": {
             "approval": {"approved": 2},
@@ -674,6 +712,8 @@ def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["counts"]["knowledge_chunks"] == 20
+    assert response.json()["counts"]["customer_profiles"] == 24
+    assert response.json()["counts"]["surveys"] == 3
     assert response.json()["tenant_id"] == "enterprise"
 
 
@@ -1212,6 +1252,69 @@ def test_customer_profile_api_rejects_empty_update():
     )
 
     assert response.status_code == 422
+
+
+def test_customer_profile_delete_requires_admin_role(monkeypatch):
+    async def unexpected_delete(*_args, **_kwargs):
+        raise AssertionError("A Director must not reach profile deletion.")
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.delete_customer_profile",
+        unexpected_delete,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "director@example.test",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "Director"],
+        "development": True,
+    }
+
+    response = TestClient(app).request(
+        "DELETE",
+        "/api/v1/tenant-knowledge/customer-profiles/customer-001",
+        json={"confirmation": "delete"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_customer_profile_delete_requires_exact_confirmation(monkeypatch):
+    async def unexpected_delete(*_args, **_kwargs):
+        raise AssertionError("Invalid confirmation must not reach deletion.")
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.delete_customer_profile",
+        unexpected_delete,
+    )
+    response = TestClient(make_app()).request(
+        "DELETE",
+        "/api/v1/tenant-knowledge/customer-profiles/customer-001",
+        json={"confirmation": "yes"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_customer_profile_delete_removes_requested_profile(monkeypatch):
+    async def fake_delete(identity, cdp_profile_id):
+        assert identity.tenant_id == "enterprise"
+        assert cdp_profile_id == "customer-001"
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.delete_customer_profile",
+        fake_delete,
+    )
+    response = TestClient(make_app()).request(
+        "DELETE",
+        "/api/v1/tenant-knowledge/customer-profiles/customer-001",
+        json={"confirmation": "delete"},
+    )
+
+    assert response.status_code == 204
+    assert response.content == b""
 
 
 def test_legal_entity_relationships_api(monkeypatch):

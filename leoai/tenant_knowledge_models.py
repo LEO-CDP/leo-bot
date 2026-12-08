@@ -452,6 +452,8 @@ class TenantCounts(BaseModel):
     investment_opportunities: int = 0
     knowledge_sources: int = 0
     knowledge_chunks: int = 0
+    customer_profiles: int = 0
+    surveys: int = 0
 
 
 class KnowledgeGovernanceSummary(BaseModel):
@@ -594,6 +596,10 @@ class CustomerProfileUpdateRequest(BaseModel):
         return self
 
 
+class CustomerProfileDeleteRequest(BaseModel):
+    confirmation: Literal["delete"]
+
+
 class LegalEntityRelationshipSummary(BaseModel):
     entity: dict[str, Any]
     parent: dict[str, Any] | None = None
@@ -642,6 +648,7 @@ def default_executive_permissions(
             and (
                 (entity == "knowledge-sources" and role in {"CEO", "Director"})
                 or (entity == "surveys" and role in {"CEO", "Director"})
+                or (entity == "customer-profiles" and role == "CEO")
                 or (entity == "user-management" and role == "CEO")
             )
         )

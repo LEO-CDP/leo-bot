@@ -8,6 +8,7 @@ from redis.exceptions import RedisError
 from leoai.chat_response_cache import ChatResponseCache
 from leoai.tenant_knowledge_models import (
     CustomerProfileDetail,
+    CustomerProfileDeleteRequest,
     CustomerProfilePage,
     CustomerProfileUpdateRequest,
     EnterpriseChatRequest,
@@ -252,6 +253,24 @@ async def update_customer_profile(
         raise _error(exc) from exc
 
 
+@router.delete(
+    "/customer-profiles/{cdp_profile_id}",
+    status_code=204,
+)
+async def delete_customer_profile(
+    cdp_profile_id: Annotated[str, Path(min_length=1, max_length=50)],
+    payload: CustomerProfileDeleteRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(
+        identity, "customer-profiles", action="manage"
+    )
+    try:
+        await service.delete_customer_profile(identity, cdp_profile_id)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
 @router.get(
     "/legal-entities/{entity_id}/relationships",
     response_model=LegalEntityRelationshipSummary,
@@ -341,6 +360,12 @@ async def transition_knowledge_source(
             logger.exception(
                 "Enterprise chat cache invalidation failed after persistence."
             )
+        try:
+            await service.invalidate_overview_cache(identity.tenant_id)
+        except RedisError:
+            logger.exception(
+                "Dashboard overview cache invalidation failed after persistence."
+            )
         return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
@@ -367,6 +392,12 @@ async def retry_knowledge_ingestion(
         except RedisError:
             logger.exception(
                 "Enterprise chat cache invalidation failed after ingestion retry."
+            )
+        try:
+            await service.invalidate_overview_cache(identity.tenant_id)
+        except RedisError:
+            logger.exception(
+                "Dashboard overview cache invalidation failed after ingestion retry."
             )
         return result
     except TenantKnowledgeError as exc:

@@ -26,7 +26,7 @@
 
       const sessionId = document.body.dataset.sessionId;
       const apiBase = "/api/v1/tenant-knowledge";
-      const initialView = new URLSearchParams(location.search).get("view") || "enterprise-chat";
+      const initialView = new URLSearchParams(location.search).get("view") || "overview";
       const userRoles = (document.body.dataset.userRoles || "")
         .split(",")
         .filter(Boolean);
@@ -133,6 +133,7 @@
           const manage = view && (
             (entity === "knowledge-sources" && ["CEO", "Director"].includes(role))
             || (entity === "surveys" && ["CEO", "Director"].includes(role))
+            || (entity === "customer-profiles" && role === "CEO")
             || (entity === "user-management" && role === "CEO")
           );
           return [entity, {view, manage}];
@@ -158,6 +159,8 @@
         }[agent]) : false);
       const canManageKnowledge = () =>
         effectivePermissions()["knowledge-sources"]?.manage === true;
+      const canDeleteCustomerProfiles = () =>
+        effectivePermissions()["customer-profiles"]?.manage === true;
       const executiveConfig = {
         "executive-brief": {
           endpoint: "/executive/brief",
@@ -179,12 +182,14 @@
         "legal-entities": {
           resource: "legal-entities", titleKey: "legalEntities",
           descriptionKey: "legalEntitiesDescription",
+          icon: "bi-buildings",
           columns: [["legal_name","legalName"],["legal_entity_code","code"],["status","status"],["default_currency","currency"],["parent_legal_entity_code","parent"],["updated_at","updated"]],
           filters: [["status","status",["active","inactive","merged","archived"]]]
         },
         "projects": {
           resource: "projects", titleKey: "projectsUnits",
           descriptionKey: "projectsDescription",
+          icon: "bi-kanban",
           columns: [["name","project"],["project_code","code"],["legal_entity_code","legalEntity"],["status","lifecycle"],["sales_approval_status","salesApproval"],["city","location"],["updated_at","updated"]],
           filters: [["status","lifecycle",["draft","planning","selling","under_review","completed","archived"]],["sales_approval_status","salesApproval",["draft","pending_review","approved","suspended","withdrawn"]]]
         },
@@ -197,18 +202,21 @@
         "opportunities": {
           resource: "opportunities", titleKey: "investmentOpportunities",
           descriptionKey: "opportunitiesDescription",
+          icon: "bi-bullseye",
           columns: [["name","opportunity"],["opportunity_code","code"],["owner_unit","ownerUnit"],["status","lifecycle"],["verification_status","verification"],["asking_price","askingPrice"],["updated_at","updated"]],
           filters: [["status","lifecycle",["new","screening","needs_input","ready_for_review","rejected","approved","converted","archived"]],["verification_status","verification",["unverified","partially_verified","verified","conflicting","stale"]]]
         },
         "metrics": {
           resource: "metrics", titleKey: "kpiCatalog",
           descriptionKey: "metricsDescription",
+          icon: "bi-bar-chart-line",
           columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"]],
           filters: [["status","status",["draft","active","retired"]]]
         },
         "knowledge-sources": {
           resource: "knowledge-sources", titleKey: "knowledgeSources",
           descriptionKey: "knowledgeSourcesDescription",
+          icon: "bi-journal-check",
           columns: [["name","source"],["source_type","sourceType"],["status","ingestion"],["approval_status","approval"],["visibility_scope","visibility"],["chunk_count","chunks"],["content_version","version"],["updated_at","updated"]],
           filters: [
             ["status","ingestion",["pending","processing","active","failed","archived"]],
@@ -219,12 +227,14 @@
         "audit-events": {
           resource: "audit-events", titleKey: "auditLog",
           descriptionKey: "auditDescription",
+          icon: "bi-clipboard-data",
           columns: [["occurred_at","occurred"],["actor_subject","actor"],["action","action"],["entity_type","entity"],["entity_id","entityId"]],
           filters: []
         },
         "work-runs": {
           resource: "work-runs", titleKey: "workflows",
           descriptionKey: "workflowsDescription",
+          icon: "bi-diagram-3",
           columns: [["work_type","workflow"],["resource_type","resource"],["status","status"],["progress","progress"],["requested_by","requestedBy"],["updated_at","updated"]],
           filters: [["status","status",["queued","running","needs_input","ready_for_review","failed","cancelled","completed","superseded"]]]
         }
@@ -785,24 +795,22 @@
           date: formatDate(data.as_of)
         });
         const stats = [
-          ["legal-entities", "bi-buildings", compactNumber(data.counts.legal_entities), t("legalEntities")],
-          ["projects", "bi-buildings-fill", compactNumber(data.counts.projects), t("project")],
-          ["units", "bi-people", compactNumber(data.counts.active_units), `${t("unit")} (${humanize("active")})`, t("total", {count: compactNumber(data.counts.units)})],
-          ["opportunities", "bi-bullseye", compactNumber(data.counts.investment_opportunities), t("investmentOpportunities")],
-          ["knowledge-sources", "bi-book", compactNumber(data.counts.knowledge_sources), t("knowledgeSources"), t("chunksCount", {count: compactNumber(data.counts.knowledge_chunks)})]
+          ["legal-entities", "bi-buildings", data.counts.legal_entities, t("legalEntities"), t("verifiedStructure"), "blue"],
+          ["projects", "bi-buildings-fill", data.counts.projects, t("project"), t("portfolioProjects"), "violet"],
+          ["units", "bi-houses", data.counts.active_units, `${t("unit")} (${humanize("active")})`, t("total", {count: compactNumber(data.counts.units)}), "cyan"],
+          ["opportunities", "bi-bullseye", data.counts.investment_opportunities, t("investmentOpportunities"), t("investmentPipeline"), "amber"],
+          ["knowledge-sources", "bi-journal-check", data.counts.knowledge_sources, t("knowledgeSources"), t("chunksCount", {count: compactNumber(data.counts.knowledge_chunks)}), "green"],
+          ["customer-profiles", "bi-people", data.counts.customer_profiles, t("totalProfiles"), t("customerIntelligence"), "violet"],
+          ["surveys", "bi-ui-checks-grid", data.counts.surveys, t("totalSurveys"), t("publishedAndDraftSurveys"), "cyan"]
         ].filter(([view]) => canAccessView(view));
-        $("stat-cards").innerHTML = stats.map(([view, icon, value, label, meta]) => `
-          <div class="col-6 col-lg col-xxl">
-            <button class="stat-card card w-100 h-100 text-start p-3" type="button" data-go-view="${view}">
-              <div class="d-flex justify-content-between gap-2">
-                <span class="stat-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-                <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
-              </div>
-              <div class="fs-3 fw-bold mt-2">${value}</div>
-              <div class="small fw-semibold">${label}</div>
-              <small class="text-secondary">${escapeHtml(meta || t("openWorkspace"))}</small>
-            </button>
-          </div>`).join("");
+        $("stat-cards").innerHTML = stats.map(([view, icon, rawValue, label, meta, tone]) => `
+          <button class="overview-stat-card overview-stat-${tone}" type="button" data-go-view="${view}">
+            <span class="overview-stat-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+            <span class="overview-stat-value">${compactNumber(rawValue)}</span>
+            <span class="overview-stat-label">${escapeHtml(label)}</span>
+            <span class="overview-stat-meta">${escapeHtml(meta || t("openWorkspace"))}</span>
+            <i class="bi bi-arrow-up-right overview-stat-arrow" aria-hidden="true"></i>
+          </button>`).join("");
         const modules = [
           ["legal-entities","bi-buildings",t("legalEntities"),t("legalEntitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.legal_entities)})],
           ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
@@ -810,25 +818,48 @@
           ["metrics","bi-bar-chart",t("kpiCatalog"),t("metricsModuleDescription"),t("sourceDrivenSnapshots")]
         ].filter(([view]) => canAccessView(view));
         $("core-data-cards").innerHTML = modules.map(([view,icon,title,desc,meta]) => `
-          <div class="col-12 col-md-6">
-            <button class="module-card w-100 text-start" type="button" data-go-view="${view}">
-              <div class="d-flex gap-3">
-                <span class="module-icon flex-shrink-0"><i class="bi ${icon}" aria-hidden="true"></i></span>
-                <div class="min-w-0">
-                  <div class="fw-semibold d-flex justify-content-between">${escapeHtml(title)}<i class="bi bi-chevron-right" aria-hidden="true"></i></div>
-                  <p class="small text-secondary my-1">${escapeHtml(desc)}</p>
-                  <small class="text-primary">${escapeHtml(meta)}</small>
-                </div>
-              </div>
-            </button>
-          </div>`).join("");
+          <button class="overview-module-card" type="button" data-go-view="${view}">
+            <span class="module-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+            <span class="min-w-0">
+              <span class="overview-module-title">${escapeHtml(title)}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
+              <span class="overview-module-description">${escapeHtml(desc)}</span>
+              <span class="overview-module-meta">${escapeHtml(meta)}</span>
+            </span>
+          </button>`).join("");
         const approved = data.governance.approval.approved || 0;
         const pending = data.governance.approval.pending_review || 0;
         const rejected = data.governance.approval.rejected || 0;
+        const sourceTotal = data.counts.knowledge_sources || 0;
+        const approvalRate = sourceTotal ? Math.round(approved / sourceTotal * 100) : 0;
+        const activeRate = sourceTotal
+          ? Math.round((data.governance.ingestion.active || 0) / sourceTotal * 100)
+          : 0;
+        $("overview-insight-summary").textContent =
+          `${approvalRate}% of knowledge sources are approved · ${activeRate}% are active for ingestion · ${compactNumber(data.counts.active_units)} active units across ${compactNumber(data.counts.projects)} projects.`;
+        $("governance-health").innerHTML = `
+          <div class="governance-health-copy">
+            <span>Approval health</span>
+            <strong>${approvalRate}%</strong>
+          </div>
+          <div class="governance-health-track" aria-label="${approvalRate}% approved">
+            <span class="governance-health-approved" style="width:${approvalRate}%"></span>
+            <span class="governance-health-pending" style="width:${sourceTotal ? pending / sourceTotal * 100 : 0}%"></span>
+            <span class="governance-health-rejected" style="width:${sourceTotal ? rejected / sourceTotal * 100 : 0}%"></span>
+          </div>
+          <div class="governance-health-legend">
+            <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i>${escapeHtml(t("approved"))} ${compactNumber(approved)}</span>
+            <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i>${escapeHtml(t("pending"))} ${compactNumber(pending)}</span>
+            <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i>${escapeHtml(t("rejected"))} ${compactNumber(rejected)}</span>
+          </div>`;
         $("governance-totals").innerHTML = [
-          [t("sources"),data.counts.knowledge_sources,"blue"],[t("chunks"),data.counts.knowledge_chunks,"blue"],
-          [t("approved"),approved,"green"],[t("pending"),pending,"amber"],[t("rejected"),rejected,"red"]
-        ].map(([label,value,tone]) => `<div class="col-6 col-md"><div class="text-center border rounded-3 p-2 h-100" data-tone="${tone}"><strong class="d-block">${compactNumber(value)}</strong><small class="text-secondary">${escapeHtml(label)}</small></div></div>`).join("");
+          [t("sources"),data.counts.knowledge_sources,"blue","bi-book"],
+          [t("chunks"),data.counts.knowledge_chunks,"blue","bi-collection"],
+          [t("approved"),approved,"green","bi-check-circle"],
+          [t("pending"),pending,"amber","bi-hourglass-split"],
+          [t("rejected"),rejected,"red","bi-exclamation-circle"]
+        ].map(([label,value,tone,icon]) => `<div class="governance-summary-card" data-tone="${tone}">
+          <i class="bi ${icon}" aria-hidden="true"></i><strong>${compactNumber(value)}</strong><small>${escapeHtml(label)}</small>
+        </div>`).join("");
         const row = (label, icon, values) => `
           <div class="governance-row">
             <div class="governance-label fw-semibold small"><i class="bi ${icon} me-1 text-secondary" aria-hidden="true"></i>${label}</div>
@@ -872,11 +903,45 @@
 
       function renderFilterControls(config) {
         $("list-filter-controls").innerHTML = config.filters.map(([key,labelKey,options]) => `
-          <label class="visually-hidden" for="filter-${key}">${escapeHtml(t(labelKey))}</label>
-          <select id="filter-${key}" class="form-select" name="${escapeHtml(key)}" aria-label="${escapeHtml(t(labelKey))}">
-            <option value="">${escapeHtml(t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}))}</option>
-            ${options.map(v => `<option value="${escapeHtml(v)}" ${state.filters[key] === v || state.quickFilters[key] === v ? "selected" : ""}>${escapeHtml(humanize(v))}</option>`).join("")}
-          </select>`).join("");
+          <div class="record-list-filter">
+            <i class="bi ${filterIcon(key)}" aria-hidden="true"></i>
+            <label class="visually-hidden" for="filter-${key}">${escapeHtml(t(labelKey))}</label>
+            <select id="filter-${key}" class="form-select" name="${escapeHtml(key)}" aria-label="${escapeHtml(t(labelKey))}">
+              <option value="">${escapeHtml(t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}))}</option>
+              ${options.map(v => `<option value="${escapeHtml(v)}" ${state.filters[key] === v || state.quickFilters[key] === v ? "selected" : ""}>${escapeHtml(humanize(v))}</option>`).join("")}
+            </select>
+          </div>`).join("");
+      }
+      function filterIcon(key) {
+        if (key.includes("approval") || key.includes("verification")) return "bi-shield-check";
+        if (key.includes("visibility") || key === "is_public") return "bi-eye";
+        if (key.includes("inventory")) return "bi-box-seam";
+        if (key.includes("status")) return "bi-circle-half";
+        return "bi-funnel";
+      }
+      function columnIcon(key) {
+        if (key.includes("updated") || key.endsWith("_at")) return "bi-clock-history";
+        if (key.includes("status") || key.includes("approval")) return "bi-circle-half";
+        if (key.includes("version") || key.includes("count") || key.includes("chunks")) return "bi-hash";
+        if (key.includes("price") || key.includes("currency")) return "bi-currency-exchange";
+        if (key.includes("location") || key === "city") return "bi-geo-alt";
+        if (key.includes("type") || key.includes("category")) return "bi-tag";
+        if (key.includes("code")) return "bi-upc-scan";
+        if (key.includes("entity") || key.includes("owner")) return "bi-buildings";
+        return "bi-grid";
+      }
+      function recordIdentity(config, record, value, index) {
+        const secondaryKey = config.columns[1]?.[0];
+        const secondary = secondaryKey ? record[secondaryKey] : "";
+        return `
+          <button class="record-identity" type="button" data-record-index="${index}"
+            aria-label="${escapeHtml(t("viewRecord", {record: value || t("record")}))}">
+            <span class="record-avatar"><i class="bi ${config.icon || "bi-file-earmark-text"}" aria-hidden="true"></i></span>
+            <span class="min-w-0">
+              <strong>${escapeHtml(value == null || value === "" ? "—" : value)}</strong>
+              <small>${escapeHtml(secondary == null || secondary === "" ? moduleTitle(config) : secondary)}</small>
+            </span>
+          </button>`;
       }
       function cellValue(key, value) {
         if (key.endsWith("_at") || key === "occurred_at") return escapeHtml(formatDate(value));
@@ -900,6 +965,7 @@
         const title = moduleTitle(config);
         $("list-title").textContent = title;
         $("list-description").textContent = moduleDescription(config);
+        $("list-heading-icon").className = `bi ${config.icon || "bi-grid"}`;
         $("list-caption").textContent = t("currentTenant", {module: title});
         $("list-view").setAttribute("aria-busy", "true");
         $("list-state").classList.remove("d-none");
@@ -920,11 +986,11 @@
             signal: requestController.signal
           });
           state.result = result;
-          $("list-head").innerHTML = `<tr>${config.columns.map(([,labelKey]) => `<th scope="col">${escapeHtml(t(labelKey))}</th>`).join("")}${state.view === "knowledge-sources" ? `<th>${escapeHtml(t("actions"))}</th>` : `<th><span class="visually-hidden">${escapeHtml(t("open"))}</span></th>`}</tr>`;
+          $("list-head").innerHTML = `<tr>${config.columns.map(([key,labelKey]) => `<th scope="col"><i class="bi ${columnIcon(key)} me-1" aria-hidden="true"></i><span>${escapeHtml(t(labelKey))}</span></th>`).join("")}<th class="text-end">${state.view === "knowledge-sources" ? escapeHtml(t("actions")) : `<span class="visually-hidden">${escapeHtml(t("open"))}</span>`}</th></tr>`;
           $("list-body").innerHTML = result.items.length ? result.items.map((record,index) => `
             <tr>
-              ${config.columns.map(([key]) => `<td class="truncate-cell" title="${escapeHtml(record[key])}">${cellValue(key,record[key])}</td>`).join("")}
-              <td><button class="btn btn-sm btn-outline-primary" type="button" data-record-index="${index}" aria-label="${escapeHtml(t("viewRecord", {record: record.name || t("record")}))}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
+              ${config.columns.map(([key],columnIndex) => `<td class="truncate-cell ${columnIndex === 0 ? "record-identity-cell" : ""}" title="${escapeHtml(record[key])}">${columnIndex === 0 ? recordIdentity(config, record, record[key], index) : cellValue(key,record[key])}</td>`).join("")}
+              <td class="text-end"><button class="btn btn-sm btn-outline-primary record-open-button" type="button" data-record-index="${index}" aria-label="${escapeHtml(t("viewRecord", {record: record.name || record.legal_name || record.metric_code || t("record")}))}"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="${config.columns.length+1}"><div class="py-5 text-center text-secondary"><i class="bi bi-inbox d-block fs-2 mb-2" aria-hidden="true"></i>${escapeHtml(t("noRecords"))}</div></td></tr>`;
           $("list-state").classList.add("d-none");
           $("list-table-wrap").classList.remove("d-none");
@@ -1161,6 +1227,10 @@
             </section>
           </div>`;
         $("customer-profile-edit").classList.remove("d-none");
+        $("customer-profile-delete").classList.toggle(
+          "d-none",
+          !canDeleteCustomerProfiles()
+        );
         $("customer-profile-cancel-edit").classList.add("d-none");
         $("customer-profile-save-edit").classList.add("d-none");
         bindCustomerProfileActivityActions();
@@ -1239,6 +1309,7 @@
             </div>
           </form>`;
         $("customer-profile-edit").classList.add("d-none");
+        $("customer-profile-delete").classList.add("d-none");
         $("customer-profile-cancel-edit").classList.remove("d-none");
         $("customer-profile-save-edit").classList.remove("d-none");
         $("customer-profile-edit-form").addEventListener(
@@ -1287,6 +1358,7 @@
         state.customerProfiles.selectedId = cdpProfileId;
         const modal = bootstrap.Modal.getOrCreateInstance($("customer-profile-modal"));
         $("customer-profile-edit").classList.add("d-none");
+        $("customer-profile-delete").classList.add("d-none");
         $("customer-profile-cancel-edit").classList.add("d-none");
         $("customer-profile-save-edit").classList.add("d-none");
         $("customer-profile-modal-body").innerHTML =
@@ -1301,6 +1373,66 @@
           $("customer-profile-modal-body").innerHTML =
             `<div class="alert alert-danger m-0">${escapeHtml(error.message)}</div>`;
           showError(error.message);
+        }
+      }
+
+      function openCustomerProfileDeleteModal() {
+        const profile = state.customerProfiles.detail?.profile;
+        if (!profile || !canDeleteCustomerProfiles()) return;
+        $("customer-profile-delete-description").textContent = t(
+          "deleteCustomerProfileDescription",
+          {name: profile.full_name || profile.cdp_profile_id}
+        );
+        $("customer-profile-delete-confirmation").value = "";
+        $("customer-profile-delete-confirmation").classList.remove(
+          "is-invalid"
+        );
+        $("customer-profile-delete-error").textContent = "";
+        $("customer-profile-delete-submit").disabled = true;
+        bootstrap.Modal.getOrCreateInstance(
+          $("customer-profile-modal")
+        ).hide();
+        bootstrap.Modal.getOrCreateInstance(
+          $("customer-profile-delete-modal")
+        ).show();
+      }
+
+      async function deleteCustomerProfile(event) {
+        event.preventDefault();
+        const confirmation =
+          $("customer-profile-delete-confirmation").value.trim();
+        if (confirmation !== "delete") {
+          $("customer-profile-delete-confirmation").classList.add("is-invalid");
+          $("customer-profile-delete-error").textContent =
+            t("typeDeleteExactly");
+          return;
+        }
+        const submit = $("customer-profile-delete-submit");
+        submit.disabled = true;
+        submit.innerHTML =
+          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("deleting"))}`;
+        try {
+          await api(
+            `${apiBase}/customer-profiles/${encodeURIComponent(state.customerProfiles.selectedId)}`,
+            {
+              method: "DELETE",
+              body: JSON.stringify({confirmation}),
+            }
+          );
+          bootstrap.Modal.getOrCreateInstance(
+            $("customer-profile-delete-modal")
+          ).hide();
+          state.customerProfiles.selectedId = null;
+          state.customerProfiles.detail = null;
+          await loadCustomerProfiles();
+          toast(t("profileDeleted"));
+        } catch (error) {
+          toast(error.message, "danger");
+        } finally {
+          submit.disabled =
+            $("customer-profile-delete-confirmation").value.trim() !== "delete";
+          submit.innerHTML =
+            `<i class="bi bi-trash3 me-1" aria-hidden="true"></i><span>${escapeHtml(t("deletePermanently"))}</span>`;
         }
       }
 
@@ -2002,7 +2134,7 @@
         }
       }
 
-      function showView(view) {
+      function showView(view, options = {}) {
         const requestedView = (
           moduleConfig[view]
           || executiveConfig[view]
@@ -2084,9 +2216,13 @@
               ? t(executiveConfig[state.view].descriptionKey)
               : t("linkedWorkspaceDescription"));
         const url = new URL(location.href);
-        if (state.view === "overview") url.searchParams.delete("view"); else url.searchParams.set("view",state.view);
+        url.searchParams.set("view", state.view);
         if (sessionId) url.searchParams.set("sid",sessionId);
-        history.replaceState({}, "", url);
+        if (options.updateHistory !== false) {
+          history.pushState({view: state.view}, "", url);
+        } else if (options.replaceHistory) {
+          history.replaceState({view: state.view}, "", url);
+        }
         if (!accessAllowed) {
           clearError();
         } else if (state.view === "overview") {
@@ -2613,6 +2749,26 @@
           renderCustomerProfileDetail(state.customerProfiles.detail);
         }
       });
+      $("customer-profile-delete").addEventListener(
+        "click",
+        openCustomerProfileDeleteModal
+      );
+      $("customer-profile-delete-confirmation").addEventListener(
+        "input",
+        event => {
+          const matches = event.target.value.trim() === "delete";
+          $("customer-profile-delete-submit").disabled = !matches;
+          event.target.classList.remove("is-invalid");
+          $("customer-profile-delete-error").textContent = "";
+        }
+      );
+      $("customer-profile-delete-form").addEventListener(
+        "submit",
+        deleteCustomerProfile
+      );
+      jQuery("#customer-profile-delete-modal").on("shown.bs.modal", () => {
+        $("customer-profile-delete-confirmation").focus();
+      });
       $("enterprise-chat-form").addEventListener("submit", event => {
         event.preventDefault();
         sendEnterpriseQuestion();
@@ -2712,5 +2868,9 @@
       window.LEO_UI_LANGUAGE = state.language;
       applyStaticTranslations();
       applyRoleAccess();
-      showView(initialView);
+      window.addEventListener("popstate", () => {
+        const view = new URLSearchParams(location.search).get("view") || "overview";
+        showView(view, {updateHistory: false});
+      });
+      showView(initialView, {updateHistory: false, replaceHistory: true});
     })();

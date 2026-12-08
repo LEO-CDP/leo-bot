@@ -6,7 +6,15 @@
             </div>
           </div>
           <div id="overview-content" class="d-none">
-            <div id="stat-cards" class="row g-3 mb-4"></div>
+            <section class="overview-insights" aria-labelledby="overview-snapshot-title">
+              <div>
+                <span class="overview-section-eyebrow"><i class="bi bi-graph-up-arrow me-1" aria-hidden="true"></i>Executive snapshot</span>
+                <h2 id="overview-snapshot-title">Portfolio &amp; governance analytics</h2>
+                <p id="overview-insight-summary" class="mb-0 text-secondary"></p>
+              </div>
+              <span class="overview-cache-badge"><i class="bi bi-lightning-charge-fill me-1" aria-hidden="true"></i>Redis · 3 min refresh</span>
+            </section>
+            <div id="stat-cards" class="overview-stat-grid mb-4"></div>
             <div class="row g-4 mb-4">
               <div class="col-12 col-xl-6">
                 <section class="panel h-100" aria-labelledby="core-data-title">
@@ -20,7 +28,7 @@
                     </div>
                     <button class="btn btn-sm btn-link" type="button" data-go-view="projects" data-i18n="manageMasterData">Manage portfolio</button>
                   </div>
-                  <div id="core-data-cards" class="panel-body row g-3"></div>
+                  <div id="core-data-cards" class="panel-body overview-module-grid"></div>
                 </section>
               </div>
               <div class="col-12 col-xl-6">
@@ -36,7 +44,8 @@
                     <button class="btn btn-sm btn-link" type="button" data-go-view="knowledge-sources" data-i18n="manageGovernance">Manage sources</button>
                   </div>
                   <div class="panel-body">
-                    <div id="governance-totals" class="row g-2 mb-2"></div>
+                    <div id="governance-health" class="governance-health mb-3"></div>
+                    <div id="governance-totals" class="governance-summary-grid mb-3"></div>
                     <div id="governance-rows"></div>
                   </div>
                 </section>

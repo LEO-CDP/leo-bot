@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import (
 from uuid6 import uuid7
 
 from leoai.db_utils import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
+from leoai.survey_models import customer_surveys
 from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
 from leoai.tenant_knowledge_models import (
     ai_work_runs,
@@ -849,8 +850,21 @@ class TenantKnowledgeRepository:
                 .where(knowledge_chunks.c.tenant_id == tenant_id)
                 .scalar_subquery()
                 .label("knowledge_chunks"),
+                select(func.count())
+                .select_from(customer_surveys)
+                .where(customer_surveys.c.tenant_id == tenant_id)
+                .scalar_subquery()
+                .label("surveys"),
             )
             counts = dict((await session.execute(counts_statement)).mappings().one())
+            profile_count = await session.execute(
+                text(
+                    "SELECT count(*) FROM customer_profile "
+                    "WHERE tenant_id = :tenant_id"
+                ),
+                {"tenant_id": tenant_id},
+            )
+            counts["customer_profiles"] = int(profile_count.scalar_one())
 
             governance: list[dict[str, Any]] = []
             for target, column in (
@@ -1880,6 +1894,71 @@ class TenantKnowledgeRepository:
             )
             row = result.mappings().one_or_none()
         return row
+
+    async def delete_customer_profile(
+        self,
+        tenant_id: str,
+        cdp_profile_id: str,
+    ) -> bool:
+        parameters = {
+            "tenant_id": tenant_id,
+            "cdp_profile_id": cdp_profile_id,
+        }
+        async with self.transaction(tenant_id) as unit:
+            profile = await unit.session.execute(
+                text("""
+                    SELECT 1
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND cdp_profile_id = :cdp_profile_id
+                    FOR UPDATE
+                """),
+                parameters,
+            )
+            if profile.scalar_one_or_none() is None:
+                return False
+            await unit.session.execute(
+                text("""
+                    UPDATE customer_survey_responses
+                    SET customer_profile_id = NULL, updated_at = NOW()
+                    WHERE tenant_id = :tenant_id
+                      AND customer_profile_id = :cdp_profile_id
+                """),
+                parameters,
+            )
+            await unit.session.execute(
+                text("""
+                    UPDATE sales_leads
+                    SET cdp_profile_id = NULL, updated_at = NOW()
+                    WHERE tenant_id = :tenant_id
+                      AND cdp_profile_id = :cdp_profile_id
+                """),
+                parameters,
+            )
+            for table_name in (
+                "persona_consents",
+                "persona_goals",
+                "persona_states",
+            ):
+                await unit.session.execute(
+                    text(f"""
+                        UPDATE {table_name}
+                        SET cdp_profile_id = NULL
+                        WHERE tenant_id = :tenant_id
+                          AND cdp_profile_id = :cdp_profile_id
+                    """),
+                    parameters,
+                )
+            result = await unit.session.execute(
+                text("""
+                    DELETE FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND cdp_profile_id = :cdp_profile_id
+                    RETURNING cdp_profile_id
+                """),
+                parameters,
+            )
+            return result.scalar_one_or_none() is not None
 
     async def close(self) -> None:
         if self.engine is not None:

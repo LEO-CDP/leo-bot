@@ -11,6 +11,7 @@ from redis.exceptions import RedisError
 from uuid6 import uuid7
 
 from leoai.ai_core import AIClient, get_embedding_model
+from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.db_utils import DEFAULT_EMBED_DIM, validate_embedding
 from leoai.enterprise_chat_cache import EnterpriseChatCache
 from leoai.tenant_knowledge_errors import (
@@ -55,6 +56,8 @@ __all__ = [
     "EnterpriseChatService",
 ]
 
+logger = logging.getLogger(__name__)
+
 
 def _row_dict(row: Mapping[str, Any]) -> dict[str, Any]:
     return dict(row)
@@ -75,22 +78,45 @@ def _hash_record(value: Any) -> str:
 class TenantKnowledgeService:
     """Tenant-scoped orchestration; database queries remain in the repository."""
 
-    def __init__(self, repository: TenantKnowledgeRepository | None = None):
+    def __init__(
+        self,
+        repository: TenantKnowledgeRepository | None = None,
+        overview_cache: DashboardOverviewCache | None = None,
+    ):
         self.repository = repository or TenantKnowledgeRepository()
+        self.overview_cache = overview_cache or DashboardOverviewCache()
 
     async def overview(self, identity: TenantIdentity) -> TenantOverview:
         tenant_id = _tenant(identity)
+        try:
+            cached = await self.overview_cache.get(tenant_id)
+        except (RedisError, ValueError, json.JSONDecodeError) as exc:
+            logger.warning(
+                "Dashboard overview cache lookup failed for tenant %s: %s",
+                tenant_id,
+                exc,
+            )
+        else:
+            if cached is not None:
+                try:
+                    return TenantOverview.model_validate(cached)
+                except ValueError:
+                    logger.warning(
+                        "Invalid dashboard overview cache entry for tenant %s; "
+                        "loading fresh aggregates.",
+                        tenant_id,
+                    )
         rows = await self.repository.overview(tenant_id)
         approval, ingestion, visibility = self._governance_dimensions(
             rows.governance
         )
-        return TenantOverview(
+        overview = TenantOverview(
             tenant_id=tenant_id,
             tenant_name=tenant_id.replace("_", " ").replace("-", " ").title(),
             as_of=datetime.now(timezone.utc),
             counts=TenantCounts(
                 **{
-                    key: int(rows.counts[key] or 0)
+                    key: int(rows.counts.get(key, 0) or 0)
                     for key in TenantCounts.model_fields
                 }
             ),
@@ -107,6 +133,23 @@ class TenantKnowledgeService:
                 AuditEventSummary(**_row_dict(row)) for row in rows.activity
             ],
         )
+        try:
+            await self.overview_cache.set(
+                tenant_id, overview.model_dump(mode="json")
+            )
+        except (RedisError, ValueError) as exc:
+            logger.warning(
+                "Dashboard overview cache write failed for tenant %s: %s",
+                tenant_id,
+                exc,
+            )
+        return overview
+
+    async def invalidate_overview_cache(self, tenant_id: str) -> None:
+        normalized_tenant_id = tenant_id.strip()
+        if not normalized_tenant_id:
+            raise TenantKnowledgeValidationError("Tenant identity is required.")
+        await self.overview_cache.invalidate_tenant(normalized_tenant_id)
 
     async def list_records(
         self,
@@ -263,6 +306,17 @@ class TenantKnowledgeService:
         if result is None:
             raise TenantKnowledgeNotFoundError("Customer profile not found.")
         return _row_dict(result)
+
+    async def delete_customer_profile(
+        self,
+        identity: TenantIdentity,
+        cdp_profile_id: str,
+    ) -> None:
+        deleted = await self.repository.delete_customer_profile(
+            _tenant(identity), cdp_profile_id
+        )
+        if not deleted:
+            raise TenantKnowledgeNotFoundError("Customer profile not found.")
 
     async def legal_entity_relationships(
         self,
@@ -548,9 +602,6 @@ ENTERPRISE_SEARCH_STOP_WORDS = {
     "bao", "các", "cho", "của", "đầu", "gì", "hiện", "là", "tôi", "toàn",
     "và", "về", "xin",
 }
-
-logger = logging.getLogger(__name__)
-
 
 class EnterpriseChatService:
     """Ground executive chat in tenant-scoped structured and vector evidence."""

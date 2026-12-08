@@ -1,17 +1,20 @@
         <section id="list-view" class="d-none">
           <div class="panel">
             <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
-              <div>
-                <h2 id="list-title" class="h4 mb-1" data-i18n="records">Records</h2>
-                <p id="list-description" class="text-secondary small mb-0"></p>
+              <div class="d-flex align-items-start gap-3">
+                <span class="record-list-heading-icon" aria-hidden="true"><i id="list-heading-icon" class="bi bi-grid"></i></span>
+                <div>
+                  <h2 id="list-title" class="h4 mb-1" data-i18n="records">Records</h2>
+                  <p id="list-description" class="text-secondary small mb-0"></p>
+                </div>
               </div>
               <button id="refresh-list" class="btn btn-outline-secondary btn-sm" type="button">
                 <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
               </button>
             </div>
             <div class="panel-body">
-              <form id="list-filter-form" class="row g-2 mb-3">
-                <div class="col-12 col-md">
+              <form id="list-filter-form" class="record-list-toolbar">
+                <div class="record-list-search">
                   <label class="visually-hidden" for="list-search" data-i18n="searchRecords">Search records</label>
                   <div class="input-group">
                     <span class="input-group-text bg-white"><i class="bi bi-search" aria-hidden="true"></i></span>
@@ -19,25 +22,23 @@
                       data-i18n-placeholder="searchRecordsPlaceholder">
                   </div>
                 </div>
-                <div id="list-filter-controls" class="col-12 col-md-auto d-flex flex-wrap gap-2"></div>
-                <div class="col-12 col-md-auto">
-                    <button class="btn btn-primary w-100" type="submit">
-                      <i class="bi bi-funnel me-1" aria-hidden="true"></i><span data-i18n="apply">Apply filters</span>
-                    </button>
-                </div>
+                <div id="list-filter-controls" class="record-list-filters"></div>
+                <button class="btn btn-primary record-list-apply" type="submit">
+                  <i class="bi bi-funnel me-1" aria-hidden="true"></i><span data-i18n="apply">Apply</span>
+                </button>
               </form>
               <div id="list-state" class="py-5 text-center text-secondary" role="status" aria-live="polite">
                 <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
                 <div data-i18n="loadingRecords">Loading records…</div>
               </div>
               <div id="list-table-wrap" class="table-responsive d-none">
-                <table class="table table-hover align-middle workspace-table mb-0">
+                <table class="table table-hover align-middle workspace-table record-list-table mb-0">
                   <caption id="list-caption" class="visually-hidden" data-i18n="tenantResourceRecords">Organization records</caption>
                   <thead id="list-head" class="table-light"></thead>
                   <tbody id="list-body"></tbody>
                 </table>
               </div>
-              <div id="list-pagination" class="d-flex justify-content-between align-items-center mt-3 d-none">
+              <div id="list-pagination" class="record-list-pagination d-flex justify-content-between align-items-center mt-3 d-none">
                 <small id="list-count" class="text-secondary"></small>
                 <div class="btn-group">
                   <button id="list-previous" class="btn btn-sm btn-outline-secondary" type="button"

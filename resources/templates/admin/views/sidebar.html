@@ -1,6 +1,6 @@
     <aside id="sidebar" class="sidebar" aria-label="CEO and sales workspace navigation" data-i18n-aria-label="ceoNavigation">
       <div class="brand">
-        <a class="brand-link text-dark" href="/dashboard?sid={{ session_id }}" data-i18n-aria-label="dashboardHome">
+        <a class="brand-link text-dark" href="/dashboard?sid={{ session_id }}&view=overview" data-i18n-aria-label="dashboardHome">
           <span class="brand-mark"><i class="bi bi-buildings" aria-hidden="true"></i></span>
           <span>
             <span class="d-block fw-bold" data-i18n="chatPlatform">Real Estate Intelligence</span>
@@ -42,7 +42,7 @@
           <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
         </button>
         <div id="executive-nav-children" class="workspace-subnav">
-          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview" data-nav-exclude="true">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=overview" data-view-link="overview" data-nav-exclude="true">
             <i class="bi bi-house" aria-hidden="true"></i><span data-i18n="dashboard">Dashboard</span>
           </a>
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=executive-brief" data-view-link="executive-brief">
@@ -65,7 +65,7 @@
           <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
         </button>
         <div id="tenant-nav-children" class="workspace-subnav">
-          <a class="subnav" href="/dashboard?sid={{ session_id }}" data-view-link="overview">
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=overview" data-view-link="overview">
             <i class="bi bi-grid-1x2" aria-hidden="true"></i><span data-i18n="overview">Overview</span>
           </a>
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=legal-entities" data-view-link="legal-entities">
