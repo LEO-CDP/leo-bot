@@ -141,6 +141,32 @@ def _chunk_count() -> ColumnElement[int]:
     )
 
 
+def _work_run_source_name() -> ColumnElement[Any]:
+    return (
+        select(knowledge_sources.c.name)
+        .where(
+            knowledge_sources.c.tenant_id == ai_work_runs.c.tenant_id,
+            knowledge_sources.c.id == ai_work_runs.c.resource_id,
+        )
+        .correlate(ai_work_runs)
+        .scalar_subquery()
+        .label("source_name")
+    )
+
+
+def _work_run_source_file_name() -> ColumnElement[Any]:
+    return (
+        select(knowledge_sources.c.metadata["document"]["file_name"].as_string())
+        .where(
+            knowledge_sources.c.tenant_id == ai_work_runs.c.tenant_id,
+            knowledge_sources.c.id == ai_work_runs.c.resource_id,
+        )
+        .correlate(ai_work_runs)
+        .scalar_subquery()
+        .label("source_file_name")
+    )
+
+
 def _record_hash(value: Mapping[str, Any]) -> str:
     payload = repr(
         sorted(
@@ -521,6 +547,8 @@ RESOURCE_CATALOG = {
             ai_work_runs.c.resource_type,
             ai_work_runs.c.requested_by,
             ai_work_runs.c.error_code,
+            _work_run_source_name(),
+            _work_run_source_file_name(),
         ),
         filters={
             "work_type": FilterDefinition(ai_work_runs.c.work_type),
@@ -538,6 +566,10 @@ RESOURCE_CATALOG = {
             ),
         },
         order_by=(ai_work_runs.c.updated_at.desc(),),
+        extra_select=(
+            _work_run_source_name(),
+            _work_run_source_file_name(),
+        ),
     ),
 }
 
@@ -1097,6 +1129,66 @@ class TenantKnowledgeUnitOfWork:
             )
         )
 
+    async def reconcile_ingestion_terminal_status(
+        self,
+        source_id: UUID,
+        work_run_id: UUID,
+        dagster_status: str,
+    ) -> None:
+        now = func.now()
+        if dagster_status == "SUCCESS":
+            await self.session.execute(
+                update(knowledge_sources)
+                .where(
+                    knowledge_sources.c.tenant_id == self.tenant_id,
+                    knowledge_sources.c.id == source_id,
+                    knowledge_sources.c.status.in_(["pending", "processing"]),
+                )
+                .values(status="active", updated_at=now)
+            )
+            await self.session.execute(
+                update(ai_work_runs)
+                .where(
+                    ai_work_runs.c.tenant_id == self.tenant_id,
+                    ai_work_runs.c.id == work_run_id,
+                    ai_work_runs.c.status.in_(["queued", "running"]),
+                )
+                .values(
+                    status="completed",
+                    progress=100,
+                    error_code=None,
+                    error_detail=None,
+                    completed_at=now,
+                    updated_at=now,
+                )
+            )
+        elif dagster_status in {"FAILURE", "CANCELED"}:
+            await self.session.execute(
+                update(knowledge_sources)
+                .where(
+                    knowledge_sources.c.tenant_id == self.tenant_id,
+                    knowledge_sources.c.id == source_id,
+                    knowledge_sources.c.status.in_(["pending", "processing"]),
+                )
+                .values(status="failed", updated_at=now)
+            )
+            await self.session.execute(
+                update(ai_work_runs)
+                .where(
+                    ai_work_runs.c.tenant_id == self.tenant_id,
+                    ai_work_runs.c.id == work_run_id,
+                    ai_work_runs.c.status.in_(["queued", "running"]),
+                )
+                .values(
+                    status="failed",
+                    progress=100,
+                    error_code="dagster_run_failed",
+                    error_detail=f"Dagster run ended with status {dagster_status}.",
+                    completed_at=now,
+                    updated_at=now,
+                )
+            )
+
     async def set_work_run_external_id(
         self, work_run_id: UUID, external_run_id: str
     ) -> Mapping[str, Any]:
@@ -1478,12 +1570,43 @@ class TenantKnowledgeRepository:
             )
             return source, run
 
+    async def get_knowledge_source_by_checksum(
+        self, tenant_id: str, checksum: str
+    ) -> Mapping[str, Any] | None:
+        definition = self.query_builder.definition("knowledge-sources")
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(*definition.selected_fields)
+                .where(
+                    knowledge_sources.c.tenant_id == tenant_id,
+                    knowledge_sources.c.checksum_sha256 == checksum,
+                )
+                .order_by(knowledge_sources.c.updated_at.desc())
+                .limit(1)
+            )
+            row = result.mappings().one_or_none()
+        return dict(row) if row else None
+
     async def set_ingestion_external_run(
         self, tenant_id: str, work_run_id: UUID, external_run_id: str
     ) -> Mapping[str, Any]:
         async with self.transaction(tenant_id) as unit:
             return await unit.set_work_run_external_id(
                 work_run_id, external_run_id
+            )
+
+    async def reconcile_ingestion_terminal_status(
+        self,
+        tenant_id: str,
+        source_id: UUID,
+        work_run_id: UUID,
+        dagster_status: str,
+    ) -> None:
+        async with self.transaction(tenant_id) as unit:
+            await unit.reconcile_ingestion_terminal_status(
+                source_id,
+                work_run_id,
+                dagster_status,
             )
 
     async def fail_ingestion_submission(

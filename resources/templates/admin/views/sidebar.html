@@ -11,17 +11,21 @@
           aria-label="Close navigation" data-i18n-aria-label="closeNavigation">
           <i class="bi bi-x-lg" aria-hidden="true"></i>
         </button>
+        <button id="sidebar-collapse" class="btn btn-light btn-sm sidebar-collapse" type="button"
+          aria-controls="sidebar" aria-expanded="true"
+          aria-label="Collapse sidebar" data-i18n-aria-label="collapseSidebar">
+          <i class="bi bi-chevron-double-left" aria-hidden="true"></i>
+        </button>
       </div>
-      <div class="tenant-card rounded-3 p-3">
-        <div class="d-flex align-items-start gap-2">
-          <i class="bi bi-buildings text-primary fs-5" aria-hidden="true"></i>
+      <div class="tenant-card rounded-3">
+        <div class="tenant-card-main">
+          <span class="tenant-card-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
           <div class="min-w-0">
             <strong id="tenant-name-sidebar" class="d-block text-truncate">{{ tenant_id or "Tenant" }}</strong>
             <small class="text-secondary d-block" data-i18n="realEstateGroup">Real Estate Group</small>
           </div>
-        </div>
-        <div class="badge text-bg-light text-primary-emphasis mt-2 fw-normal">
-          <i class="bi bi-shield-check me-1" aria-hidden="true"></i><span data-i18n="tenantIsolated">Organization data protected</span>
+          <i class="bi bi-shield-check tenant-card-status" aria-label="Organization data protected"
+            data-i18n-aria-label="tenantIsolated"></i>
         </div>
       </div>
 
@@ -29,9 +33,6 @@
       <nav class="workspace-nav">
         <a href="/dashboard?sid={{ session_id }}&view=enterprise-chat" data-view-link="enterprise-chat">
           <i class="bi bi-robot" aria-hidden="true"></i><span data-i18n="aiAgents">LEO AI</span>
-        </a>
-        <a href="/dashboard?sid={{ session_id }}&view=work-runs" data-view-link="work-runs">
-          <i class="bi bi-diagram-3" aria-hidden="true"></i><span data-i18n="workflows">Processing Jobs</span>
         </a>
       </nav>
 
@@ -84,7 +85,7 @@
             <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span data-i18n="kpiCatalog">Business KPIs</span>
           </a>
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources">
-            <i class="bi bi-journal-check" aria-hidden="true"></i><span data-i18n="knowledgeSources">Approved Sources</span>
+            <i class="bi bi-database-check" aria-hidden="true"></i><span data-i18n="knowledgeSources">Knowledge Sources</span>
           </a>
         </div>
         <button id="customer-nav-toggle" class="workspace-nav-group" type="button" data-nav-toggle
@@ -111,6 +112,9 @@
         <div id="administration-nav-children" class="workspace-subnav">
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events">
             <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=work-runs" data-view-link="work-runs">
+            <i class="bi bi-diagram-3" aria-hidden="true"></i><span data-i18n="processingJobs">Processing &amp; Indexing Jobs</span>
           </a>
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=user-management" data-view-link="user-management">
             <i class="bi bi-person-gear" aria-hidden="true"></i><span data-i18n="userManagement">User Management</span>

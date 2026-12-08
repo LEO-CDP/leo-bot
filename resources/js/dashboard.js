@@ -2,6 +2,7 @@
       "use strict";
       const LANGUAGE_STORAGE_KEY = "leobot_ui_language";
       const ROLE_STORAGE_KEY = "leobot_ui_role";
+      const SIDEBAR_COMPACT_KEY = "leobot_sidebar_compact";
       const i18n = window.LeoDashboardI18n;
       const texts = i18n.texts;
       const valueTexts = i18n.valueTexts;
@@ -54,6 +55,7 @@
         pageSize: 20,
         result: null,
         overview: null,
+        knowledgeOverviewPromise: null,
         filters: {},
         quickFilters: {},
         users: [],
@@ -78,6 +80,14 @@
         },
         recordDetail: null,
         recordEditorMode: "view",
+        sidebarCompact: (() => {
+          try {
+            return window.localStorage.getItem(SIDEBAR_COMPACT_KEY) === "true";
+          } catch (error) {
+            console.warn("Unable to read sidebar preference.", error);
+            return false;
+          }
+        })(),
         language: storedLanguage(),
         role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
       };
@@ -226,8 +236,9 @@
         "knowledge-sources": {
           resource: "knowledge-sources", titleKey: "knowledgeSources",
           descriptionKey: "knowledgeSourcesDescription",
-          icon: "bi-journal-check",
-          columns: [["name","source"],["source_type","sourceType"],["status","ingestion"],["approval_status","approval"],["visibility_scope","visibility"],["chunk_count","chunks"],["content_version","version"],["updated_at","updated"]],
+          icon: "bi-database-check",
+          searchPlaceholderKey: "knowledgeSearchPlaceholder",
+          columns: [["name","source"],["source_type","sourceType"],["status","ingestion"],["approval_status","approval"],["visibility_scope","visibility"],["chunk_count","indexedChunks"],["content_version","version"],["updated_at","updated"]],
           filters: [
             ["status","ingestion",["pending","processing","active","failed","archived"]],
             ["approval_status","approval",["draft","pending_review","approved","rejected","expired","withdrawn"]],
@@ -242,10 +253,11 @@
           filters: []
         },
         "work-runs": {
-          resource: "work-runs", titleKey: "workflows",
-          descriptionKey: "workflowsDescription",
-          icon: "bi-diagram-3",
-          columns: [["work_type","workflow"],["resource_type","resource"],["status","status"],["progress","progress"],["requested_by","requestedBy"],["updated_at","updated"]],
+          resource: "work-runs", titleKey: "processingJobs",
+          descriptionKey: "processingJobsDescription",
+          icon: "bi-cpu",
+          searchPlaceholderKey: "processingJobSearchPlaceholder",
+          columns: [["source_name","operation"],["source_file_name","sourceFile"],["status","status"],["progress","progress"],["started_at","started"],["updated_at","updated"]],
           filters: [["status","status",["queued","running","needs_input","ready_for_review","failed","cancelled","completed","superseded"]]]
         }
       };
@@ -384,6 +396,22 @@
         return valueTexts[state.language]?.[raw]
           || raw.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase());
       };
+      const processingOperationName = (record) => {
+        if (record.work_type === "knowledge_ingestion") {
+          return t("knowledgeIndexingJob");
+        }
+        if (record.work_type === "executive_brief") {
+          return t("executiveBriefJob");
+        }
+        if (record.work_type === "investment_analysis") {
+          return t("investmentAnalysisJob");
+        }
+        if (record.work_type === "place_discovery") {
+          return t("placeDiscoveryJob");
+        }
+        if (record.work_type) return humanize(record.work_type);
+        return t("processingJob");
+      };
       const moduleTitle = (config) => t(config.titleKey);
       const moduleDescription = (config) => t(config.descriptionKey);
       const metricName = (metric) =>
@@ -438,7 +466,18 @@
           });
         });
         $("dashboard-language").value = state.language;
+        document.querySelectorAll(
+          ".workspace-nav a, .workspace-nav-group"
+        ).forEach(element => {
+          const label = [...element.children].find(
+            child => child.tagName === "SPAN"
+          )?.textContent.trim();
+          if (label) {
+            element.title = label;
+          }
+        });
         renderConnectionState(navigator.onLine);
+        setSidebarCompact(state.sidebarCompact, false);
       }
       function applyRoleAccess() {
         document.querySelectorAll("[data-agent-type]").forEach(group => {
@@ -524,6 +563,7 @@
       async function api(path, options = {}) {
         const response = await fetch(appendSession(path), {
           ...options,
+          cache: "no-store",
           headers: {
             "Accept": "application/json",
             "X-Dashboard-Role": state.role,
@@ -965,37 +1005,41 @@
               <span class="overview-module-meta">${escapeHtml(meta)}</span>
             </span>
           </button>`).join("");
-        const approved = data.governance.approval.approved || 0;
-        const pending = data.governance.approval.pending_review || 0;
-        const rejected = data.governance.approval.rejected || 0;
         const sourceTotal = data.counts.knowledge_sources || 0;
-        const approvalRate = sourceTotal ? Math.round(approved / sourceTotal * 100) : 0;
-        const activeRate = sourceTotal
-          ? Math.round((data.governance.ingestion.active || 0) / sourceTotal * 100)
-          : 0;
-        $("overview-insight-summary").textContent =
-          `${approvalRate}% of knowledge sources are approved · ${activeRate}% are active for ingestion · ${compactNumber(data.counts.active_units)} active units across ${compactNumber(data.counts.projects)} projects.`;
+        const indexed = data.governance.ingestion.active || 0;
+        const processing = (data.governance.ingestion.pending || 0)
+          + (data.governance.ingestion.processing || 0);
+        const failed = data.governance.ingestion.failed || 0;
+        const indexedRate = sourceTotal ? Math.round(indexed / sourceTotal * 100) : 0;
+        const processingRate = sourceTotal ? processing / sourceTotal * 100 : 0;
+        const failedRate = sourceTotal ? failed / sourceTotal * 100 : 0;
+        $("overview-insight-summary").textContent = t("knowledgeIndexInsight", {
+          indexed: compactNumber(indexed),
+          processing: compactNumber(processing),
+          failed: compactNumber(failed),
+          chunks: compactNumber(data.counts.knowledge_chunks),
+        });
         $("governance-health").innerHTML = `
           <div class="governance-health-copy">
-            <span>Approval health</span>
-            <strong>${approvalRate}%</strong>
+            <span>${escapeHtml(t("searchIndexHealth"))}</span>
+            <strong>${indexedRate}%</strong>
           </div>
-          <div class="governance-health-track" aria-label="${approvalRate}% approved">
-            <span class="governance-health-approved" style="width:${approvalRate}%"></span>
-            <span class="governance-health-pending" style="width:${sourceTotal ? pending / sourceTotal * 100 : 0}%"></span>
-            <span class="governance-health-rejected" style="width:${sourceTotal ? rejected / sourceTotal * 100 : 0}%"></span>
+          <div class="governance-health-track" aria-label="${escapeHtml(t("indexedSourceRate", {rate: indexedRate}))}">
+            <span class="governance-health-ready" style="width:${indexedRate}%"></span>
+            <span class="governance-health-processing" style="width:${processingRate}%"></span>
+            <span class="governance-health-failed" style="width:${failedRate}%"></span>
           </div>
           <div class="governance-health-legend">
-            <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i>${escapeHtml(t("approved"))} ${compactNumber(approved)}</span>
-            <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i>${escapeHtml(t("pending"))} ${compactNumber(pending)}</span>
-            <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i>${escapeHtml(t("rejected"))} ${compactNumber(rejected)}</span>
+            <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i>${escapeHtml(t("indexedSources"))} ${compactNumber(indexed)}</span>
+            <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i>${escapeHtml(t("indexingInProgress"))} ${compactNumber(processing)}</span>
+            <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i>${escapeHtml(t("needsAttention"))} ${compactNumber(failed)}</span>
           </div>`;
         $("governance-totals").innerHTML = [
           [t("sources"),data.counts.knowledge_sources,"blue","bi-book"],
           [t("chunks"),data.counts.knowledge_chunks,"blue","bi-collection"],
-          [t("approved"),approved,"green","bi-check-circle"],
-          [t("pending"),pending,"amber","bi-hourglass-split"],
-          [t("rejected"),rejected,"red","bi-exclamation-circle"]
+          [t("indexedSources"),indexed,"green","bi-database-check"],
+          [t("indexingInProgress"),processing,"amber","bi-arrow-repeat"],
+          [t("needsAttention"),failed,"red","bi-exclamation-circle"]
         ].map(([label,value,tone,icon]) => `<div class="governance-summary-card" data-tone="${tone}">
           <i class="bi ${icon}" aria-hidden="true"></i><strong>${compactNumber(value)}</strong><small>${escapeHtml(label)}</small>
         </div>`).join("");
@@ -1046,10 +1090,143 @@
             <i class="bi ${filterIcon(key)}" aria-hidden="true"></i>
             <label class="visually-hidden" for="filter-${key}">${escapeHtml(t(labelKey))}</label>
             <select id="filter-${key}" class="form-select" name="${escapeHtml(key)}" aria-label="${escapeHtml(t(labelKey))}">
-              <option value="">${escapeHtml(t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}))}</option>
+              <option value="">${escapeHtml(state.view === "work-runs" && key === "status"
+                ? t("allStatuses")
+                : t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}))}</option>
               ${options.map(v => `<option value="${escapeHtml(v)}" ${state.filters[key] === v || state.quickFilters[key] === v ? "selected" : ""}>${escapeHtml(humanize(v))}</option>`).join("")}
             </select>
           </div>`).join("");
+      }
+      function renderKnowledgeSourceSummary(data) {
+        const ingestion = data.governance?.ingestion || {};
+        const metrics = [
+          {status: "all", icon: "bi-collection", tone: "blue", label: t("knowledgeSourcesTotal"), value: data.counts.knowledge_sources},
+          {status: "active", icon: "bi-database-check", tone: "green", label: t("indexedSources"), value: ingestion.active || 0},
+          {status: "processing", icon: "bi-arrow-repeat", tone: "cyan", label: t("indexingNow"), value: ingestion.processing || 0},
+          {status: "pending", icon: "bi-hourglass-split", tone: "amber", label: t("waitingToIndex"), value: ingestion.pending || 0},
+          {status: "failed", icon: "bi-exclamation-triangle", tone: "red", label: t("needsAttention"), value: ingestion.failed || 0},
+          {status: null, icon: "bi-grid-3x3-gap", tone: "violet", label: t("indexedChunks"), value: data.counts.knowledge_chunks},
+        ];
+        const container = $("knowledge-source-metrics");
+        container.innerHTML = metrics.map(metric => {
+          const value = compactNumber(metric.value || 0);
+          const content = `
+            <span class="knowledge-source-metric-icon"><i class="bi ${metric.icon}" aria-hidden="true"></i></span>
+            <span class="knowledge-source-metric-copy">
+              <strong>${value}</strong>
+              <small>${escapeHtml(metric.label)}</small>
+            </span>`;
+          return metric.status === null
+            ? `<div class="knowledge-source-metric" data-tone="${metric.tone}">${content}</div>`
+            : `<button class="knowledge-source-metric" data-tone="${metric.tone}" type="button"
+                data-knowledge-status="${metric.status}"
+                aria-label="${escapeHtml(t("filterKnowledgeSources", {label: metric.label, count: value}))}">
+                ${content}<i class="bi bi-arrow-up-right knowledge-source-metric-arrow" aria-hidden="true"></i>
+              </button>`;
+        }).join("");
+        container.querySelectorAll("[data-knowledge-status]").forEach(button => {
+          button.addEventListener("click", () => {
+            state.page = 1;
+            state.filters = {};
+            state.quickFilters = button.dataset.knowledgeStatus === "all"
+              ? {}
+              : {status: button.dataset.knowledgeStatus};
+            loadList();
+          });
+        });
+        $("knowledge-source-workspace").setAttribute("aria-busy", "false");
+        bindViewActions();
+        applyRoleAccess();
+      }
+      async function loadKnowledgeSourceSummary() {
+        const workspace = $("knowledge-source-workspace");
+        workspace.classList.remove("d-none");
+        workspace.setAttribute("aria-busy", "true");
+        try {
+          if (!state.knowledgeOverviewPromise && !state.overview) {
+            state.knowledgeOverviewPromise = api(`${apiBase}/overview`).then(data => {
+              state.overview = data;
+              return data;
+            }).finally(() => {
+              state.knowledgeOverviewPromise = null;
+            });
+          }
+          const data = state.overview || await state.knowledgeOverviewPromise;
+          if (state.view === "knowledge-sources") {
+            renderKnowledgeSourceSummary(data);
+          }
+        } catch (error) {
+          if (state.view !== "knowledge-sources") return;
+          workspace.setAttribute("aria-busy", "false");
+          $("knowledge-source-metrics").innerHTML = `
+            <div class="alert alert-warning mb-0 knowledge-source-metrics-error" role="alert">
+              <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>
+              ${escapeHtml(t("knowledgeMetricsUnavailable", {message: error.message}))}
+            </div>`;
+        }
+      }
+      function renderProcessingJobSummary(result) {
+        const counts = {
+          all: result.total || 0,
+          queued: 0,
+          running: 0,
+          completed: 0,
+          failed: 0,
+        };
+        (result.items || []).forEach(job => {
+          if (Object.prototype.hasOwnProperty.call(counts, job.status)) {
+            counts[job.status] += 1;
+          }
+        });
+        const metrics = [
+          {status: "all", icon: "bi-list-check", tone: "blue", label: t("allProcessingJobs"), value: counts.all},
+          {status: "queued", icon: "bi-hourglass-split", tone: "amber", label: t("queuedJobs"), value: counts.queued},
+          {status: "running", icon: "bi-arrow-repeat", tone: "blue", label: t("runningJobs"), value: counts.running},
+          {status: "completed", icon: "bi-check-circle", tone: "green", label: t("completedJobs"), value: counts.completed},
+          {status: "failed", icon: "bi-exclamation-triangle", tone: "red", label: t("failedJobs"), value: counts.failed},
+        ];
+        $("processing-job-metrics").innerHTML = metrics.map(metric => `
+          <button class="processing-job-metric" data-tone="${metric.tone}" type="button"
+            data-processing-status="${metric.status}"
+            aria-label="${escapeHtml(t("filterProcessingJobs", {label: metric.label, count: compactNumber(metric.value)}))}">
+            <span class="processing-job-metric-icon"><i class="bi ${metric.icon}" aria-hidden="true"></i></span>
+            <span class="processing-job-metric-copy">
+              <strong>${compactNumber(metric.value)}</strong>
+              <small>${escapeHtml(metric.label)}</small>
+            </span>
+          </button>`).join("");
+        $("processing-job-metrics").querySelectorAll("[data-processing-status]").forEach(button => {
+          button.addEventListener("click", () => {
+            state.page = 1;
+            state.filters = {};
+            state.quickFilters = button.dataset.processingStatus === "all"
+              ? {}
+              : {status: button.dataset.processingStatus};
+            loadList();
+          });
+        });
+        $("processing-jobs-workspace").setAttribute("aria-busy", "false");
+        bindViewActions();
+        applyRoleAccess();
+      }
+      async function loadProcessingJobsSummary() {
+        const workspace = $("processing-jobs-workspace");
+        workspace.classList.remove("d-none");
+        workspace.setAttribute("aria-busy", "true");
+        try {
+          const result = await api(`${apiBase}/resources/work-runs?page=1&page_size=100`);
+          if (state.view === "work-runs") {
+            renderProcessingJobSummary(result);
+          }
+        } catch (error) {
+          if (state.view !== "work-runs") return;
+          workspace.setAttribute("aria-busy", "false");
+          $("processing-job-metrics").innerHTML = `
+            <div class="alert alert-warning mb-0" role="alert">
+              <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>
+              ${escapeHtml(t("processingMetricsUnavailable", {message: error.message}))}
+            </div>`;
+        }
       }
       function filterIcon(key) {
         if (key.includes("approval") || key.includes("verification")) return "bi-shield-check";
@@ -1071,7 +1248,15 @@
       }
       function recordIdentity(config, record, value, index) {
         const secondaryKey = config.columns[1]?.[0];
-        const secondary = secondaryKey ? record[secondaryKey] : "";
+        let secondary = secondaryKey ? record[secondaryKey] : "";
+        if (state.view === "work-runs") {
+          secondary = record.work_type === "knowledge_ingestion"
+            ? (record.source_file_name || "")
+            : humanize(record.work_type);
+          value = record.work_type === "knowledge_ingestion"
+            ? (record.source_name || record.source_file_name || processingOperationName(record))
+            : processingOperationName(record);
+        }
         return `
           <button class="record-identity" type="button" data-record-index="${index}"
             aria-label="${escapeHtml(t("viewRecord", {record: value || t("record")}))}">
@@ -1096,14 +1281,21 @@
       }
       function syncManagementControls() {
         const manageable = Boolean(managementConfig[state.view] && canManageCurrentView());
+        const knowledgeSources = state.view === "knowledge-sources";
         $("new-record").classList.toggle("d-none", !manageable);
         $("import-records").classList.toggle("d-none", !manageable);
         $("import-records").querySelector("span").textContent = t(
-          state.view === "knowledge-sources" ? "uploadFile" : "importData"
+          knowledgeSources ? "uploadKnowledgeDocument" : "importData"
         );
         $("new-record").querySelector("span").textContent = t(
-          state.view === "knowledge-sources" ? "addSource" : "addRecord"
+          knowledgeSources ? "addKnowledgeSource" : "addRecord"
         );
+        $("import-records").querySelector("i").className =
+          `bi ${knowledgeSources ? "bi-cloud-arrow-up" : "bi-upload"} me-1`;
+        $("import-records").classList.toggle("btn-primary", knowledgeSources);
+        $("import-records").classList.toggle("btn-outline-primary", !knowledgeSources);
+        $("new-record").classList.toggle("btn-primary", !knowledgeSources);
+        $("new-record").classList.toggle("btn-outline-primary", knowledgeSources);
         const profileManage = canManageCustomerProfiles();
         $("customer-profiles-new").classList.toggle("d-none", !profileManage);
         $("customer-profiles-import").classList.toggle("d-none", !profileManage);
@@ -1644,9 +1836,12 @@
           );
           const uploadedSource = source.source || source;
           resultBox.className = "knowledge-upload-result is-info mt-3 mb-0";
-          resultBox.textContent = t("knowledgeSourceQueued", {
-            name: uploadedSource.name || file.name,
-          });
+          resultBox.textContent = t(
+            source.reused
+              ? "knowledgeSourceReused"
+              : "knowledgeSourceQueued",
+            {name: uploadedSource.name || file.name}
+          );
           state.overview = null;
           await loadList();
           await watchKnowledgeIngestion(
@@ -1849,6 +2044,12 @@
       async function loadList() {
         const config = moduleConfig[state.view];
         if (!config) return showView("overview");
+        const knowledgeSources = state.view === "knowledge-sources";
+        const processingJobs = state.view === "work-runs";
+        $("knowledge-source-workspace").classList.toggle("d-none", !knowledgeSources);
+        $("processing-jobs-workspace").classList.toggle("d-none", !processingJobs);
+        if (knowledgeSources) void loadKnowledgeSourceSummary();
+        if (processingJobs) void loadProcessingJobsSummary();
         listController?.abort();
         const requestController = new AbortController();
         listController = requestController;
@@ -1857,6 +2058,9 @@
         $("list-title").textContent = title;
         $("list-description").textContent = moduleDescription(config);
         $("list-heading-icon").className = `bi ${config.icon || "bi-grid"}`;
+        $("list-search").placeholder = t(
+          config.searchPlaceholderKey || "searchRecordsPlaceholder"
+        );
         syncManagementControls();
         $("list-caption").textContent = t("currentTenant", {module: title});
         $("list-view").setAttribute("aria-busy", "true");
@@ -1881,7 +2085,14 @@
           $("list-head").innerHTML = `<tr>${config.columns.map(([key,labelKey]) => `<th scope="col"><i class="bi ${columnIcon(key)} me-1" aria-hidden="true"></i><span>${escapeHtml(t(labelKey))}</span></th>`).join("")}<th class="text-end">${state.view === "knowledge-sources" ? escapeHtml(t("actions")) : `<span class="visually-hidden">${escapeHtml(t("open"))}</span>`}</th></tr>`;
           $("list-body").innerHTML = result.items.length ? result.items.map((record,index) => `
             <tr>
-              ${config.columns.map(([key],columnIndex) => `<td class="truncate-cell ${columnIndex === 0 ? "record-identity-cell" : ""}" title="${escapeHtml(record[key])}">${columnIndex === 0 ? recordIdentity(config, record, record[key], index) : cellValue(key,record[key])}</td>`).join("")}
+              ${config.columns.map(([key],columnIndex) => {
+                let displayValue = record[key];
+                if (state.view === "work-runs" && key === "source_file_name") {
+                  displayValue = record.source_file_name
+                    || (record.work_type === "knowledge_ingestion" ? "—" : humanize(record.work_type));
+                }
+                return `<td class="truncate-cell ${columnIndex === 0 ? "record-identity-cell" : ""}" title="${escapeHtml(displayValue)}">${columnIndex === 0 ? recordIdentity(config, record, displayValue, index) : cellValue(key,displayValue)}</td>`;
+              }).join("")}
               <td class="text-end"><button class="btn btn-sm btn-outline-primary record-open-button" type="button" data-record-index="${index}" aria-label="${escapeHtml(t("viewRecord", {record: record.name || record.legal_name || record.metric_code || t("record")}))}"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="${config.columns.length+1}"><div class="py-5 text-center text-secondary"><i class="bi bi-inbox d-block fs-2 mb-2" aria-hidden="true"></i>${escapeHtml(t("noRecords"))}</div></td></tr>`;
           $("list-state").classList.add("d-none");
@@ -3063,6 +3274,10 @@
         const isCustomerProfiles = accessAllowed && state.view === "customer-profiles";
         const isSurvey = accessAllowed && state.view === "surveys";
         document.body.classList.toggle("enterprise-chat-active", isEnterpriseChat);
+        document.body.classList.toggle(
+          "processing-jobs-active",
+          accessAllowed && state.view === "work-runs"
+        );
         $("user-management-view").classList.toggle(
           "d-none",
           !accessAllowed || state.view !== "user-management"
@@ -3366,6 +3581,7 @@
       }
 
       function renderKnowledgeSourceDetail(record) {
+        const uploadedFileName = record.metadata?.document?.file_name;
         return detailHero(
           record,
           "bi-file-earmark-richtext",
@@ -3391,6 +3607,7 @@
             label: t("contentDetails"),
             icon: "bi-file-text",
             content: `<div class="detail-grid">
+              ${detailItem(t("uploadedFileName"), uploadedFileName || "—", "bi-file-earmark-arrow-down")}
               ${detailItem(t("sourceType"), humanize(record.source_type), "bi-file-earmark")}
               ${detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history")}
               ${detailItem(t("chunks"), compactNumber(record.chunk_count), "bi-columns-gap")}
@@ -3496,6 +3713,68 @@
           renderStructuredData(record);
       }
 
+      function processingDuration(record) {
+        if (!record.started_at) return "—";
+        const start = new Date(record.started_at);
+        const end = record.completed_at ? new Date(record.completed_at) : new Date();
+        if (Number.isNaN(start.valueOf()) || Number.isNaN(end.valueOf())) return "—";
+        const seconds = Math.max(0, Math.round((end.valueOf() - start.valueOf()) / 1000));
+        if (seconds < 60) return t("durationSeconds", {count: seconds});
+        const minutes = Math.floor(seconds / 60);
+        const remaining = seconds % 60;
+        return remaining
+          ? t("durationMinutesSeconds", {minutes, seconds: remaining})
+          : t("durationMinutes", {minutes});
+      }
+
+      function renderWorkRunDetail(record) {
+        const operation = processingOperationName(record);
+        const sourceName = record.source_name || record.source_file_name || operation;
+        const target = record.source_file_name
+          ? record.source_file_name
+          : record.resource_id;
+        return detailHero(
+          record,
+          record.status === "failed" ? "bi-exclamation-triangle" : "bi-cpu",
+          operation,
+          sourceName,
+          [record.status]
+        ) + detailTabs([
+          {
+            label: t("jobOverview"),
+            icon: "bi-activity",
+            content: `<div class="detail-grid">
+              ${detailItem(t("source"), sourceName, "bi-file-earmark-text")}
+              ${detailItem(t("sourceFile"), record.source_file_name, "bi-file-earmark-arrow-down")}
+              ${detailItem(t("targetResource"), target, "bi-bullseye")}
+              ${detailItem(t("status"), humanize(record.status), "bi-circle-half")}
+              ${detailItem(t("progress"), `${compactNumber(record.progress || 0)}%`, "bi-speedometer2")}
+              ${detailItem(t("duration"), processingDuration(record), "bi-stopwatch")}
+            </div>
+            ${record.status === "failed" && (record.error_detail || record.error_code) ? `
+              <div class="alert alert-danger mt-3 mb-0">
+                <i class="bi bi-exclamation-circle me-2" aria-hidden="true"></i>
+                <strong>${escapeHtml(record.error_code || t("processingFailed"))}</strong>
+                ${record.error_detail ? `<div class="small mt-1">${escapeHtml(record.error_detail)}</div>` : ""}
+              </div>` : ""}`
+          },
+          {
+            label: t("executionDetails"),
+            icon: "bi-terminal",
+            content: `<div class="detail-grid">
+              ${detailItem(t("jobType"), record.work_type, "bi-diagram-3")}
+              ${detailItem(t("resourceType"), record.resource_type, "bi-box")}
+              ${detailItem(t("resourceId"), record.resource_id, "bi-hash")}
+              ${detailItem(t("externalRunId"), record.external_run_id, "bi-cloud")}
+              ${detailItem(t("requestedBy"), record.requested_by, "bi-person")}
+              ${detailItem(t("started"), formatDate(record.started_at), "bi-play-circle")}
+              ${detailItem(t("completed"), formatDate(record.completed_at), "bi-check2-circle")}
+              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-arrow-clockwise")}
+            </div>`
+          }
+        ]);
+      }
+
       async function openRecord(record) {
         const config = moduleConfig[state.view];
         state.recordEditorMode = "view";
@@ -3504,22 +3783,32 @@
           "projects": renderProjectDetail,
           "units": renderUnitDetail,
           "opportunities": renderOpportunityDetail,
-          "knowledge-sources": renderKnowledgeSourceDetail
+          "knowledge-sources": renderKnowledgeSourceDetail,
+          "work-runs": renderWorkRunDetail
         };
         let recordTitle = record.name || record.legal_name || record.unit_code || record.metric_code || humanize(record.action) || t("recordDetail");
+        if (state.view === "work-runs") {
+          recordTitle = processingOperationName(record);
+        }
         try {
           record = await api(
             `${apiBase}/resources/${config.resource}/${encodeURIComponent(record.id)}`
           );
+          if (state.view === "work-runs") {
+            recordTitle = processingOperationName(record);
+          } else {
           recordTitle = record.name || record.legal_name || record.unit_code
             || record.metric_code || humanize(record.action)
             || t("recordDetail");
+          }
         } catch (error) {
           showError(error.message);
         }
         state.recordDetail = record;
         $("record-modal-title").textContent = recordTitle;
-        $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || record.block_code || ""}`;
+        $("record-modal-subtitle").textContent = state.view === "work-runs"
+          ? `${record.source_name || record.source_file_name || t("processingJob")} · ${humanize(record.status)} · ${compactNumber(record.progress || 0)}%`
+          : `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || record.block_code || ""}`;
         if (state.view === "legal-entities") {
           try {
             record.relationships = await api(
@@ -3682,6 +3971,39 @@
         $("sidebar-toggle").setAttribute("aria-expanded", open ? "true" : "false");
         document.body.classList.toggle("sidebar-open", open);
         if (open) $("sidebar-close").focus();
+      }
+      function setSidebarCompact(compact, persist = true) {
+        state.sidebarCompact = Boolean(compact);
+        document.body.classList.toggle(
+          "sidebar-compact",
+          state.sidebarCompact
+        );
+        const button = $("sidebar-collapse");
+        button.setAttribute(
+          "aria-expanded",
+          state.sidebarCompact ? "false" : "true"
+        );
+        button.setAttribute(
+          "aria-label",
+          t(state.sidebarCompact ? "expandSidebar" : "collapseSidebar")
+        );
+        button.title = t(
+          state.sidebarCompact ? "expandSidebar" : "collapseSidebar"
+        );
+        button.querySelector("i").className =
+          `bi ${state.sidebarCompact
+            ? "bi-chevron-double-right"
+            : "bi-chevron-double-left"}`;
+        if (persist) {
+          try {
+            window.localStorage.setItem(
+              SIDEBAR_COMPACT_KEY,
+              String(state.sidebarCompact)
+            );
+          } catch (error) {
+            console.warn("Unable to save sidebar preference.", error);
+          }
+        }
       }
 
       function syncNavigationGroups() {
@@ -3891,6 +4213,9 @@
       });
       $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
       $("sidebar-close").addEventListener("click", () => setSidebarOpen(false));
+      $("sidebar-collapse").addEventListener("click", () =>
+        setSidebarCompact(!state.sidebarCompact)
+      );
       $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
       jQuery("#identity-modal").on("shown.bs.modal", function () {
         jQuery(this).find(".btn-close").trigger("focus");
@@ -3928,6 +4253,7 @@
       window.LEO_UI_LANGUAGE = state.language;
       applyStaticTranslations();
       applyRoleAccess();
+      setSidebarCompact(state.sidebarCompact, false);
       window.addEventListener("popstate", () => {
         const view = new URLSearchParams(location.search).get("view") || "overview";
         showView(view, {updateHistory: false});

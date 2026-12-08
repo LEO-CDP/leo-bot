@@ -9,6 +9,11 @@ from dags_pipelines.knowledge_ingestion_pipeline import KnowledgeIngestionConfig
 from leoai import knowledge_ingestion_events as events
 
 
+def test_processing_op_uses_postgres_as_resource_not_graph_input():
+    assert pipeline.process_knowledge_source.input_defs == []
+    assert pipeline.process_knowledge_source.required_resource_keys == {"pg"}
+
+
 def test_prepare_ingestion_extracts_chunks_and_embeds_only_in_worker(monkeypatch):
     extractor = Mock(return_value="Approved document content")
     embed_model = Mock()
@@ -62,11 +67,14 @@ def test_processing_op_marks_failure_and_publishes_terminal_event(monkeypatch):
     )
     monkeypatch.setattr(pipeline, "_mark_failed", mark_failed)
     monkeypatch.setattr(pipeline, "_publish", publish)
-    context = SimpleNamespace(run_id="dagster-1")
+    context = SimpleNamespace(
+        run_id="dagster-1",
+        resources=SimpleNamespace(pg=Mock()),
+    )
 
     with pytest.raises(RuntimeError, match="parse failed"):
         pipeline.process_knowledge_source.compute_fn.decorated_fn(
-            context, config=config, pg=Mock()
+            context, config=config
         )
 
     mark_failed.assert_called_once()

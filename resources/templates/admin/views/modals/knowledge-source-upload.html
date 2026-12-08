@@ -1,18 +1,29 @@
 <div class="modal fade" id="knowledge-source-upload-modal" tabindex="-1"
   aria-labelledby="knowledge-source-upload-title" aria-hidden="true">
-  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable record-detail-dialog knowledge-upload-dialog">
     <div class="modal-content border-0 shadow-lg customer-profile-modal knowledge-upload-modal">
-      <div class="modal-header knowledge-upload-header">
-        <span class="knowledge-upload-title-icon"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span>
-        <div class="flex-grow-1">
-          <h2 id="knowledge-source-upload-title" class="modal-title h5 mb-1" data-i18n="uploadKnowledgeSource">Upload knowledge source</h2>
-          <small class="text-secondary" data-i18n="uploadKnowledgeSourceHint">PDF, Word, Excel, PowerPoint or Markdown</small>
+      <div class="modal-header">
+        <span class="knowledge-upload-header-icon" aria-hidden="true">
+          <i class="bi bi-cloud-arrow-up-fill"></i>
+        </span>
+        <div class="min-w-0">
+          <h2 id="knowledge-source-upload-title" class="modal-title h5" data-i18n="addKnowledgeSource">Add knowledge source</h2>
+          <small class="record-modal-subtitle text-secondary" data-i18n="knowledgeSourceUploadHint">
+            Upload a document and add its ownership and access details.
+          </small>
         </div>
         <button class="btn-close" type="button" data-bs-dismiss="modal"
           data-i18n-aria-label="close" aria-label="Close"></button>
       </div>
-      <form id="knowledge-source-upload-form">
+      <form id="knowledge-source-upload-form" class="data-management-form" novalidate>
         <div class="modal-body">
+          <div class="customer-profile-edit-heading">
+            <span class="data-management-avatar"><i class="bi bi-journal-check" aria-hidden="true"></i></span>
+            <div>
+              <h3 class="h5 mb-1" data-i18n="uploadKnowledgeSource">Upload knowledge source</h3>
+              <p class="text-secondary mb-0" data-i18n="requiredFieldsHint">Fields marked with * are required.</p>
+            </div>
+          </div>
           <div id="knowledge-upload-progress-panel" class="knowledge-upload-progress-panel d-none"
             role="status" aria-live="polite">
             <div class="knowledge-upload-progress-heading">
@@ -39,7 +50,7 @@
               accept=".pdf,.docx,.xlsx,.pptx,.md,.markdown,.txt" required>
             <span class="knowledge-upload-drop-icon"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i></span>
             <div class="knowledge-upload-drop-copy">
-              <h3 class="h6 mb-1" data-i18n="dropKnowledgeFile">Drop a document here or browse</h3>
+              <h3 class="h6 mb-1"><span data-i18n="dropKnowledgeFile">Drop a document here or browse</span> <span class="text-danger">*</span></h3>
               <p class="text-secondary small mb-3" data-i18n="knowledgeFileLimitHint">
                 One document up to 10 MB. Text is indexed securely in this organization.
               </p>
@@ -68,16 +79,16 @@
             </div>
           </div>
           <div class="knowledge-upload-section-heading">
-            <i class="bi bi-card-list" aria-hidden="true"></i>
+            <span class="knowledge-upload-section-icon"><i class="bi bi-card-checklist" aria-hidden="true"></i></span>
             <div><h3 data-i18n="sourceDetails">Source details</h3><span data-i18n="sourceDetailsHint">Name, ownership and governance metadata</span></div>
           </div>
           <div class="row g-3">
             <div class="col-lg-6">
-              <label class="form-label" for="knowledge-source-upload-name" data-i18n="sourceName">Source name</label>
+              <label class="form-label" for="knowledge-source-upload-name"><i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i><span data-i18n="sourceName">Source name</span> <span class="text-danger">*</span></label>
               <input id="knowledge-source-upload-name" class="form-control" name="name" required maxlength="255">
             </div>
             <div class="col-lg-3">
-              <label class="form-label" for="knowledge-source-upload-type" data-i18n="sourceType">Source type</label>
+              <label class="form-label" for="knowledge-source-upload-type"><i class="bi bi-tag me-1" aria-hidden="true"></i><span data-i18n="sourceType">Source type</span></label>
               <select id="knowledge-source-upload-type" class="form-select" name="source_type">
                 <option value="uploaded_document" selected data-i18n="uploadedDocument">Uploaded document</option>
                 <option value="knowledge_base_article" data-i18n="knowledgeBaseArticle">Knowledge base article</option>
@@ -87,37 +98,37 @@
               </select>
             </div>
             <div class="col-lg-3">
-              <label class="form-label" for="knowledge-source-upload-owner" data-i18n="ownerUnit">Owner team</label>
+              <label class="form-label" for="knowledge-source-upload-owner"><i class="bi bi-people me-1" aria-hidden="true"></i><span data-i18n="ownerUnit">Owner team</span></label>
               <input id="knowledge-source-upload-owner" class="form-control" name="owner_unit" maxlength="200">
             </div>
             <div class="col-lg-3">
-              <label class="form-label" for="knowledge-source-upload-record" data-i18n="sourceRecord">Source record ID</label>
+              <label class="form-label" for="knowledge-source-upload-record"><i class="bi bi-hash me-1" aria-hidden="true"></i><span data-i18n="sourceRecord">Source record ID</span></label>
               <input id="knowledge-source-upload-record" class="form-control" name="source_record_id" maxlength="255">
             </div>
             <div class="col-lg-3">
-              <label class="form-label" for="knowledge-source-upload-entity" data-i18n="legalEntity">Legal entity</label>
+              <label class="form-label" for="knowledge-source-upload-entity"><i class="bi bi-buildings me-1" aria-hidden="true"></i><span data-i18n="legalEntity">Legal entity</span></label>
               <select id="knowledge-source-upload-entity" class="form-select" name="legal_entity_code"></select>
             </div>
             <div class="col-lg-3">
-              <label class="form-label" for="knowledge-source-upload-visibility" data-i18n="visibility">Visibility</label>
+              <label class="form-label" for="knowledge-source-upload-visibility"><i class="bi bi-eye me-1" aria-hidden="true"></i><span data-i18n="visibility">Visibility</span></label>
               <select id="knowledge-source-upload-visibility" class="form-select" name="visibility_scope">
                 <option value="internal" selected data-i18n="internal">Internal</option>
               </select>
             </div>
             <div class="col-lg-3">
-              <label class="form-label" for="knowledge-source-upload-project" data-i18n="linkedProject">Linked project</label>
+              <label class="form-label" for="knowledge-source-upload-project"><i class="bi bi-building me-1" aria-hidden="true"></i><span data-i18n="linkedProject">Linked project</span></label>
               <select id="knowledge-source-upload-project" class="form-select" name="project_id"></select>
             </div>
             <div class="col-lg-4">
-              <label class="form-label" for="knowledge-source-upload-opportunity" data-i18n="linkedOpportunity">Linked opportunity</label>
+              <label class="form-label" for="knowledge-source-upload-opportunity"><i class="bi bi-bullseye me-1" aria-hidden="true"></i><span data-i18n="linkedOpportunity">Linked opportunity</span></label>
               <select id="knowledge-source-upload-opportunity" class="form-select" name="opportunity_id"></select>
             </div>
             <div class="col-lg-4">
-              <label class="form-label" for="knowledge-source-upload-from" data-i18n="effectiveFrom">Effective from</label>
+              <label class="form-label" for="knowledge-source-upload-from"><i class="bi bi-calendar-event me-1" aria-hidden="true"></i><span data-i18n="effectiveFrom">Effective from</span></label>
               <input id="knowledge-source-upload-from" class="form-control" name="effective_from" type="datetime-local">
             </div>
             <div class="col-lg-4">
-              <label class="form-label" for="knowledge-source-upload-until" data-i18n="effectiveUntil">Effective until</label>
+              <label class="form-label" for="knowledge-source-upload-until"><i class="bi bi-calendar-x me-1" aria-hidden="true"></i><span data-i18n="effectiveUntil">Effective until</span></label>
               <input id="knowledge-source-upload-until" class="form-control" name="effective_until" type="datetime-local">
             </div>
             <div class="col-12 mt-3">
@@ -138,7 +149,7 @@
           <div id="knowledge-source-upload-result" class="knowledge-upload-result d-none mt-3 mb-0" role="status"></div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>
+          <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>
           <button id="knowledge-source-upload-submit" class="btn btn-primary" type="submit">
             <i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span data-i18n="uploadAndIngest">Upload and ingest</span>
           </button>

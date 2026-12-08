@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from leoai.tenant_knowledge_errors import TenantKnowledgeConflictError
 from leoai.tenant_knowledge_models import (
@@ -117,6 +118,124 @@ async def test_upload_stages_pending_source_without_extraction_or_embedding(monk
     assert result["source"]["name"] == "Strategy"
     assert result["work_run"]["external_run_id"] == "dagster-run-1"
     assert result["dagster_run_id"] == "dagster-run-1"
+
+
+@pytest.mark.asyncio
+async def test_ingestion_status_reconciles_dagster_success(monkeypatch):
+    source_id = uuid4()
+    work_run_id = uuid4()
+    reconcile_calls = []
+
+    class Repository:
+        async def ingestion_status(self, tenant_id, requested_source_id):
+            assert tenant_id == "enterprise"
+            assert requested_source_id == source_id
+            if reconcile_calls:
+                return {
+                    "status": "active",
+                    "chunk_count": 20,
+                    "work_run": {
+                        "id": work_run_id,
+                        "status": "completed",
+                        "external_run_id": "dagster-success",
+                    },
+                    "latest_error": None,
+                }
+            return {
+                "status": "processing",
+                "chunk_count": 0,
+                "work_run": {
+                    "id": work_run_id,
+                    "status": "running",
+                    "external_run_id": "dagster-success",
+                },
+                "latest_error": None,
+            }
+
+        async def reconcile_ingestion_terminal_status(
+            self, tenant_id, requested_source_id, requested_work_run_id,
+            dagster_status,
+        ):
+            assert tenant_id == "enterprise"
+            assert requested_source_id == source_id
+            assert requested_work_run_id == work_run_id
+            assert dagster_status == "SUCCESS"
+            reconcile_calls.append(dagster_status)
+
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service."
+        "get_knowledge_ingestion_dagster_status",
+        lambda _run_id: "SUCCESS",
+    )
+    service = TenantKnowledgeService(
+        repository=Repository(), overview_cache=SimpleNamespace()
+    )
+
+    result = await service.ingestion_status(identity(), source_id)
+
+    assert result["status"] == "active"
+    assert result["chunk_count"] == 20
+    assert reconcile_calls == ["SUCCESS"]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_upload_reuses_existing_source(monkeypatch):
+    source_id = uuid4()
+    staged = Path("data/knowledge-uploads/duplicate.md").absolute()
+
+    class Repository:
+        async def create_pending_knowledge_source(self, *_args, **_kwargs):
+            raise IntegrityError("insert", {}, Exception("duplicate"))
+
+        async def get_knowledge_source_by_checksum(
+            self, tenant_id, checksum
+        ):
+            assert tenant_id == "enterprise"
+            assert len(checksum) == 64
+            return {
+                "id": source_id,
+                "name": "Existing strategy",
+                "status": "active",
+            }
+
+        async def ingestion_status(self, tenant_id, existing_id):
+            assert tenant_id == "enterprise"
+            assert existing_id == source_id
+            return {
+                "status": "active",
+                "chunk_count": 4,
+                "work_run": {
+                    "id": uuid4(),
+                    "status": "completed",
+                    "external_run_id": "existing-run",
+                },
+            }
+
+    submit = Mock()
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.stage_upload",
+        lambda *_args, **_kwargs: staged,
+    )
+    monkeypatch.setattr(
+        "leoai.tenant_knowledge_service.trigger_knowledge_ingestion",
+        submit,
+    )
+    service = TenantKnowledgeService(
+        repository=Repository(), overview_cache=SimpleNamespace()
+    )
+
+    result = await service.upload_knowledge_source(
+        identity(),
+        "strategy.md",
+        "text/markdown",
+        b"# Strategy",
+    )
+
+    assert result["reused"] is True
+    assert result["source"]["id"] == source_id
+    assert result["source"]["chunk_count"] == 4
+    assert result["dagster_run_id"] == "existing-run"
+    submit.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,7 @@ from typing import Any, AsyncGenerator
 from redis import Redis
 from redis.asyncio import Redis as AsyncRedis
 from redis.asyncio.client import PubSub
+from redis.maint_notifications import MaintNotificationsConfig
 
 from leoai.chat_response_cache import CHAT_CACHE_REVISION_KEY
 from leoai.dashboard_overview_cache import DashboardOverviewCache
@@ -15,6 +16,7 @@ from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 
 EVENT_TTL_SECONDS = 3600
 TERMINAL_STATUSES = {"active", "failed"}
+MAINTENANCE_NOTIFICATIONS_DISABLED = MaintNotificationsConfig(enabled=False)
 
 
 def knowledge_ingestion_source_event_key(source_id: str) -> str:
@@ -58,6 +60,7 @@ def publish_knowledge_ingestion_event(
         decode_responses=True,
         socket_connect_timeout=2,
         socket_timeout=2,
+        maint_notifications_config=MAINTENANCE_NOTIFICATIONS_DISABLED,
     ) as client:
         with client.pipeline(transaction=True) as transaction:
             transaction.incr(CHAT_CACHE_REVISION_KEY)
@@ -79,6 +82,7 @@ async def get_knowledge_ingestion_event(source_id: str) -> dict[str, Any] | None
         decode_responses=True,
         socket_connect_timeout=2,
         socket_timeout=2,
+        maint_notifications_config=MAINTENANCE_NOTIFICATIONS_DISABLED,
     ) as client:
         value = await client.get(knowledge_ingestion_source_event_key(source_id))
     return decode_knowledge_ingestion_event(value, source_id) if value else None
@@ -95,6 +99,7 @@ async def subscribe_knowledge_ingestion_events(
         decode_responses=True,
         socket_connect_timeout=2,
         socket_timeout=2,
+        maint_notifications_config=MAINTENANCE_NOTIFICATIONS_DISABLED,
     ) as client:
         async with client.pubsub(ignore_subscribe_messages=True) as subscription:
             await subscription.subscribe(

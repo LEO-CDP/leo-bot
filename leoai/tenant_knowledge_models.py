@@ -26,7 +26,7 @@ from sqlalchemy import (
     Table,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
+from sqlalchemy.dialects.postgresql import ENUM as PGEnum, JSONB, UUID as PGUUID
 from sqlalchemy.types import NullType
 
 
@@ -283,11 +283,45 @@ knowledge_sources = Table(
     Column("id", PGUUID(as_uuid=True), primary_key=True),
     Column("tenant_id", String(50), nullable=False),
     Column("user_id", String(255), nullable=False),
-    Column("source_type", String(50)),
+    Column(
+        "source_type",
+        PGEnum(
+            "book_summary",
+            "report_analytics",
+            "uploaded_document",
+            "web_page",
+            "research_paper",
+            "knowledge_base_article",
+            "dataset",
+            "code_repository",
+            "api_documentation",
+            "system_log",
+            "conversation_log",
+            "meeting_transcript",
+            "social_media_post",
+            "video_transcript",
+            "audio_transcript",
+            "other",
+            name="knowledge_source_type",
+            create_type=False,
+        ),
+    ),
     Column("name", Text, nullable=False),
     Column("code_name", String(50)),
     Column("uri", Text),
-    Column("status", String(30), nullable=False),
+    Column(
+        "status",
+        PGEnum(
+            "pending",
+            "processing",
+            "active",
+            "failed",
+            "archived",
+            name="processing_status",
+            create_type=False,
+        ),
+        nullable=False,
+    ),
     Column("visibility_scope", Text, nullable=False),
     Column("approval_status", Text, nullable=False),
     Column("owner_unit", Text),

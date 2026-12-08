@@ -4,7 +4,6 @@ import hashlib
 import logging
 from contextlib import contextmanager
 from typing import Any, Generator
-from uuid import UUID
 
 import psycopg2
 from psycopg2.extras import Json, RealDictCursor, execute_values
@@ -89,7 +88,7 @@ def _mark_started(
             WHERE tenant_id = %s AND id = %s
             FOR UPDATE
             """,
-            (config.tenant_id, UUID(config.source_id)),
+            (config.tenant_id, config.source_id),
         )
         source = cursor.fetchone()
         if source is None:
@@ -109,8 +108,8 @@ def _mark_started(
             """,
             (
                 config.tenant_id,
-                UUID(config.work_run_id),
-                UUID(config.source_id),
+                config.work_run_id,
+                config.source_id,
             ),
         )
         run = cursor.fetchone()
@@ -123,7 +122,7 @@ def _mark_started(
                 started_at = COALESCE(started_at, now()), updated_at = now()
             WHERE tenant_id = %s AND id = %s
             """,
-            (dagster_run_id, config.tenant_id, UUID(config.work_run_id)),
+            (dagster_run_id, config.tenant_id, config.work_run_id),
         )
         cursor.execute(
             """
@@ -131,7 +130,7 @@ def _mark_started(
             SET status = 'processing', updated_at = now()
             WHERE tenant_id = %s AND id = %s
             """,
-            (config.tenant_id, UUID(config.source_id)),
+            (config.tenant_id, config.source_id),
         )
         return dict(source)
 
@@ -154,7 +153,7 @@ def _mark_failed(
                 WHERE tenant_id = %s AND id = %s
                   AND status IN ('pending', 'processing')
                 """,
-                (config.tenant_id, UUID(config.source_id)),
+                (config.tenant_id, config.source_id),
             )
             cursor.execute(
                 """
@@ -165,7 +164,7 @@ def _mark_failed(
                 WHERE tenant_id = %s AND id = %s
                   AND status IN ('queued', 'running')
                 """,
-                (error[:4000], config.tenant_id, UUID(config.work_run_id)),
+                (error[:4000], config.tenant_id, config.work_run_id),
             )
     except Exception:
         logger.exception(
@@ -239,8 +238,8 @@ def _complete_ingestion(
             "SELECT set_config('app.tenant_id', %s, true)",
             (config.tenant_id,),
         )
-        source_id = UUID(config.source_id)
-        work_run_id = UUID(config.work_run_id)
+        source_id = config.source_id
+        work_run_id = config.work_run_id
         cursor.execute(
             """
             SELECT status FROM knowledge_sources
@@ -306,9 +305,10 @@ def _complete_ingestion(
 
 @op(required_resource_keys={"pg"})
 def process_knowledge_source(
-    context: OpExecutionContext, config: KnowledgeIngestionConfig, pg
+    context: OpExecutionContext, config: KnowledgeIngestionConfig
 ) -> dict[str, Any]:
     dagster_run_id = context.run_id
+    pg = context.resources.pg
     try:
         source = _mark_started(pg, config, dagster_run_id)
         _publish(

@@ -21,6 +21,77 @@
               </div>
             </div>
             <div class="panel-body">
+              <section id="knowledge-source-workspace" class="knowledge-source-workspace d-none"
+                aria-labelledby="knowledge-workspace-title" aria-busy="true">
+                <div class="knowledge-workspace-intro">
+                  <div class="knowledge-workspace-copy">
+                    <span class="knowledge-workspace-kicker">
+                      <i class="bi bi-stars" aria-hidden="true"></i>
+                      <span data-i18n="knowledgeWorkspaceKicker">AI knowledge index</span>
+                    </span>
+                    <h3 id="knowledge-workspace-title" data-i18n="knowledgeWorkspaceTitle">
+                      One knowledge base for LEO chat and document search
+                    </h3>
+                    <p data-i18n="knowledgeWorkspaceDescription">
+                      Manage source ingestion and indexing. Once indexed and available to its audience, a source can ground LEO answers and document search.
+                    </p>
+                    <ol class="knowledge-workflow" aria-label="Knowledge indexing workflow"
+                      data-i18n-aria-label="knowledgeIndexingWorkflow">
+                      <li><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span data-i18n="knowledgeStepUpload">Add a source</span></li>
+                      <li><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span data-i18n="knowledgeStepExtract">Extract content</span></li>
+                      <li><i class="bi bi-stars" aria-hidden="true"></i><span data-i18n="knowledgeStepEmbed">Create embeddings</span></li>
+                      <li><i class="bi bi-search" aria-hidden="true"></i><span data-i18n="knowledgeStepSearch">Search-ready index</span></li>
+                    </ol>
+                  </div>
+                  <div class="knowledge-workspace-actions">
+                    <button class="btn btn-primary btn-sm" type="button" data-go-view="enterprise-chat">
+                      <i class="bi bi-chat-dots me-1" aria-hidden="true"></i><span data-i18n="askAi">Ask LEO</span>
+                    </button>
+                    <button class="btn btn-outline-primary btn-sm" type="button" data-go-view="work-runs">
+                      <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><span data-i18n="viewIndexingJobs">View indexing jobs</span>
+                    </button>
+                  </div>
+                </div>
+                <div id="knowledge-source-metrics" class="knowledge-source-metrics"
+                  role="group" aria-label="Knowledge source index health"
+                  data-i18n-aria-label="knowledgeIndexHealth" aria-live="polite">
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                </div>
+              </section>
+              <section id="processing-jobs-workspace" class="processing-jobs-workspace d-none"
+                aria-labelledby="processing-workspace-title" aria-busy="true">
+                <div class="processing-workspace-intro">
+                  <div class="processing-workspace-copy">
+                    <span class="processing-workspace-kicker">
+                      <i class="bi bi-cpu" aria-hidden="true"></i>
+                      <span data-i18n="processingWorkspaceKicker">Background operations</span>
+                    </span>
+                    <h3 id="processing-workspace-title" data-i18n="processingWorkspaceTitle">
+                      Knowledge indexing & processing activity
+                    </h3>
+                    <p data-i18n="processingWorkspaceDescription">
+                      Track document extraction, embedding, indexing and enrichment runs from request to completion.
+                    </p>
+                  </div>
+                  <button class="btn btn-outline-primary btn-sm" type="button" data-go-view="knowledge-sources">
+                    <i class="bi bi-database-check me-1" aria-hidden="true"></i><span data-i18n="openKnowledgeSources">Open Knowledge Sources</span>
+                  </button>
+                </div>
+                <div id="processing-job-metrics" class="processing-job-metrics"
+                  role="group" aria-label="Processing job health"
+                  data-i18n-aria-label="processingJobHealth" aria-live="polite">
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                </div>
+              </section>
               <form id="list-filter-form" class="record-list-toolbar">
                 <div class="record-list-search">
                   <label class="visually-hidden" for="list-search" data-i18n="searchRecords">Search records</label>

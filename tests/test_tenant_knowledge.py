@@ -617,6 +617,28 @@ async def test_tenant_list_rejects_injected_identifiers_and_binds_search():
         )
 
 
+def test_knowledge_source_enum_filters_bind_as_postgres_enum_values():
+    query = ResourceQueryBuilder().build_list_query(
+        "knowledge-sources",
+        "enterprise",
+        page=1,
+        page_size=25,
+        search=None,
+        filters={
+            "status": "active",
+            "source_type": "uploaded_document",
+        },
+    )
+
+    compiled = str(query.count_statement.compile(dialect=PGDialect_asyncpg()))
+
+    assert "knowledge_sources.status = $2::processing_status" in compiled
+    assert (
+        "knowledge_sources.source_type = "
+        "$3::knowledge_source_type"
+    ) in compiled
+
+
 @pytest.mark.asyncio
 async def test_governance_transition_is_tenant_scoped_and_audited():
     source_id = uuid4()
@@ -755,13 +777,15 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert response.status_code == 200
     assert "Real Estate Data &amp; Knowledge" in response.text
     assert "Portfolio Data" in response.text
-    assert "Source Governance" in response.text
+    assert "Knowledge Source Health" in response.text
+    assert "Approved Sources" not in response.text
     assert "/resources/css/dashboard.css" in response.text
     assert "/resources/js/dashboard.i18n.js" in response.text
     assert "/resources/js/dashboard.js" in response.text
     assert "<style" not in response.text
     assert "<script nonce=" not in response.text
     assert 'id="dashboard-language"' in response.text
+    assert 'id="sidebar-collapse"' in response.text
     assert 'data-i18n="tenantKnowledgeManagement"' in response.text
     assert 'data-i18n-aria-label="language"' in response.text
     assert 'id="executive-view"' in response.text
@@ -774,6 +798,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="import-records"' in response.text
     assert 'id="data-import-modal"' in response.text
     assert 'id="knowledge-source-upload-modal"' in response.text
+    assert 'id="knowledge-source-workspace"' in response.text
     assert 'id="knowledge-upload-progress-panel"' in response.text
     assert 'data-upload-step="upload"' in response.text
     assert 'data-upload-step="extract"' in response.text
@@ -1463,6 +1488,7 @@ def test_resource_catalog_returns_all_dashboard_edit_fields():
         "source_record_id",
     } <= selected["units"]
     assert {"latitude", "longitude"} <= selected["opportunities"]
+    assert {"source_name", "source_file_name"} <= selected["work-runs"]
 
 
 @pytest.mark.asyncio

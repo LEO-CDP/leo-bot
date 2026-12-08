@@ -69,7 +69,10 @@ from leoai.knowledge_document_utils import (
     staged_upload_path,
     validate_uploaded_document_metadata,
 )
-from leoai.knowledge_ingestion_dagster import trigger_knowledge_ingestion
+from leoai.knowledge_ingestion_dagster import (
+    get_knowledge_ingestion_dagster_status,
+    trigger_knowledge_ingestion,
+)
 from leoai.knowledge_ingestion_events import publish_knowledge_ingestion_event
 
 __all__ = [
@@ -511,6 +514,29 @@ class TenantKnowledgeService:
             )
         except IntegrityError as exc:
             staged_path.unlink(missing_ok=True)
+            existing = await self.repository.get_knowledge_source_by_checksum(
+                _tenant(identity), checksum
+            )
+            if existing is not None:
+                existing_id = cast(UUID, existing["id"])
+                if existing["status"] == "failed":
+                    result = await self.retry_ingestion(identity, existing_id)
+                    return {**result, "reused": True}
+                ingestion = await self.repository.ingestion_status(
+                    _tenant(identity), existing_id
+                )
+                run = (ingestion or {}).get("work_run") or {}
+                return {
+                    "source": {
+                        **_row_dict(existing),
+                        "chunk_count": (ingestion or {}).get(
+                            "chunk_count", 0
+                        ),
+                    },
+                    "work_run": run,
+                    "dagster_run_id": run.get("external_run_id"),
+                    "reused": True,
+                }
             raise TenantKnowledgeConflictError(
                 "A knowledge source with the same record version or checksum exists."
             ) from exc
@@ -922,6 +948,36 @@ class TenantKnowledgeService:
         )
         if result is None:
             raise TenantKnowledgeNotFoundError("Knowledge source not found.")
+        work_run = result.get("work_run") or {}
+        external_run_id = work_run.get("external_run_id")
+        if (
+            result["status"] in {"pending", "processing"}
+            and work_run.get("id")
+            and external_run_id
+        ):
+            try:
+                dagster_status = await asyncio.to_thread(
+                    get_knowledge_ingestion_dagster_status,
+                    str(external_run_id),
+                )
+                if dagster_status in {"SUCCESS", "FAILURE", "CANCELED"}:
+                    await self.repository.reconcile_ingestion_terminal_status(
+                        _tenant(identity),
+                        source_id,
+                        cast(UUID, work_run["id"]),
+                        dagster_status,
+                    )
+                    reconciled = await self.repository.ingestion_status(
+                        _tenant(identity), source_id
+                    )
+                    if reconciled is not None:
+                        result = reconciled
+            except Exception:
+                logger.exception(
+                    "Unable to reconcile knowledge ingestion status "
+                    "for source %s",
+                    source_id,
+                )
         return result
 
     @staticmethod
