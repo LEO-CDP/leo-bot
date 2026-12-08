@@ -196,6 +196,7 @@
         "units": {
           resource: "units", titleKey: "unitInventory",
           descriptionKey: "unitsDescription",
+          icon: "bi-box-seam",
           columns: [["unit_code","unit"],["project_id","project"],["block_code","block"],["unit_type","type"],["inventory_status","status"],["list_price","listPrice"],["status_as_of","statusAsOf"],["version","version"]],
           filters: [["inventory_status","inventory",["draft","available","hold","reserved","booking","contracted","sold","blocked","withdrawn"]],["is_public","publicEligibility",["true","false"]]]
         },
@@ -814,6 +815,7 @@
         const modules = [
           ["legal-entities","bi-buildings",t("legalEntities"),t("legalEntitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.legal_entities)})],
           ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
+          ["units","bi-box-seam",t("unitInventory"),t("unitsDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
           ["opportunities","bi-bullseye",t("investmentOpportunities"),t("opportunitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.investment_opportunities)})],
           ["metrics","bi-bar-chart",t("kpiCatalog"),t("metricsModuleDescription"),t("sourceDrivenSnapshots")]
         ].filter(([view]) => canAccessView(view));
@@ -2519,6 +2521,80 @@
         ]);
       }
 
+      function renderUnitDetail(record) {
+        const title = record.unit_code || t("unitInventory");
+        const projectLabel = record.project_code || record.project_name || record.project_id || "";
+        const subtitle = [projectLabel, record.block_code, record.unit_type]
+          .filter(Boolean)
+          .join(" · ");
+        const summaryFields = [
+          [t("inventory"), humanize(record.inventory_status), "bi-box-seam"],
+          [t("listPrice"), record.list_price == null ? "—" : formatMoney(record.list_price, record.currency || "VND"), "bi-currency-exchange"],
+          [t("netArea"), record.net_area_m2 == null ? "—" : formatArea(record.net_area_m2), "bi-rulers"],
+          [t("grossArea"), record.gross_area_m2 == null ? "—" : formatArea(record.gross_area_m2), "bi-aspect-ratio"],
+          [t("floor"), record.floor, "bi-layers"],
+          [t("bedrooms"), record.bedrooms, "bi-door-open"],
+          [t("bathrooms"), record.bathrooms, "bi-droplet"],
+          [t("availability"), formatDate(record.status_as_of), "bi-calendar-check"],
+        ];
+        return detailHero(
+          record,
+          "bi-box-seam",
+          title,
+          subtitle,
+          [record.inventory_status, record.is_public ? "public" : "internal"].filter(Boolean)
+        ) + `
+          <div class="unit-detail-summary">
+            ${summaryFields.map(([label, value, icon]) => `
+              <div class="unit-detail-stat">
+                <span><i class="bi ${icon}" aria-hidden="true"></i></span>
+                <div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value ?? "—")}</strong></div>
+              </div>`).join("")}
+          </div>` + detailTabs([
+          {
+            label: t("overview"),
+            icon: "bi-grid",
+            content: `<div class="detail-grid">
+              ${detailItem(t("unit"), record.unit_code, "bi-hash")}
+              ${detailItem(t("project"), projectLabel || "—", "bi-building")}
+              ${detailItem(t("block"), record.block_code, "bi-grid-3x3")}
+              ${detailItem(t("type"), humanize(record.unit_type), "bi-tag")}
+              ${detailItem(t("orientation"), humanize(record.orientation), "bi-compass")}
+              ${detailItem(t("view"), humanize(record.view_type || record.view), "bi-binoculars")}
+              ${detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack")}
+              ${detailItem(t("publicEligibility"), humanize(String(record.is_public)), "bi-eye")}
+            </div>`
+          },
+          {
+            label: t("pricing"),
+            icon: "bi-currency-dollar",
+            content: `<div class="detail-grid">
+              ${detailItem(t("listPrice"), record.list_price == null ? "—" : formatMoney(record.list_price, record.currency || "VND"), "bi-currency-exchange")}
+              ${detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack")}
+              ${detailItem(t("currency"), record.currency || "VND", "bi-globe")}
+              ${detailItem(t("statusAsOf"), formatDate(record.status_as_of), "bi-calendar-check")}
+            </div>`
+          },
+          {
+            label: t("technicalDetails"),
+            icon: "bi-rulers",
+            content: `<div class="detail-grid">
+              ${detailItem(t("netArea"), record.net_area_m2 == null ? "—" : formatArea(record.net_area_m2), "bi-rulers")}
+              ${detailItem(t("grossArea"), record.gross_area_m2 == null ? "—" : formatArea(record.gross_area_m2), "bi-aspect-ratio")}
+              ${detailItem(t("bedrooms"), record.bedrooms, "bi-door-open")}
+              ${detailItem(t("bathrooms"), record.bathrooms, "bi-droplet")}
+              ${detailItem(t("floor"), record.floor, "bi-layers")}
+              ${detailItem(t("orientation"), humanize(record.orientation), "bi-compass")}
+            </div>`
+          },
+          {
+            label: t("metadata"),
+            icon: "bi-layout-text-window-reverse",
+            content: renderStructuredData(record.metadata || {})
+          }
+        ]);
+      }
+
       function renderGenericDetail(record) {
         const title = record.name || record.metric_name || record.metric_code || humanize(record.action) || t("recordDetail");
         return detailHero(record, "bi-file-earmark-text", title, "", [record.status].filter(Boolean)) +
@@ -2530,11 +2606,13 @@
         const renderers = {
           "legal-entities": renderLegalEntityDetail,
           "projects": renderProjectDetail,
+          "units": renderUnitDetail,
           "opportunities": renderOpportunityDetail,
           "knowledge-sources": renderKnowledgeSourceDetail
         };
-        $("record-modal-title").textContent = record.name || record.legal_name || record.metric_code || humanize(record.action) || t("recordDetail");
-        $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || ""}`;
+        const recordTitle = record.name || record.legal_name || record.unit_code || record.metric_code || humanize(record.action) || t("recordDetail");
+        $("record-modal-title").textContent = recordTitle;
+        $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || record.block_code || ""}`;
         if (state.view === "legal-entities") {
           try {
             record.relationships = await api(

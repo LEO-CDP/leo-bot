@@ -966,7 +966,7 @@ input {
 
 .overview-module-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
   gap: 0.75rem;
 }
 
@@ -2906,16 +2906,123 @@ button.lineage-node:hover,
 }
 
 #record-modal .modal-content {
+  max-height: min(90vh, 820px);
   border-radius: 1rem;
   background: #fff;
 }
 
-#record-modal .modal-dialog {
-  max-width: min(1120px, calc(100vw - 2rem));
+.record-detail-dialog {
+  width: min(940px, calc(100vw - 2rem));
+  max-width: none;
 }
 
 #record-modal .modal-body {
   min-width: 0;
+  padding: 1rem 1.15rem 1.25rem;
+  background: #f8fafc;
+}
+
+#record-modal .modal-header,
+#record-modal .modal-footer {
+  flex: 0 0 auto;
+  padding: 0.85rem 1.15rem;
+}
+
+.record-modal-subtitle {
+  display: block;
+  max-width: 42rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unit-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: -0.25rem 0 1rem;
+}
+
+.unit-detail-stat {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.unit-detail-stat > span {
+  display: grid;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: 0 0 1.9rem;
+  place-items: center;
+  color: #2563eb;
+  border-radius: 0.55rem;
+  background: #eff6ff;
+}
+
+.unit-detail-stat div {
+  min-width: 0;
+}
+
+.unit-detail-stat small,
+.unit-detail-stat strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unit-detail-stat small {
+  color: #667085;
+  font-size: 0.64rem;
+}
+
+.unit-detail-stat strong {
+  margin-top: 0.12rem;
+  color: #1e293b;
+  font-size: 0.75rem;
+}
+
+#record-modal .detail-hero {
+  margin-bottom: 0.85rem !important;
+  border-color: #dfe6f0;
+  background:
+    radial-gradient(circle at 95% 0%, rgba(59, 130, 246, 0.1), transparent 28%),
+    #fff;
+  box-shadow: 0 5px 18px rgba(23, 32, 51, 0.04);
+}
+
+#record-modal .detail-summary-icon {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  flex: 0 0 3rem;
+  place-items: center;
+  color: #2563eb;
+  font-size: 1.2rem;
+  border-radius: 0.85rem;
+  background: #eaf2ff;
+}
+
+#record-modal .detail-section {
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.8rem;
+  background: #fff;
+}
+
+#record-modal .detail-section-header {
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid #edf1f6;
+}
+
+#record-modal .detail-section-body {
+  padding: 0.85rem;
 }
 
 .identity-modal-content {
@@ -4715,6 +4822,10 @@ body.enterprise-chat-active .module-tabs {
 
   #record-modal .modal-content {
     max-height: calc(100vh - 1rem);
+  }
+
+  .unit-detail-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   #record-modal .record-nav-tabs {
