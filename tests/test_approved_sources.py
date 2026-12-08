@@ -102,7 +102,11 @@ async def test_upload_stages_pending_source_without_extraction_or_embedding(monk
         "strategy.md",
         "text/markdown",
         b"# Strategy\n\nApproved operating guidance.",
-        {"name": "Strategy", "owner_unit": "Executive Office"},
+        {
+            "name": "Strategy",
+            "owner_unit": "Executive Office",
+            "code_name": "UNTRUSTED_CODE",
+        },
     )
 
     assert captured["tenant_id"] == "enterprise"
@@ -110,6 +114,7 @@ async def test_upload_stages_pending_source_without_extraction_or_embedding(monk
     assert captured["values"]["status"] == "pending"
     assert captured["values"]["visibility_scope"] == "internal"
     assert captured["values"]["source_type"] == "uploaded_document"
+    assert captured["values"]["code_name"] == "DOCUMENT"
     assert captured["values"]["metadata"]["document"]["file_name"] == "strategy.md"
     assert captured["values"]["metadata"]["document"]["chunk_count"] == 0
     assert captured["values"]["metadata"]["document"]["staged_path"] == str(staged)

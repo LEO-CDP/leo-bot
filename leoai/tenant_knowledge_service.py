@@ -468,6 +468,7 @@ class TenantKnowledgeService:
         request_values = dict(metadata or {})
         request_values.setdefault("name", clean_filename)
         request_values.setdefault("source_type", "uploaded_document")
+        request_values["code_name"] = "DOCUMENT"
         payload = _validate_model(
             KnowledgeSourceCreateRequest, request_values
         ).model_dump(mode="python")
@@ -1092,9 +1093,16 @@ class TenantKnowledgeService:
 
 ENTERPRISE_CHAT_SYSTEM_INSTRUCTION = """
 You are LEO Enterprise, a private executive AI assistant for the authenticated
-organization. Answer the CEO's current question using only the supplied Internal
+organization. Answer the executive's current question using only the supplied Internal
 Facts. Never use general knowledge, web information, hidden assumptions, or facts
 from another organization.
+
+Each knowledge fact may include source metadata. Interpret `code_name` as the
+stable enterprise source classification and `source_type` as the content/format
+classification. In particular, `code_name: "DOCUMENT"` identifies an uploaded
+knowledge document; it is source metadata, not text to repeat unless relevant.
+Use the document excerpt content as the answer source while using `source_type`
+and other metadata only to interpret that content accurately.
 
 Each fact has a citation such as [E1]. Put those citations next to the claims they
 support. Do not fabricate citations. Separate confirmed facts, calculations based
@@ -1111,7 +1119,7 @@ parenthetical translations and no invented bilingual labels.
 Lead directly with the answer. Use Markdown headings only when they organize
 multiple meaningful topics; never add generic headings such as "Confirmed
 Facts", "Sự thật được xác nhận", or translations of those labels. Do not restate
-the CEO's question. Prefer short bullet points, clear priorities, and cited
+the executive's question. Prefer short bullet points, clear priorities, and cited
 actions over report-style preambles.
 """
 
@@ -1122,6 +1130,12 @@ them with organization-wide portfolio records or generic executive knowledge.
 Summarize or answer from the selected document excerpts themselves. Do not
 force document content into inventory, investment, legal-entity, or KPI templates
 unless the excerpts actually support that framing.
+
+Uploaded files are identified by `code_name: "DOCUMENT"`. Do not report missing
+document content merely because the user did not ask about inventory or another
+specialist domain. A selected `DOCUMENT` excerpt is valid executive knowledge:
+extract its main ideas, facts, conclusions, recommendations, numbers, and
+limitations, then cite the excerpt references.
 """
 
 ENTERPRISE_AGENT_CONFIG: dict[str, dict[str, Any]] = {
@@ -1633,7 +1647,7 @@ Selected specialist agent: {agent_type}
 ### Internal Facts
 {json.dumps(facts, ensure_ascii=False, indent=2, default=str)}
 
-### CEO question
+### Executive question
 {question}
 
 Use concise Markdown. Answer from the Internal Facts only. Cite every factual
@@ -1665,17 +1679,22 @@ Prefer a bounded executive summary over enumerating every retrieved record.
             resource: str | None = None,
             record_id: Any | None = None,
             source_uri: str | None = None,
+            code_name: str | None = None,
+            source_type: str | None = None,
         ) -> None:
             reference = f"E{len(facts) + 1}"
-            facts.append(
-                {
-                    "reference": reference,
-                    "kind": kind,
-                    "title": title,
-                    "resource": resource,
-                    "content": content,
-                }
-            )
+            fact = {
+                "reference": reference,
+                "kind": kind,
+                "title": title,
+                "resource": resource,
+                "content": content,
+            }
+            if code_name is not None:
+                fact["code_name"] = code_name
+            if source_type is not None:
+                fact["source_type"] = source_type
+            facts.append(fact)
             serialized = json.dumps(content, ensure_ascii=False, default=str)
             evidence.append(
                 EnterpriseChatEvidence(
@@ -1759,6 +1778,16 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                 source_uri=chunk.get("uri"),
                 record_id=chunk.get("id"),
                 resource="knowledge-sources",
+                code_name=(
+                    str(chunk["code_name"])
+                    if chunk.get("code_name") is not None
+                    else None
+                ),
+                source_type=(
+                    str(chunk["source_type"])
+                    if chunk.get("source_type") is not None
+                    else None
+                ),
             )
         return facts, evidence
 

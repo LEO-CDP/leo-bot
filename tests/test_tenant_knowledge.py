@@ -397,6 +397,8 @@ async def test_enterprise_chat_selected_sources_use_document_content_only():
                     ),
                     "source_name": "Annual report",
                     "source_id": source_id,
+                    "code_name": "DOCUMENT",
+                    "source_type": "uploaded_document",
                     "uri": "internal://annual-report",
                 }
             ]
@@ -442,8 +444,13 @@ async def test_enterprise_chat_selected_sources_use_document_content_only():
         "document overview main topics and key details"
     )
     assert "selected annual report" in captured["prompt"].lower()
+    assert '"code_name": "DOCUMENT"' in captured["prompt"]
+    assert '"source_type": "uploaded_document"' in captured["prompt"]
     assert "portfolio overview" not in captured["prompt"].lower()
     assert "explicitly scopes" in captured["system_instruction"].lower()
+    assert "stable enterprise source classification" in captured[
+        "system_instruction"
+    ].lower()
     assert result.answer.endswith("[E1].")
     assert [item.kind for item in result.evidence] == ["knowledge"]
     assert result.evidence[0].title == "Annual report"

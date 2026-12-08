@@ -69,7 +69,7 @@ class KnowledgeSource(BaseModel):
     tenant_id: constr(strip_whitespace=True, min_length=1) # type: ignore
     source_type: KnowledgeSourceType = Field(default=KnowledgeSourceType.OTHER)
     name: str
-    code_name: Optional[str] = ""
+    code_name: Optional[str] = "DOCUMENT"
     uri: Optional[str] = None
     status: ProcessingStatus = Field(default=ProcessingStatus.PENDING)
     visibility_scope: KnowledgeVisibilityScope = Field(

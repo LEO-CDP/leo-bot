@@ -1864,13 +1864,18 @@ class TenantKnowledgeRepository:
                         kc.chunk_sequence,
                         kc.metadata,
                         ks.name AS source_name,
+                        ks.code_name,
+                        ks.source_type::text AS source_type,
                         ks.uri,
                         ks.updated_at,
                         (kc.embedding <=> CAST(:query_vector AS vector)) AS distance,
                         ts_rank_cd(
                             to_tsvector(
                                 'simple',
-                                coalesce(ks.name, '') || ' ' || kc.content
+                                coalesce(ks.name, '') || ' ' ||
+                                coalesce(ks.code_name, '') || ' ' ||
+                                coalesce(ks.source_type::text, '') || ' ' ||
+                                kc.content
                             ),
                             plainto_tsquery('simple', :search_text)
                         ) AS lexical_score
@@ -1897,7 +1902,10 @@ class TenantKnowledgeRepository:
                         (ts_rank_cd(
                             to_tsvector(
                                 'simple',
-                                coalesce(ks.name, '') || ' ' || kc.content
+                                coalesce(ks.name, '') || ' ' ||
+                                coalesce(ks.code_name, '') || ' ' ||
+                                coalesce(ks.source_type::text, '') || ' ' ||
+                                kc.content
                             ),
                             plainto_tsquery('simple', :search_text)
                         ) > 0) DESC,
@@ -1909,7 +1917,10 @@ class TenantKnowledgeRepository:
                         ts_rank_cd(
                             to_tsvector(
                                 'simple',
-                                coalesce(ks.name, '') || ' ' || kc.content
+                                coalesce(ks.name, '') || ' ' ||
+                                coalesce(ks.code_name, '') || ' ' ||
+                                coalesce(ks.source_type::text, '') || ' ' ||
+                                kc.content
                             ),
                             plainto_tsquery('simple', :search_text)
                         ) DESC,
