@@ -133,19 +133,33 @@ function renderQuestion(question) {
 
     const id = question.id;
     const label = question.label || question.title;
+    const questionIcon = {
+        radio: "bi-record-circle",
+        checkbox: "bi-check2-square",
+        select: "bi-menu-button-wide",
+        textarea: "bi-text-paragraph",
+        email: "bi-envelope",
+        tel: "bi-telephone",
+        number: "bi-123"
+    }[question.type] || "bi-chat-left-text";
+    const requiredMark = question.required
+        ? `<span class="question-required" title="Câu hỏi bắt buộc"><i class="bi bi-asterisk" aria-hidden="true"></i><span class="visually-hidden">Bắt buộc</span></span>`
+        : "";
+    const questionHeader = `
+        <div class="question-heading">
+            <span class="question-icon" aria-hidden="true"><i class="bi ${questionIcon}"></i></span>
+            <span class="question-title">${escapeHTML(label)} ${requiredMark}</span>
+        </div>`;
 
     if (["radio", "checkbox", "select"].includes(question.type)) {
 
         if (question.type === "select") {
             return `
-                <section class="mb-8">
-                    <label class="block font-semibold mb-3 text-sm">
-                        ${escapeHTML(label)}
-                        ${question.required ? "*" : ""}
-                    </label>
-                    <select name="${id}"
+                <section class="question-card">
+                    <label for="question-${id}">${questionHeader}</label>
+                    <select id="question-${id}" name="${id}"
                         ${question.required ? "required" : ""}
-                        class="w-full border rounded-xl p-3 text-sm">
+                        class="survey-input">
                         <option value="">Chọn câu trả lời</option>
                         ${question.options.map(option => `
                             <option value="${escapeHTML(option)}">
@@ -158,14 +172,10 @@ function renderQuestion(question) {
         }
 
         return `
-            <section class="mb-8">
-
-                <h3 class="font-semibold text-sm mb-3">
-                    ${escapeHTML(label)}
-                    ${question.required ? "*" : ""}
-                </h3>
-
-                <div class="grid sm:grid-cols-2 gap-3">
+            <section class="question-card">
+                ${questionHeader}
+                <p class="question-help">${question.type === "checkbox" ? "Có thể chọn nhiều phương án" : "Chọn một phương án phù hợp"}</p>
+                <div class="question-options">
 
                     ${question.options.map(option => {
 
@@ -174,8 +184,7 @@ function renderQuestion(question) {
                             : answers[id] === option;
 
                         return `
-                            <label class="option border rounded-xl p-3
-                                          flex gap-3 items-start text-sm">
+                            <label class="option">
 
                                 <input
                                     type="${question.type}"
@@ -196,35 +205,28 @@ function renderQuestion(question) {
 
     if (question.type === "textarea") {
         return `
-            <section class="mb-8">
-                <label class="block font-semibold text-sm mb-3">
-                    ${escapeHTML(label)}
-                    ${question.required ? "*" : ""}
-                </label>
-                <textarea name="${id}"
+            <section class="question-card">
+            <label for="question-${id}">${questionHeader}</label>
+            <textarea id="question-${id}" name="${id}"
                     placeholder="${escapeHTML(question.placeholder)}"
                     ${question.required ? "required" : ""}
-                    class="w-full border rounded-xl p-3 text-sm"
+                class="survey-input"
                     rows="4">${escapeHTML(answers[id] || "")}</textarea>
             </section>
         `;
     }
 
     return `
-        <section class="mb-8">
-            <label class="block font-semibold text-sm mb-3">
-                ${escapeHTML(label)}
-                ${question.required ? "*" : ""}
-            </label>
-
-            <input
+        <section class="question-card">
+            <label for="question-${id}">${questionHeader}</label>
+            <input id="question-${id}"
                 type="${["text","email","tel","number"].includes(question.type)
                     ? question.type : "text"}"
                 name="${id}"
                 value="${escapeHTML(answers[id] || "")}"
                 placeholder="${escapeHTML(question.placeholder)}"
                 ${question.required ? "required" : ""}
-                class="w-full border rounded-xl p-3 text-sm"
+                class="survey-input"
             >
         </section>
     `;
@@ -317,17 +319,14 @@ function renderStep() {
 
     content.innerHTML = `
         <div class="step active">
-
-            <h2 class="text-xl font-bold mb-2">
-                ${escapeHTML(section.title)}
-            </h2>
-
-            <p class="text-sm text-slate-500 mb-8">
-                Phần ${currentStep + 1} / ${survey.sections.length}
-            </p>
-
-            ${section.questions.map(renderQuestion).join("")}
-
+            <div class="step-heading">
+                <span class="step-number" aria-hidden="true">${currentStep + 1}</span>
+                <div>
+                    <span class="step-eyebrow">Phần ${currentStep + 1} / ${survey.sections.length}</span>
+                    <h2>${escapeHTML(section.title)}</h2>
+                </div>
+            </div>
+            <div class="question-list">${section.questions.map(renderQuestion).join("")}</div>
         </div>
     `;
 

@@ -55,6 +55,64 @@ def _duration(row: Mapping[str, Any]) -> int | None:
     return max(0, int((submitted_at - started_at).total_seconds()))
 
 
+def _infer_profile_field(question: Mapping[str, Any]) -> str | None:
+    label = str(question.get("label") or "").strip().casefold()
+    question_type = question.get("type")
+
+    if any(
+        marker in label
+        for marker in (
+            "company name",
+            "business name",
+            "organization name",
+            "organisation name",
+            "tên doanh nghiệp",
+            "tên công ty",
+        )
+    ):
+        return "company_name"
+    if question_type == "email" or "email" in label:
+        return "respondent_email"
+    if question_type == "tel" or any(
+        marker in label for marker in ("phone", "điện thoại", "số di động")
+    ):
+        return "respondent_phone"
+    if any(
+        marker in label
+        for marker in (
+            "full name",
+            "contact name",
+            "respondent name",
+            "họ và tên",
+            "người phụ trách",
+        )
+    ):
+        return "respondent_name"
+    return None
+
+
+def _profile_data(
+    schema: Mapping[str, Any], answers: Mapping[str, Any]
+) -> dict[str, str | None]:
+    profile_data: dict[str, str | None] = {
+        "respondent_name": None,
+        "respondent_email": None,
+        "respondent_phone": None,
+        "company_name": None,
+    }
+    for section in schema.get("sections", []):
+        for question in section.get("questions", []):
+            destination = question.get("maps_to") or _infer_profile_field(
+                question
+            )
+            if not destination or profile_data.get(destination):
+                continue
+            value = answers.get(question["id"])
+            if value not in (None, "", []):
+                profile_data[destination] = str(value)
+    return profile_data
+
+
 class SurveyService:
     def __init__(self, repository: SurveyRepository | None = None):
         self.repository = repository or SurveyRepository()
@@ -322,19 +380,7 @@ class SurveyService:
             normalized = normalize_answers(survey["schema"], dict(answers))
         except SurveyParseError as exc:
             raise TenantKnowledgeValidationError(str(exc)) from exc
-        profile_data = {
-            "respondent_name": None,
-            "respondent_email": None,
-            "respondent_phone": None,
-            "company_name": None,
-        }
-        for section in survey["schema"]["sections"]:
-            for question in section["questions"]:
-                destination = question.get("maps_to")
-                if destination:
-                    value = normalized.get(question["id"])
-                    if value not in (None, ""):
-                        profile_data[destination] = value
+        profile_data = _profile_data(survey["schema"], normalized)
         row = await self.repository.submit_session(
             tenant_id,
             survey["id"],

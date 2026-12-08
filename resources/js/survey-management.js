@@ -14,6 +14,8 @@
     selectedResponse: null,
     loaded: false,
   };
+  let activeRefresh = null;
+  let refreshTimer = null;
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value ?? "").replace(
@@ -38,6 +40,7 @@
 
   async function api(path, options = {}, responseType = "json") {
     const response = await fetch(requestUrl(path), {
+      cache: "no-store",
       ...options,
       headers: {
         Accept: responseType === "text" ? "text/markdown" : "application/json",
@@ -145,18 +148,24 @@
             </div>`}
         </td>
         <td class="text-nowrap">${escapeHtml(formatDate(survey.updated_at))}</td>
-        <td class="text-nowrap">
-          <button class="btn btn-sm btn-outline-primary" type="button" data-survey-action="view" data-survey-id="${survey.id}" title="View or edit"><i class="bi bi-eye"></i></button>
-          <button class="btn btn-sm btn-outline-secondary" type="button" data-survey-action="edit" data-survey-id="${survey.id}" data-survey-manage title="Edit"><i class="bi bi-pencil"></i></button>
-          <div class="btn-group">
-            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              ${survey.status === "published" ? `<li><button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="${escapeHtml(survey.code)}"><i class="bi bi-link-45deg me-2"></i>Copy public URL</button></li>` : ""}
-              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="publish" data-survey-id="${survey.id}"><i class="bi bi-cloud-arrow-up me-2"></i>Publish</button></li>
-              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="duplicate" data-survey-id="${survey.id}"><i class="bi bi-copy me-2"></i>Duplicate</button></li>
-              <li><button class="dropdown-item" type="button" data-survey-action="raw" data-survey-id="${survey.id}"><i class="bi bi-filetype-md me-2"></i>View Markdown</button></li>
-              ${survey.status === "published" ? `<li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="archive" data-survey-id="${survey.id}"><i class="bi bi-archive me-2"></i>Archive</button></li>` : ""}
-              ${survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><button class="dropdown-item text-danger" type="button" data-survey-action="delete" data-survey-id="${survey.id}"><i class="bi bi-trash me-2"></i>Delete draft</button></li>` : ""}
+        <td class="survey-row-actions text-end">
+          <div class="dropdown survey-actions-dropdown">
+            <button class="btn btn-sm btn-light survey-actions-trigger dropdown-toggle" type="button"
+              data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
+              aria-expanded="false" aria-label="Actions for ${escapeHtml(survey.name)}">
+              <i class="bi bi-three-dots" aria-hidden="true"></i><span>Actions</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end survey-actions-menu">
+              <li><h6 class="dropdown-header">${escapeHtml(survey.name)}</h6></li>
+              <li><button class="dropdown-item" type="button" data-survey-action="view" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-view"><i class="bi bi-eye" aria-hidden="true"></i></span><span>View details</span></button></li>
+              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="edit" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-edit"><i class="bi bi-pencil-square" aria-hidden="true"></i></span><span>Edit survey</span></button></li>
+              ${survey.status === "published" ? `<li><button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="${escapeHtml(survey.code)}"><span class="survey-action-icon survey-action-share"><i class="bi bi-link-45deg" aria-hidden="true"></i></span><span>Copy public URL</span></button></li>` : ""}
+              ${survey.status !== "published" && survey.status !== "archived" ? `<li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="publish" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-publish"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span><span>Publish</span></button></li>` : ""}
+              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="duplicate" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-copy"><i class="bi bi-copy" aria-hidden="true"></i></span><span>Duplicate</span></button></li>
+              <li><button class="dropdown-item" type="button" data-survey-action="raw" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-source"><i class="bi bi-filetype-md" aria-hidden="true"></i></span><span>View Markdown</span></button></li>
+              ${survey.status === "published" || survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><hr class="dropdown-divider"></li>` : ""}
+              ${survey.status === "published" ? `<li data-survey-manage><button class="dropdown-item survey-action-archive" type="button" data-survey-action="archive" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-archive" aria-hidden="true"></i></span><span>Archive survey</span></button></li>` : ""}
+              ${survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><button class="dropdown-item survey-action-delete" type="button" data-survey-action="delete" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-trash3" aria-hidden="true"></i></span><span>Delete draft</span></button></li>` : ""}
             </ul>
           </div>
         </td>
@@ -439,6 +448,16 @@
     bootstrap.Modal.getOrCreateInstance($("survey-response-modal")).show();
   }
 
+  async function openLinkedResponse(context) {
+    Object.assign(state, context);
+    state.selectedSurvey = context.surveyId;
+    if (!$("survey-management-view").dataset.bound) {
+      bindEvents();
+      $("survey-management-view").dataset.bound = "true";
+    }
+    await openResponse(context.responseId);
+  }
+
   async function renderResponse(mode) {
     const response = state.selectedResponse;
     const detail = $("survey-response-detail");
@@ -538,15 +557,30 @@
     bootstrap.Toast.getOrCreateInstance(toastElement).show();
   }
 
-  async function refresh() {
+  async function refresh(quiet = false) {
+    if (activeRefresh) return activeRefresh;
     setError();
-    setLoading(true);
-    try {
-      await Promise.all([loadOverview(), loadSurveys()]);
-      state.loaded = true;
-    } finally {
-      setLoading(false);
-    }
+    if (!quiet) setLoading(true);
+    activeRefresh = (async () => {
+      try {
+        await Promise.all([loadOverview(), loadSurveys()]);
+        state.loaded = true;
+      } finally {
+        activeRefresh = null;
+        if (!quiet) setLoading(false);
+      }
+    })();
+    return activeRefresh;
+  }
+
+  function scheduleRefresh() {
+    if (refreshTimer) window.clearInterval(refreshTimer);
+    refreshTimer = window.setInterval(() => {
+      const view = $("survey-management-view");
+      if (!view.classList.contains("d-none") && !document.hidden) {
+        refresh(true).catch(handleError);
+      }
+    }, 15000);
   }
 
   function bindEvents() {
@@ -612,9 +646,18 @@
       $("survey-create-button").classList.toggle("d-none", !state.canManage);
       try {
         await refresh();
+        scheduleRefresh();
       } catch (error) {
         handleError(error);
       }
     },
+    openResponse: openLinkedResponse,
   };
+
+  document.addEventListener("visibilitychange", () => {
+    const view = $("survey-management-view");
+    if (!document.hidden && !view.classList.contains("d-none")) {
+      refresh(true).catch(handleError);
+    }
+  });
 })();

@@ -1,9 +1,11 @@
+import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from leoai.survey_parser import (
@@ -12,6 +14,7 @@ from leoai.survey_parser import (
     parse_survey_markdown,
 )
 from leoai.survey_repository import SurveyRepository
+from leoai.survey_service import SurveyService
 from leobot_router import leobot_survey_router as routes
 from leobot_router.leobot_admin_router import require_authenticated_admin
 
@@ -72,6 +75,45 @@ def make_client() -> TestClient:
     app.dependency_overrides[require_authenticated_admin] = principal
     app.dependency_overrides[routes._survey_rate_limit] = lambda: None
     return TestClient(app)
+
+
+def test_public_survey_rate_limit_allows_50_requests_per_minute(monkeypatch):
+    class RateLimitStore:
+        def __init__(self):
+            self.args = None
+
+        def eval(self, *args):
+            self.args = args
+            return 1
+
+    store = RateLimitStore()
+    monkeypatch.setattr(routes, "REDIS_CLIENT", store)
+    monkeypatch.setattr(routes, "SURVEY_RATE_LIMIT_MAX_REQUESTS", 50)
+    monkeypatch.setattr(routes, "SURVEY_RATE_LIMIT_WINDOW_SECONDS", 60)
+    request = Request({"type": "http", "client": ("127.0.0.1", 12345)})
+
+    routes._survey_rate_limit(request)
+
+    assert store.args[4] == 60_000
+    assert store.args[5] == 50
+    assert store.args[7] == 60
+
+
+def test_public_survey_rate_limit_reports_retry_window(monkeypatch):
+    class RateLimitStore:
+        def eval(self, *args):
+            return 0
+
+    monkeypatch.setattr(routes, "REDIS_CLIENT", RateLimitStore())
+    monkeypatch.setattr(routes, "SURVEY_RATE_LIMIT_WINDOW_SECONDS", 60)
+    request = Request({"type": "http", "client": ("127.0.0.1", 12345)})
+
+    with pytest.raises(HTTPException) as error:
+        routes._survey_rate_limit(request)
+
+    assert error.value.status_code == 429
+    assert error.value.detail == "Too many survey requests."
+    assert error.value.headers == {"Retry-After": "60"}
 
 
 def test_parse_survey_supports_fields_options_and_profile_mapping():
@@ -203,6 +245,9 @@ def test_public_survey_api_returns_server_side_published_schema(monkeypatch):
     assert response.status_code == 200
     assert response.json()["version"] == 2
     assert response.json()["schema"]["sections"][0]["questions"][0]["id"] == "contact_name"
+    assert response.headers["cache-control"] == (
+        "private, no-store, no-cache, must-revalidate"
+    )
 
 
 def test_management_api_uses_survey_permissions(monkeypatch):
@@ -223,6 +268,87 @@ def test_management_api_uses_survey_permissions(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == detail
+    assert response.headers["cache-control"] == (
+        "private, no-store, no-cache, must-revalidate"
+    )
+
+
+def test_submission_infers_profile_fields_for_legacy_schemas():
+    schema = parse_survey_markdown(MARKDOWN)
+    for section in schema["sections"]:
+        for question in section["questions"]:
+            question["maps_to"] = None
+
+    survey_id = uuid4()
+    version_id = uuid4()
+    session_id = uuid4()
+    captured = {}
+
+    class Repository:
+        async def get_public_survey(self, tenant_id, code):
+            assert tenant_id == "enterprise"
+            assert code == "cost-assessment"
+            return {
+                "id": survey_id,
+                "code": code,
+                "name": "Cost Assessment",
+                "description": None,
+                "survey_type": "assessment",
+                "version": 1,
+                "version_id": version_id,
+                "schema_json": schema,
+            }
+
+        async def submit_session(
+            self,
+            tenant_id,
+            selected_survey_id,
+            selected_session_id,
+            selected_version_id,
+            answers,
+            profile_data,
+            profile_kind,
+            source,
+        ):
+            captured.update(
+                tenant_id=tenant_id,
+                survey_id=selected_survey_id,
+                session_id=selected_session_id,
+                version_id=selected_version_id,
+                answers=answers,
+                profile_data=profile_data,
+                profile_kind=profile_kind,
+                source=source,
+            )
+            return {
+                "id": session_id,
+                "response_code": "R-TEST",
+                "submitted_at": datetime.now(timezone.utc),
+            }
+
+    result = asyncio.run(
+        SurveyService(repository=Repository()).submit(
+            "enterprise",
+            "cost-assessment",
+            session_id,
+            {
+                "contact_name": "Ada Lovelace",
+                "contact_email": "ada@example.test",
+                "storage": "Under 10 GB",
+            },
+            "public_link",
+        )
+    )
+
+    assert result.response_id == session_id
+    assert captured["profile_data"] == {
+        "respondent_name": "Ada Lovelace",
+        "respondent_email": "ada@example.test",
+        "respondent_phone": None,
+        "company_name": None,
+    }
+    assert captured["profile_kind"] == "lead"
+    assert captured["answers"]["storage"] == "Under 10 GB"
 
 
 def test_survey_list_completion_rate_expression_is_sqlalchemy_clause():

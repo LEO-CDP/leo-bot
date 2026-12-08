@@ -1,0 +1,96 @@
+<section id="customer-profiles-view" class="d-none" aria-labelledby="customer-profiles-title">
+  <div class="customer-profile-summary mb-3">
+    <article>
+      <span class="customer-profile-summary-icon total"><i class="bi bi-people" aria-hidden="true"></i></span>
+      <div><small data-i18n="allProfiles">All profiles</small><strong id="customer-profiles-total">0</strong></div>
+    </article>
+    <article>
+      <span class="customer-profile-summary-icon leads"><i class="bi bi-megaphone" aria-hidden="true"></i></span>
+      <div><small data-i18n="leadsAndProspects">Leads</small><strong id="customer-profiles-leads">0</strong></div>
+    </article>
+    <article>
+      <span class="customer-profile-summary-icon customers"><i class="bi bi-person-check" aria-hidden="true"></i></span>
+      <div><small data-i18n="realCustomers">Customers</small><strong id="customer-profiles-customers">0</strong></div>
+    </article>
+    <article>
+      <span class="customer-profile-summary-icon other"><i class="bi bi-diagram-3" aria-hidden="true"></i></span>
+      <div><small data-i18n="otherProfiles">Other profiles</small><strong id="customer-profiles-other">0</strong></div>
+    </article>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
+      <div>
+        <h2 id="customer-profiles-title" class="h4 mb-1" data-i18n="customerProfile">Customer Profile</h2>
+        <p class="text-secondary small mb-0" data-i18n="customerProfilesDescription">
+          One profile directory for customers, leads, partners, employees and anonymous visitors.
+        </p>
+      </div>
+      <button id="customer-profiles-refresh" class="btn btn-outline-secondary btn-sm" type="button">
+        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
+      </button>
+    </div>
+    <div class="panel-body">
+      <form id="customer-profiles-filter-form" class="customer-profiles-toolbar">
+        <div class="input-group customer-profiles-search">
+          <span class="input-group-text bg-white"><i class="bi bi-search" aria-hidden="true"></i></span>
+          <input id="customer-profiles-search" class="form-control" type="search"
+            data-i18n-placeholder="customerProfilesSearchPlaceholder"
+            placeholder="Search name, email, phone or profile ID…">
+        </div>
+        <label class="visually-hidden" for="customer-profiles-kind" data-i18n="profileKind">Profile type</label>
+        <select id="customer-profiles-kind" class="form-select">
+          <option value="" data-i18n="allProfileTypes">All profile types</option>
+          <option value="customer" data-i18n="realCustomer">Customer</option>
+          <option value="lead" data-i18n="digitalLead">Lead</option>
+          <option value="partner" data-i18n="partner">Partner</option>
+          <option value="employee" data-i18n="employee">Employee</option>
+          <option value="anonymous" data-i18n="anonymous">Anonymous</option>
+        </select>
+        <label class="visually-hidden" for="customer-profiles-status" data-i18n="status">Status</label>
+        <select id="customer-profiles-status" class="form-select">
+          <option value="" data-i18n="allStatuses">All statuses</option>
+          <option value="active" data-i18n="active">Active</option>
+          <option value="inactive" data-i18n="inactive">Inactive</option>
+          <option value="archived" data-i18n="archived">Archived</option>
+          <option value="blocked" data-i18n="blocked">Blocked</option>
+        </select>
+        <button class="btn btn-primary" type="submit">
+          <i class="bi bi-funnel me-1" aria-hidden="true"></i><span data-i18n="apply">Apply</span>
+        </button>
+      </form>
+
+      <div id="customer-profiles-state" class="py-5 text-center text-secondary" role="status" aria-live="polite"></div>
+      <div id="customer-profiles-table-wrap" class="table-responsive d-none">
+        <table class="table table-hover align-middle customer-profiles-table mb-0">
+          <thead class="table-light">
+            <tr>
+              <th scope="col" data-i18n="profile">Profile</th>
+              <th scope="col" data-i18n="type">Type</th>
+              <th scope="col" data-i18n="contact">Contact</th>
+              <th scope="col" data-i18n="project">Project</th>
+              <th scope="col" data-i18n="recentActivity">Recent activity</th>
+              <th scope="col" data-i18n="status">Status</th>
+              <th scope="col"><span class="visually-hidden" data-i18n="open">Open</span></th>
+            </tr>
+          </thead>
+          <tbody id="customer-profiles-body"></tbody>
+        </table>
+      </div>
+      <div id="customer-profiles-pagination"
+        class="d-flex justify-content-between align-items-center mt-3 d-none">
+        <small id="customer-profiles-count" class="text-secondary"></small>
+        <div class="btn-group">
+          <button id="customer-profiles-previous" class="btn btn-sm btn-outline-secondary" type="button"
+            data-i18n-aria-label="previousPage" aria-label="Previous page">
+            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+          </button>
+          <button id="customer-profiles-next" class="btn btn-sm btn-outline-secondary" type="button"
+            data-i18n-aria-label="nextPage" aria-label="Next page">
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

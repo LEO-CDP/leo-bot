@@ -719,6 +719,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n-aria-label="language"' in response.text
     assert 'id="executive-view"' in response.text
     assert 'id="enterprise-chat-view"' in response.text
+    assert 'id="customer-profiles-view"' in response.text
+    assert 'id="customer-profile-modal"' in response.text
     assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
     assert 'id="enterprise-chat-form"' in response.text
@@ -750,6 +752,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-view-link="executive-brief"' in response.text
     assert 'data-view-link="investment-pipeline"' in response.text
     assert 'data-view-link="project-performance"' in response.text
+    assert response.text.count('data-view-link="customer-profiles"') == 1
+    assert 'data-i18n="navLeads"' not in response.text
+    assert 'data-i18n="navCustomers"' not in response.text
     assert "font-awesome" not in response.text.casefold()
     assert "nonce-" in response.headers["content-security-policy"]
     assert "unsafe-inline" not in response.headers["content-security-policy"]
@@ -1061,6 +1066,152 @@ def test_project_customer_profiles_api_returns_paginated_project_data(monkeypatc
     assert response.status_code == 200
     assert response.json()["project_name"] == "ENTERPRISE River Park"
     assert response.json()["items"][0]["metadata"]["project_id"] == str(project_id)
+
+
+def test_customer_profiles_api_returns_all_profile_kinds_and_filters(monkeypatch):
+    async def fake_profiles(
+        identity, *, page, page_size, search, profile_kind, profile_status
+    ):
+        assert identity.tenant_id == "enterprise"
+        assert (page, page_size, search, profile_kind, profile_status) == (
+            3,
+            20,
+            "river",
+            "partner",
+            "active",
+        )
+        return {
+            "items": [{
+                "cdp_profile_id": "partner-001",
+                "profile_kind": "partner",
+                "profile_status": "active",
+                "full_name": "River Park Partner",
+                "survey_count": 2,
+                "question_count": 4,
+            }],
+            "total": 1,
+            "page": 3,
+            "page_size": 20,
+            "has_next": False,
+            "kind_counts": {"customer": 18, "lead": 7, "partner": 3},
+            "status_counts": {"active": 25, "inactive": 3},
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.customer_profiles",
+        fake_profiles,
+    )
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/customer-profiles",
+        params={
+            "page": 3,
+            "page_size": 20,
+            "search": "river",
+            "profile_kind": "partner",
+            "profile_status": "active",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["profile_kind"] == "partner"
+    assert response.json()["kind_counts"]["customer"] == 18
+
+
+def test_customer_profile_detail_api_returns_recent_activity(monkeypatch):
+    async def fake_detail(identity, cdp_profile_id):
+        assert identity.tenant_id == "enterprise"
+        assert cdp_profile_id == "customer-001"
+        return {
+            "profile": {
+                "cdp_profile_id": cdp_profile_id,
+                "profile_kind": "customer",
+                "profile_status": "active",
+                "full_name": "Nguyen Van An",
+            },
+            "recent_activity": [
+                {
+                    "event_type": "survey",
+                    "title": "Home buyer survey",
+                    "description": "R-1001",
+                    "occurred_at": "2026-12-08T08:00:00+07:00",
+                    "metadata": {"survey_type": "customer"},
+                },
+                {
+                    "event_type": "document_query",
+                    "title": "What is the payment schedule?",
+                    "description": "webchat",
+                    "occurred_at": "2026-12-07T18:00:00+07:00",
+                    "metadata": {"touchpoint_id": "document_agent"},
+                },
+            ],
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.customer_profile_detail",
+        fake_detail,
+    )
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/customer-profiles/customer-001"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["profile"]["profile_status"] == "active"
+    assert [
+        item["event_type"] for item in response.json()["recent_activity"]
+    ] == ["survey", "document_query"]
+
+
+def test_customer_profile_api_updates_basic_information(monkeypatch):
+    async def fake_update(identity, cdp_profile_id, updates):
+        assert identity.tenant_id == "enterprise"
+        assert cdp_profile_id == "customer-001"
+        assert updates == {
+            "full_name": "Nguyen Van Binh",
+            "email": None,
+            "phone": "0909000111",
+            "country": "VN",
+            "age": 36,
+            "gender": "female",
+            "preferred_language": "vi",
+            "profile_kind": "customer",
+            "profile_status": "active",
+        }
+        return {
+            "cdp_profile_id": cdp_profile_id,
+            **updates,
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.update_customer_profile",
+        fake_update,
+    )
+    response = TestClient(make_app()).patch(
+        "/api/v1/tenant-knowledge/customer-profiles/customer-001",
+        json={
+            "full_name": "Nguyen Van Binh",
+            "email": None,
+            "phone": "0909000111",
+            "country": "VN",
+            "age": 36,
+            "gender": "female",
+            "preferred_language": "vi",
+            "profile_kind": "customer",
+            "profile_status": "active",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Nguyen Van Binh"
+    assert response.json()["email"] is None
+
+
+def test_customer_profile_api_rejects_empty_update():
+    response = TestClient(make_app()).patch(
+        "/api/v1/tenant-knowledge/customer-profiles/customer-001",
+        json={},
+    )
+
+    assert response.status_code == 422
 
 
 def test_legal_entity_relationships_api(monkeypatch):

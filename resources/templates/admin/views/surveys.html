@@ -97,7 +97,7 @@
             <thead class="table-light">
               <tr>
                 <th>Survey Name</th><th>Code</th><th>Type</th><th>Status</th>
-                <th>Responses</th><th>Completion Rate</th><th>Updated At</th><th>Actions</th>
+                <th>Responses</th><th>Completion Rate</th><th>Updated At</th><th class="text-end">Actions</th>
               </tr>
             </thead>
             <tbody id="survey-table-body"></tbody>
@@ -218,15 +218,4 @@
     </div>
   </div>
 
-  <div class="modal fade" id="survey-response-modal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-scrollable">
-      <div class="modal-content">
-        <div class="modal-header"><h2 class="modal-title h5">Response Details</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button></div>
-        <div class="modal-body">
-          <ul class="nav nav-tabs mb-3"><li class="nav-item"><button class="nav-link active" type="button" data-survey-response-mode="formatted">Answers</button></li><li class="nav-item"><button class="nav-link" type="button" data-survey-response-mode="raw">Raw JSON</button></li><li class="nav-item"><button class="nav-link" type="button" data-survey-response-mode="markdown">Markdown</button></li></ul>
-          <div id="survey-response-detail"></div>
-        </div>
-      </div>
-    </div>
-  </div>
 </section>

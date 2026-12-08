@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from leoai.db_utils import DEFAULT_TENANT_ID
@@ -38,20 +38,32 @@ from leobot_router.leobot_tenant_knowledge_router import (
     _require_view_access,
 )
 from main_config import (
-    RATE_LIMIT_MAX_MESSAGES,
-    RATE_LIMIT_WINDOW_SECONDS,
     REDIS_CLIENT,
+    SURVEY_RATE_LIMIT_MAX_REQUESTS,
+    SURVEY_RATE_LIMIT_WINDOW_SECONDS,
 )
 
 
 logger = logging.getLogger(__name__)
+
+
+def _disable_survey_cache(response: Response) -> None:
+    response.headers["Cache-Control"] = (
+        "private, no-store, no-cache, must-revalidate"
+    )
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+
 management_router = APIRouter(
     prefix="/api/v1/tenant-knowledge/surveys",
     tags=["customer-surveys"],
+    dependencies=[Depends(_disable_survey_cache)],
 )
 public_router = APIRouter(
     prefix="/api/v1/public/surveys",
     tags=["public-surveys"],
+    dependencies=[Depends(_disable_survey_cache)],
 )
 service = SurveyService()
 
@@ -62,7 +74,7 @@ if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
     return 0
 end
 redis.call('ZADD', KEYS[1], ARGV[1], ARGV[4])
-redis.call('EXPIRE', KEYS[1], ARGV[2])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
 return 1
 """
 
@@ -121,9 +133,10 @@ def _survey_rate_limit(request: Request) -> None:
             1,
             key,
             now_ms,
-            RATE_LIMIT_WINDOW_SECONDS * 1000,
-            RATE_LIMIT_MAX_MESSAGES,
+            SURVEY_RATE_LIMIT_WINDOW_SECONDS * 1000,
+            SURVEY_RATE_LIMIT_MAX_REQUESTS,
             f"{now_ms}:{uuid.uuid4().hex}",
+            SURVEY_RATE_LIMIT_WINDOW_SECONDS,
         )
     except Exception as exc:
         logger.exception("Survey public rate-limit store unavailable.")
@@ -132,7 +145,11 @@ def _survey_rate_limit(request: Request) -> None:
             detail="Survey service is temporarily unavailable.",
         ) from exc
     if not allowed:
-        raise HTTPException(status_code=429, detail="Too many survey requests.")
+        raise HTTPException(
+            status_code=429,
+            detail="Too many survey requests.",
+            headers={"Retry-After": str(SURVEY_RATE_LIMIT_WINDOW_SECONDS)},
+        )
 
 
 @management_router.get("", response_model=SurveyListResponse)

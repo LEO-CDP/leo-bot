@@ -66,17 +66,29 @@
           search: "",
           profileKind: "",
         },
+        customerProfiles: {
+          page: 1,
+          pageSize: 20,
+          search: "",
+          profileKind: "",
+          profileStatus: "",
+          result: null,
+          selectedId: null,
+          detail: null,
+        },
         language: storedLanguage(),
         role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
       };
       let listController;
+      let customerProfilesController;
       const roleCapabilities = {
         CEO: {
           views: [
             "enterprise-chat", "work-runs", "overview", "executive-brief",
             "investment-pipeline", "project-performance", "legal-entities",
             "projects", "units", "opportunities", "metrics",
-            "knowledge-sources", "surveys", "audit-events", "user-management"
+            "knowledge-sources", "customer-profiles", "surveys",
+            "audit-events", "user-management"
           ],
           agents: ["projects_inventory", "investment_deals", "legal_entities", "business_kpis"]
         },
@@ -84,7 +96,8 @@
           views: [
             "enterprise-chat", "work-runs", "overview", "executive-brief",
             "investment-pipeline", "project-performance", "projects", "units",
-            "opportunities", "metrics", "knowledge-sources", "surveys", "audit-events"
+            "opportunities", "metrics", "knowledge-sources",
+            "customer-profiles", "surveys", "audit-events"
           ],
           agents: ["projects_inventory", "investment_deals", "business_kpis"]
         },
@@ -92,7 +105,7 @@
           views: [
             "enterprise-chat", "work-runs", "overview", "executive-brief",
             "project-performance", "projects", "units", "metrics",
-            "knowledge-sources", "surveys"
+            "knowledge-sources", "customer-profiles", "surveys"
           ],
           agents: ["projects_inventory", "business_kpis"]
         }
@@ -108,6 +121,7 @@
         ["opportunities", "investmentOpportunities", "bi-bullseye"],
         ["metrics", "kpiCatalog", "bi-bar-chart-line"],
         ["knowledge-sources", "knowledgeSources", "bi-journal-check"],
+        ["customer-profiles", "customerProfile", "bi-person-vcard"],
         ["surveys", "surveys", "bi-ui-checks-grid"],
         ["work-runs", "workflows", "bi-diagram-3"],
         ["audit-events", "auditLog", "bi-clipboard-data"],
@@ -349,6 +363,11 @@
           $("page-title").textContent = t(config.titleKey);
           $("page-description").textContent = t(config.descriptionKey);
           await loadExecutiveWorkspace();
+        } else if (state.view === "customer-profiles") {
+          $("topbar-title").textContent = t("customerProfile");
+          $("page-title").textContent = t("customerProfile");
+          $("page-description").textContent = t("customerProfilesDescription");
+          await loadCustomerProfiles();
         } else {
           showView(state.view);
         }
@@ -936,6 +955,352 @@
           if (listController === requestController && !requestController.signal.aborted) {
             $("list-view").setAttribute("aria-busy", "false");
           }
+        }
+      }
+
+      function profileInitials(name, profileId = "") {
+        const source = name || profileId || "?";
+        return source.split(/[\s_-]+/).filter(Boolean).slice(-2)
+          .map(part => part[0]).join("").toUpperCase() || "?";
+      }
+
+      function profileKindIcon(kind) {
+        return {
+          customer: "bi-person-check",
+          lead: "bi-megaphone",
+          partner: "bi-building-check",
+          employee: "bi-person-badge",
+          anonymous: "bi-incognito",
+        }[kind] || "bi-person";
+      }
+
+      function renderCustomerProfileSummary(data) {
+        const counts = data.kind_counts || {};
+        const kindTotal = Object.values(counts).reduce(
+          (total, count) => total + Number(count || 0), 0
+        );
+        $("customer-profiles-total").textContent = compactNumber(kindTotal);
+        $("customer-profiles-leads").textContent = compactNumber(counts.lead || 0);
+        $("customer-profiles-customers").textContent = compactNumber(counts.customer || 0);
+        $("customer-profiles-other").textContent = compactNumber(
+          kindTotal - Number(counts.lead || 0) - Number(counts.customer || 0)
+        );
+      }
+
+      async function loadCustomerProfiles() {
+        customerProfilesController?.abort();
+        const requestController = new AbortController();
+        customerProfilesController = requestController;
+        clearError();
+        $("customer-profiles-state").classList.remove("d-none");
+        $("customer-profiles-state").innerHTML =
+          `<div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingCustomerProfilesDirectory"))}</div>`;
+        $("customer-profiles-table-wrap").classList.add("d-none");
+        $("customer-profiles-pagination").classList.add("d-none");
+        const params = new URLSearchParams({
+          page: String(state.customerProfiles.page),
+          page_size: String(state.customerProfiles.pageSize),
+        });
+        if (state.customerProfiles.search) {
+          params.set("search", state.customerProfiles.search);
+        }
+        if (state.customerProfiles.profileKind) {
+          params.set("profile_kind", state.customerProfiles.profileKind);
+        }
+        if (state.customerProfiles.profileStatus) {
+          params.set("profile_status", state.customerProfiles.profileStatus);
+        }
+        try {
+          const data = await api(`${apiBase}/customer-profiles?${params}`, {
+            signal: requestController.signal,
+          });
+          state.customerProfiles.result = data;
+          renderCustomerProfileSummary(data);
+          $("customer-profiles-body").innerHTML = data.items.length
+            ? data.items.map(profile => `
+              <tr>
+                <td>
+                  <button class="customer-profile-identity" type="button"
+                    data-customer-profile-id="${escapeHtml(profile.cdp_profile_id)}">
+                    <span class="customer-profile-avatar">${escapeHtml(profileInitials(profile.full_name, profile.cdp_profile_id))}</span>
+                    <span class="min-w-0">
+                      <strong>${escapeHtml(profile.full_name || t("anonymousCustomer"))}</strong>
+                      <small>${escapeHtml(profile.cdp_profile_id)}</small>
+                    </span>
+                  </button>
+                </td>
+                <td><span class="profile-kind-badge profile-kind-${escapeHtml(profile.profile_kind)}"><i class="bi ${profileKindIcon(profile.profile_kind)} me-1" aria-hidden="true"></i>${escapeHtml(humanize(profile.profile_kind))}</span></td>
+                <td><div class="customer-profile-contact"><span>${escapeHtml(profile.email || "—")}</span><small>${escapeHtml(profile.phone || profile.preferred_language || "—")}</small></div></td>
+                <td><span class="customer-profile-project">${escapeHtml(profile.project_name || "—")}</span></td>
+                <td><div class="customer-profile-activity-summary"><strong>${escapeHtml(formatDate(profile.last_activity_at))}</strong><small>${compactNumber(profile.survey_count || 0)} ${escapeHtml(t("surveys").toLocaleLowerCase(locale()))} · ${compactNumber(profile.question_count || 0)} ${escapeHtml(t("questions").toLocaleLowerCase(locale()))}</small></div></td>
+                <td>${chip(profile.profile_status)}</td>
+                <td><button class="btn btn-sm btn-outline-primary" type="button"
+                  data-customer-profile-id="${escapeHtml(profile.cdp_profile_id)}"
+                  aria-label="${escapeHtml(t("viewProfile", {name: profile.full_name || profile.cdp_profile_id}))}">
+                    <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                  </button></td>
+              </tr>`).join("")
+            : `<tr><td colspan="7"><div class="customer-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>${escapeHtml(t("noProfilesMatch"))}</span></div></td></tr>`;
+          $("customer-profiles-state").classList.add("d-none");
+          $("customer-profiles-table-wrap").classList.remove("d-none");
+          $("customer-profiles-pagination").classList.remove("d-none");
+          const start = data.total ? (data.page - 1) * data.page_size + 1 : 0;
+          const end = Math.min(data.page * data.page_size, data.total);
+          $("customer-profiles-count").textContent = t("rangeRecords", {
+            start: compactNumber(start),
+            end: compactNumber(end),
+            total: compactNumber(data.total),
+          });
+          $("customer-profiles-previous").disabled = data.page <= 1;
+          $("customer-profiles-next").disabled = !data.has_next;
+          $("customer-profiles-body").querySelectorAll(
+            "[data-customer-profile-id]"
+          ).forEach(button => {
+            button.addEventListener("click", () =>
+              openCustomerProfile(button.dataset.customerProfileId)
+            );
+          });
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          $("customer-profiles-state").classList.remove("d-none");
+          $("customer-profiles-state").innerHTML =
+            `<div class="alert alert-danger d-inline-block">${escapeHtml(error.message)}</div>`;
+          showError(t("unableCustomerProfiles", {message: error.message}));
+        }
+      }
+
+      function profileActivityLabel(type) {
+        return {
+          survey: t("surveySubmitted"),
+          document_query: t("documentQuery"),
+          knowledge_question: t("knowledgeQuestion"),
+        }[type] || humanize(type);
+      }
+
+      function profileActivityIcon(type) {
+        return {
+          survey: "bi-ui-checks-grid",
+          document_query: "bi-file-earmark-text",
+          knowledge_question: "bi-chat-square-text",
+        }[type] || "bi-clock-history";
+      }
+
+      function renderCustomerProfileDetail(data) {
+        const profile = data.profile;
+        state.customerProfiles.selectedId = profile.cdp_profile_id;
+        state.customerProfiles.detail = data;
+        const metadata = profile.metadata || {};
+        const name = profile.full_name || t("anonymousCustomer");
+        const recentActivity = data.recent_activity || [];
+        $("customer-profile-modal-title").textContent = name;
+        $("customer-profile-modal-subtitle").textContent =
+          `${humanize(profile.profile_kind)} · ${profile.cdp_profile_id}`;
+        $("customer-profile-modal-body").innerHTML = `
+          <div class="customer-profile-detail-hero">
+            <span class="customer-profile-detail-avatar">${escapeHtml(profileInitials(name, profile.cdp_profile_id))}</span>
+            <div class="min-w-0">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <h3 class="h4 mb-0">${escapeHtml(name)}</h3>
+                ${chip(profile.profile_status)}
+                <span class="profile-kind-badge profile-kind-${escapeHtml(profile.profile_kind)}"><i class="bi ${profileKindIcon(profile.profile_kind)} me-1" aria-hidden="true"></i>${escapeHtml(humanize(profile.profile_kind))}</span>
+              </div>
+              <p class="text-secondary mb-0 mt-1">${escapeHtml(profile.project_name || t("noLinkedProject"))}</p>
+            </div>
+          </div>
+          <div class="customer-profile-detail-layout">
+            <section class="customer-profile-detail-section">
+              <div class="customer-profile-detail-heading"><i class="bi bi-person-lines-fill" aria-hidden="true"></i><h3>${escapeHtml(t("basicInformation"))}</h3></div>
+              <div class="detail-grid">
+                ${detailItem(t("email"), profile.email, "bi-envelope")}
+                ${detailItem(t("phone"), profile.phone, "bi-telephone")}
+                ${detailItem(t("country"), profile.country, "bi-globe2")}
+                ${detailItem(t("age"), profile.age, "bi-calendar3")}
+                ${detailItem(t("gender"), profile.gender, "bi-gender-ambiguous")}
+                ${detailItem(t("language"), profile.preferred_language, "bi-translate")}
+                ${detailItem(t("classification"), humanize(profile.data_classification), "bi-shield-lock")}
+                ${detailItem(t("lastContact"), formatDate(profile.last_contact_at), "bi-clock")}
+              </div>
+              <div class="customer-profile-meta">
+                <h4>${escapeHtml(t("profileContext"))}</h4>
+                ${renderStructuredData(Object.fromEntries(Object.entries(metadata).filter(([key]) => !["synthetic", "survey_id", "survey_response_id"].includes(key))))}
+              </div>
+            </section>
+            <section class="customer-profile-detail-section customer-profile-timeline-section">
+              <div class="customer-profile-detail-heading">
+                <i class="bi bi-clock-history" aria-hidden="true"></i>
+                <h3>${escapeHtml(t("recentActivity"))}</h3>
+                <span class="badge text-bg-light border ms-auto">${compactNumber(recentActivity.length)}</span>
+              </div>
+              <div class="customer-profile-timeline">
+                ${recentActivity.length ? recentActivity.map(activity => `
+                  <article class="customer-profile-activity customer-profile-activity-${escapeHtml(activity.event_type)}">
+                    <span class="customer-profile-activity-icon"><i class="bi ${profileActivityIcon(activity.event_type)}" aria-hidden="true"></i></span>
+                    <div class="min-w-0">
+                      <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <strong>${escapeHtml(profileActivityLabel(activity.event_type))}</strong>
+                        <time datetime="${escapeHtml(activity.occurred_at)}">${escapeHtml(formatDate(activity.occurred_at))}</time>
+                      </div>
+                      <p>${escapeHtml(activity.title || "—")}</p>
+                      ${activity.description ? `<small>${escapeHtml(activity.description)}</small>` : ""}
+                      ${activity.event_type === "survey"
+                        && activity.metadata?.survey_id
+                        && activity.metadata?.response_id
+                        ? `<a class="customer-profile-activity-link" href="#survey-response-modal"
+                            data-survey-id="${escapeHtml(activity.metadata.survey_id)}"
+                            data-survey-response="${escapeHtml(activity.metadata.response_id)}">
+                            ${escapeHtml(t("viewSurveyResponse"))}<i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                          </a>`
+                        : ""}
+                    </div>
+                  </article>`).join("") : `
+                  <div class="customer-profile-no-activity">
+                    <i class="bi bi-clock" aria-hidden="true"></i>
+                    <span>${escapeHtml(t("noRecentProfileActivity"))}</span>
+                  </div>`}
+              </div>
+            </section>
+          </div>`;
+        $("customer-profile-edit").classList.remove("d-none");
+        $("customer-profile-cancel-edit").classList.add("d-none");
+        $("customer-profile-save-edit").classList.add("d-none");
+        bindCustomerProfileActivityActions();
+      }
+
+      function bindCustomerProfileActivityActions() {
+        $("customer-profile-modal-body").querySelectorAll(
+          "[data-survey-response]"
+        ).forEach(link => {
+          link.addEventListener("click", async event => {
+            event.preventDefault();
+            bootstrap.Modal.getOrCreateInstance(
+              $("customer-profile-modal")
+            ).hide();
+            try {
+              await window.LeoSurveyManagement?.openResponse({
+                sessionId,
+                role: state.role,
+                tenantId: document.body.dataset.tenantId,
+                surveyId: link.dataset.surveyId,
+                responseId: link.dataset.surveyResponse,
+              });
+            } catch (error) {
+              showError(error.message);
+              toast(error.message, "danger");
+            }
+          });
+        });
+      }
+
+      function profileEditValue(value) {
+        return value == null ? "" : String(value);
+      }
+
+      function beginCustomerProfileEdit() {
+        const profile = state.customerProfiles.detail?.profile;
+        if (!profile) return;
+        $("customer-profile-modal-body").innerHTML = `
+          <form id="customer-profile-edit-form" class="customer-profile-edit-form">
+            <div class="customer-profile-edit-heading">
+              <span class="customer-profile-detail-avatar">${escapeHtml(profileInitials(profile.full_name, profile.cdp_profile_id))}</span>
+              <div><h3 class="h5 mb-1">${escapeHtml(t("editProfile"))}</h3><p class="text-secondary mb-0">${escapeHtml(profile.cdp_profile_id)}</p></div>
+            </div>
+            <div class="row g-3">
+              ${[
+                ["full_name", "name", "text", "col-md-6"],
+                ["email", "email", "email", "col-md-6"],
+                ["phone", "phone", "tel", "col-md-6"],
+                ["country", "country", "text", "col-md-6"],
+                ["age", "age", "number", "col-md-4"],
+                ["gender", "gender", "text", "col-md-4"],
+                ["preferred_language", "language", "text", "col-md-4"],
+              ].map(([field, labelKey, type, column]) => `
+                <div class="${column}">
+                  <label class="form-label" for="customer-profile-${field}">${escapeHtml(t(labelKey))}</label>
+                  <input id="customer-profile-${field}" class="form-control" name="${field}"
+                    type="${type}" value="${escapeHtml(profileEditValue(profile[field]))}"
+                    ${field === "age" ? 'min="0" max="130"' : ""} maxlength="${field === "country" ? 100 : field === "phone" ? 100 : field === "gender" ? 50 : field === "preferred_language" ? 20 : 255}">
+                </div>`).join("")}
+              <div class="col-md-6">
+                <label class="form-label" for="customer-profile-profile_kind">${escapeHtml(t("profileKind"))}</label>
+                <select id="customer-profile-profile_kind" class="form-select" name="profile_kind">
+                  ${["customer", "lead", "partner", "employee", "anonymous"].map(value =>
+                    `<option value="${value}" ${profile.profile_kind === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
+                  ).join("")}
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="customer-profile-profile_status">${escapeHtml(t("status"))}</label>
+                <select id="customer-profile-profile_status" class="form-select" name="profile_status">
+                  ${["active", "inactive", "archived", "blocked"].map(value =>
+                    `<option value="${value}" ${profile.profile_status === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
+                  ).join("")}
+                </select>
+              </div>
+            </div>
+          </form>`;
+        $("customer-profile-edit").classList.add("d-none");
+        $("customer-profile-cancel-edit").classList.remove("d-none");
+        $("customer-profile-save-edit").classList.remove("d-none");
+        $("customer-profile-edit-form").addEventListener(
+          "submit",
+          saveCustomerProfileEdit
+        );
+        $("customer-profile-full_name").focus();
+      }
+
+      async function saveCustomerProfileEdit(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const formData = new FormData(form);
+        const payload = {};
+        for (const [field, rawValue] of formData.entries()) {
+          const value = String(rawValue).trim();
+          payload[field] = field === "age"
+            ? (value ? Number(value) : null)
+            : (value || null);
+        }
+        const saveButton = $("customer-profile-save-edit");
+        saveButton.disabled = true;
+        saveButton.innerHTML =
+          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("saving"))}`;
+        try {
+          await api(
+            `${apiBase}/customer-profiles/${encodeURIComponent(state.customerProfiles.selectedId)}`,
+            {method: "PATCH", body: JSON.stringify(payload)}
+          );
+          const detail = await api(
+            `${apiBase}/customer-profiles/${encodeURIComponent(state.customerProfiles.selectedId)}`
+          );
+          renderCustomerProfileDetail(detail);
+          await loadCustomerProfiles();
+          toast(t("profileUpdated"));
+        } catch (error) {
+          toast(error.message, "danger");
+        } finally {
+          saveButton.disabled = false;
+          saveButton.innerHTML =
+            `<i class="bi bi-check2 me-1" aria-hidden="true"></i><span>${escapeHtml(t("saveChanges"))}</span>`;
+        }
+      }
+
+      async function openCustomerProfile(cdpProfileId) {
+        state.customerProfiles.selectedId = cdpProfileId;
+        const modal = bootstrap.Modal.getOrCreateInstance($("customer-profile-modal"));
+        $("customer-profile-edit").classList.add("d-none");
+        $("customer-profile-cancel-edit").classList.add("d-none");
+        $("customer-profile-save-edit").classList.add("d-none");
+        $("customer-profile-modal-body").innerHTML =
+          `<div class="py-5 text-center text-secondary"><div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingProfileDetails"))}</div></div>`;
+        modal.show();
+        try {
+          const data = await api(
+            `${apiBase}/customer-profiles/${encodeURIComponent(cdpProfileId)}`
+          );
+          renderCustomerProfileDetail(data);
+        } catch (error) {
+          $("customer-profile-modal-body").innerHTML =
+            `<div class="alert alert-danger m-0">${escapeHtml(error.message)}</div>`;
+          showError(error.message);
         }
       }
 
@@ -1641,7 +2006,7 @@
         const requestedView = (
           moduleConfig[view]
           || executiveConfig[view]
-          || ["overview", "enterprise-chat", "user-management", "surveys"].includes(view)
+          || ["overview", "enterprise-chat", "user-management", "customer-profiles", "surveys"].includes(view)
         )
           ? view
           : "overview";
@@ -1666,6 +2031,7 @@
         const isList = accessAllowed && Boolean(moduleConfig[state.view]);
         const isExecutive = accessAllowed && Boolean(executiveConfig[state.view]);
         const isEnterpriseChat = accessAllowed && state.view === "enterprise-chat";
+        const isCustomerProfiles = accessAllowed && state.view === "customer-profiles";
         const isSurvey = accessAllowed && state.view === "surveys";
         document.body.classList.toggle("enterprise-chat-active", isEnterpriseChat);
         $("user-management-view").classList.toggle(
@@ -1674,11 +2040,12 @@
         );
         $("access-restricted-view").classList.toggle("d-none", accessAllowed);
         $("access-restricted-role").textContent = t("accessRestrictedRole", {role: state.role});
-        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isSurvey || state.view === "user-management");
+        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isCustomerProfiles || isSurvey || state.view === "user-management");
         $("overview-view").classList.toggle("d-none", !accessAllowed || state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
         $("executive-view").classList.toggle("d-none", !isExecutive);
         $("enterprise-chat-view").classList.toggle("d-none", !isEnterpriseChat);
+        $("customer-profiles-view").classList.toggle("d-none", !isCustomerProfiles);
         $("survey-management-view").classList.toggle("d-none", !isSurvey);
         const title = state.view === "overview"
           ? t("tenantKnowledge")
@@ -1686,6 +2053,8 @@
             ? t("aiAgents")
           : state.view === "user-management"
             ? t("userManagement")
+          : isCustomerProfiles
+            ? t("customerProfile")
           : isSurvey
             ? t("surveys")
           : (moduleConfig[state.view]
@@ -1705,6 +2074,8 @@
             ? t("enterpriseChatDescription")
           : state.view === "user-management"
             ? t("userManagementDescription")
+          : isCustomerProfiles
+            ? t("customerProfilesDescription")
           : isSurvey
             ? t("surveysDescription")
           : (moduleConfig[state.view]
@@ -1727,6 +2098,8 @@
           loadExecutiveWorkspace();
         } else if (state.view === "user-management") {
           loadDashboardUsers();
+        } else if (isCustomerProfiles) {
+          loadCustomerProfiles();
         } else if (isSurvey) {
           window.LeoSurveyManagement?.show({
             sessionId,
@@ -2214,6 +2587,32 @@
       $("refresh-list").addEventListener("click", loadList);
       $("list-previous").addEventListener("click", () => { state.page = Math.max(1,state.page-1); loadList(); });
       $("list-next").addEventListener("click", () => { state.page += 1; loadList(); });
+      $("customer-profiles-filter-form").addEventListener("submit", event => {
+        event.preventDefault();
+        state.customerProfiles.page = 1;
+        state.customerProfiles.search = $("customer-profiles-search").value.trim();
+        state.customerProfiles.profileKind = $("customer-profiles-kind").value;
+        state.customerProfiles.profileStatus = $("customer-profiles-status").value;
+        loadCustomerProfiles();
+      });
+      $("customer-profiles-refresh").addEventListener("click", loadCustomerProfiles);
+      $("customer-profiles-previous").addEventListener("click", () => {
+        state.customerProfiles.page = Math.max(1, state.customerProfiles.page - 1);
+        loadCustomerProfiles();
+      });
+      $("customer-profiles-next").addEventListener("click", () => {
+        state.customerProfiles.page += 1;
+        loadCustomerProfiles();
+      });
+      $("customer-profile-edit").addEventListener(
+        "click",
+        beginCustomerProfileEdit
+      );
+      $("customer-profile-cancel-edit").addEventListener("click", () => {
+        if (state.customerProfiles.detail) {
+          renderCustomerProfileDetail(state.customerProfiles.detail);
+        }
+      });
       $("enterprise-chat-form").addEventListener("submit", event => {
         event.preventDefault();
         sendEnterpriseQuestion();

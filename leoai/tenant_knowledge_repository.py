@@ -1617,6 +1617,270 @@ class TenantKnowledgeRepository:
             "customer_count": kind_counts.get("customer", 0),
         }
 
+    async def customer_profiles(
+        self,
+        tenant_id: str,
+        *,
+        page: int,
+        page_size: int,
+        search: str | None = None,
+        profile_kind: str | None = None,
+        profile_status: str | None = None,
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            parameters: dict[str, Any] = {
+                "tenant_id": tenant_id,
+                "page_size": page_size,
+                "offset": (page - 1) * page_size,
+            }
+            filters = []
+            if search:
+                filters.append("""
+                    AND (
+                        coalesce(cp.full_name, '') ILIKE :search
+                        OR coalesce(cp.email, '') ILIKE :search
+                        OR coalesce(cp.phone, '') ILIKE :search
+                        OR cp.cdp_profile_id ILIKE :search
+                    )
+                """)
+                parameters["search"] = f"%{search}%"
+            if profile_kind:
+                filters.append("AND cp.profile_kind = :profile_kind")
+                parameters["profile_kind"] = profile_kind
+            if profile_status:
+                filters.append("AND cp.profile_status = :profile_status")
+                parameters["profile_status"] = profile_status
+            filter_sql = "\n".join(filters)
+
+            kind_counts_result = await unit.session.execute(
+                text("""
+                    SELECT profile_kind, count(*) AS total
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                    GROUP BY profile_kind
+                """),
+                parameters,
+            )
+            status_counts_result = await unit.session.execute(
+                text("""
+                    SELECT profile_status, count(*) AS total
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                    GROUP BY profile_status
+                """),
+                parameters,
+            )
+            count_result = await unit.session.execute(
+                text(f"""
+                    SELECT count(*) AS total
+                    FROM customer_profile AS cp
+                    WHERE cp.tenant_id = :tenant_id
+                      {filter_sql}
+                """),
+                parameters,
+            )
+            total = int(count_result.scalar_one())
+            rows = await unit.session.execute(
+                text(f"""
+                    SELECT cp.cdp_profile_id, cp.profile_kind, cp.profile_status,
+                           cp.full_name, cp.email, cp.phone, cp.country, cp.age,
+                           cp.gender, cp.preferred_language, cp.last_contact_at,
+                           cp.data_classification, cp.metadata, cp.created_at,
+                           cp.updated_at, rp.name AS project_name,
+                           (
+                               SELECT count(*)
+                               FROM customer_survey_responses AS csr
+                               WHERE csr.tenant_id = cp.tenant_id
+                                 AND csr.customer_profile_id = cp.cdp_profile_id
+                                 AND csr.status = 'submitted'
+                           ) AS survey_count,
+                           (
+                               SELECT count(*)
+                               FROM chat_messages AS cm
+                               WHERE cm.tenant_id = cp.tenant_id
+                                 AND cm.cdp_profile_id = cp.cdp_profile_id
+                                 AND cm.role = 'user'
+                           ) AS question_count,
+                           GREATEST(
+                               cp.updated_at,
+                               coalesce(cp.last_contact_at, '-infinity'::timestamptz),
+                               coalesce((
+                                   SELECT max(csr.submitted_at)
+                                   FROM customer_survey_responses AS csr
+                                   WHERE csr.tenant_id = cp.tenant_id
+                                     AND csr.customer_profile_id = cp.cdp_profile_id
+                               ), '-infinity'::timestamptz),
+                               coalesce((
+                                   SELECT max(cm.created_at)
+                                   FROM chat_messages AS cm
+                                   WHERE cm.tenant_id = cp.tenant_id
+                                     AND cm.cdp_profile_id = cp.cdp_profile_id
+                               ), '-infinity'::timestamptz)
+                           ) AS last_activity_at
+                    FROM customer_profile AS cp
+                    LEFT JOIN real_estate_projects AS rp
+                      ON rp.tenant_id = cp.tenant_id
+                     AND rp.id::text = cp.metadata ->> 'project_id'
+                    WHERE cp.tenant_id = :tenant_id
+                      {filter_sql}
+                    ORDER BY last_activity_at DESC NULLS LAST,
+                             cp.full_name ASC NULLS LAST,
+                             cp.cdp_profile_id ASC
+                    LIMIT :page_size OFFSET :offset
+                """),
+                parameters,
+            )
+        return {
+            "items": [dict(row) for row in rows.mappings()],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "has_next": page * page_size < total,
+            "kind_counts": {
+                str(row["profile_kind"]): int(row["total"])
+                for row in kind_counts_result.mappings()
+            },
+            "status_counts": {
+                str(row["profile_status"]): int(row["total"])
+                for row in status_counts_result.mappings()
+            },
+        }
+
+    async def customer_profile_detail(
+        self,
+        tenant_id: str,
+        cdp_profile_id: str,
+    ) -> dict[str, Any] | None:
+        async with self.transaction(tenant_id) as unit:
+            profile_result = await unit.session.execute(
+                text("""
+                    SELECT cp.cdp_profile_id, cp.profile_kind, cp.profile_status,
+                           cp.full_name, cp.email, cp.phone, cp.country, cp.age,
+                           cp.gender, cp.preferred_language, cp.last_contact_at,
+                           cp.data_classification, cp.metadata, cp.created_at,
+                           cp.updated_at, rp.name AS project_name
+                    FROM customer_profile AS cp
+                    LEFT JOIN real_estate_projects AS rp
+                      ON rp.tenant_id = cp.tenant_id
+                     AND rp.id::text = cp.metadata ->> 'project_id'
+                    WHERE cp.tenant_id = :tenant_id
+                      AND cp.cdp_profile_id = :cdp_profile_id
+                """),
+                {
+                    "tenant_id": tenant_id,
+                    "cdp_profile_id": cdp_profile_id,
+                },
+            )
+            profile = profile_result.mappings().one_or_none()
+            if profile is None:
+                return None
+            activity_result = await unit.session.execute(
+                text("""
+                    SELECT event_type, title, description, occurred_at, metadata
+                    FROM (
+                        SELECT 'survey'::text AS event_type,
+                               cs.name AS title,
+                               csr.response_code AS description,
+                               coalesce(csr.submitted_at, csr.started_at)
+                                   AS occurred_at,
+                               jsonb_build_object(
+                                   'survey_id', csr.survey_id::text,
+                                   'response_id', csr.id::text,
+                                   'survey_type', cs.survey_type,
+                                   'status', csr.status
+                               ) AS metadata
+                        FROM customer_survey_responses AS csr
+                        JOIN customer_surveys AS cs
+                          ON cs.tenant_id = csr.tenant_id
+                         AND cs.id = csr.survey_id
+                        WHERE csr.tenant_id = :tenant_id
+                          AND csr.customer_profile_id = :cdp_profile_id
+
+                        UNION ALL
+
+                        SELECT CASE cm.touchpoint_id
+                                   WHEN 'document_agent' THEN 'document_query'
+                                   ELSE 'knowledge_question'
+                               END AS event_type,
+                               left(cm.message, 180) AS title,
+                               cm.channel AS description,
+                               cm.created_at AS occurred_at,
+                               jsonb_build_object(
+                                   'session_id', cm.chat_session_id,
+                                   'touchpoint_id', cm.touchpoint_id,
+                                   'intent', cm.last_intent_label
+                               ) AS metadata
+                        FROM chat_messages AS cm
+                        WHERE cm.tenant_id = :tenant_id
+                          AND cm.cdp_profile_id = :cdp_profile_id
+                          AND cm.role = 'user'
+                    ) AS profile_activity
+                    ORDER BY occurred_at DESC
+                    LIMIT 30
+                """),
+                {
+                    "tenant_id": tenant_id,
+                    "cdp_profile_id": cdp_profile_id,
+                },
+            )
+        return {
+            "profile": dict(profile),
+            "recent_activity": [
+                dict(row) for row in activity_result.mappings()
+            ],
+        }
+
+    async def update_customer_profile(
+        self,
+        tenant_id: str,
+        cdp_profile_id: str,
+        updates: Mapping[str, Any],
+    ) -> Mapping[str, Any] | None:
+        allowed_fields = (
+            "full_name",
+            "email",
+            "phone",
+            "country",
+            "age",
+            "gender",
+            "preferred_language",
+            "profile_kind",
+            "profile_status",
+        )
+        values = {
+            field: updates[field]
+            for field in allowed_fields
+            if field in updates
+        }
+        if not values:
+            raise TenantKnowledgeValidationError(
+                "At least one profile field is required."
+            )
+        assignments = ", ".join(
+            f"{field} = :{field}" for field in values
+        )
+        parameters = {
+            "tenant_id": tenant_id,
+            "cdp_profile_id": cdp_profile_id,
+            **values,
+        }
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                text(f"""
+                    UPDATE customer_profile
+                    SET {assignments}, updated_at = NOW()
+                    WHERE tenant_id = :tenant_id
+                      AND cdp_profile_id = :cdp_profile_id
+                    RETURNING cdp_profile_id, profile_kind, profile_status,
+                              full_name, email, phone, country, age, gender,
+                              preferred_language, data_classification,
+                              last_contact_at, metadata, created_at, updated_at
+                """),
+                parameters,
+            )
+            row = result.mappings().one_or_none()
+        return row
+
     async def close(self) -> None:
         if self.engine is not None:
             await self.engine.dispose()

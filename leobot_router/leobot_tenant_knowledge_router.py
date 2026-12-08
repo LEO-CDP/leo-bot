@@ -2,11 +2,14 @@ from typing import Annotated
 from uuid import UUID
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from redis.exceptions import RedisError
 
 from leoai.chat_response_cache import ChatResponseCache
 from leoai.tenant_knowledge_models import (
+    CustomerProfileDetail,
+    CustomerProfilePage,
+    CustomerProfileUpdateRequest,
     EnterpriseChatRequest,
     EnterpriseChatResponse,
     GovernanceTransitionRequest,
@@ -183,6 +186,67 @@ async def get_project_customer_profiles(
             page_size=page_size,
             search=search,
             profile_kind=profile_kind,
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/customer-profiles", response_model=CustomerProfilePage)
+async def get_customer_profiles(
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    search: str | None = Query(default=None, max_length=200),
+    profile_kind: str | None = Query(
+        default=None,
+        pattern="^(customer|lead|partner|employee|anonymous)$",
+    ),
+    profile_status: str | None = Query(
+        default=None,
+        pattern="^(active|inactive|archived|blocked)$",
+    ),
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "customer-profiles")
+    try:
+        return await service.customer_profiles(
+            identity,
+            page=page,
+            page_size=page_size,
+            search=search,
+            profile_kind=profile_kind,
+            profile_status=profile_status,
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get(
+    "/customer-profiles/{cdp_profile_id}",
+    response_model=CustomerProfileDetail,
+)
+async def get_customer_profile_detail(
+    cdp_profile_id: Annotated[str, Path(min_length=1, max_length=50)],
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "customer-profiles")
+    try:
+        return await service.customer_profile_detail(identity, cdp_profile_id)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.patch("/customer-profiles/{cdp_profile_id}")
+async def update_customer_profile(
+    cdp_profile_id: Annotated[str, Path(min_length=1, max_length=50)],
+    payload: CustomerProfileUpdateRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "customer-profiles")
+    try:
+        return await service.update_customer_profile(
+            identity,
+            cdp_profile_id,
+            payload.model_dump(exclude_unset=True),
         )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc

@@ -22,6 +22,8 @@ from leoai.tenant_knowledge_errors import (
 )
 from leoai.tenant_knowledge_models import (
     AuditEventSummary,
+    CustomerProfileDetail,
+    CustomerProfilePage,
     EnterpriseAgentType,
     EnterpriseChatEvidence,
     EnterpriseChatResponse,
@@ -216,6 +218,51 @@ class TenantKnowledgeService:
         if result is None:
             raise TenantKnowledgeNotFoundError("Project not found.")
         return ProjectCustomerProfilePage.model_validate(result)
+
+    async def customer_profiles(
+        self,
+        identity: TenantIdentity,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+        search: str | None = None,
+        profile_kind: str | None = None,
+        profile_status: str | None = None,
+    ) -> CustomerProfilePage:
+        result = await self.repository.customer_profiles(
+            _tenant(identity),
+            page=page,
+            page_size=page_size,
+            search=search,
+            profile_kind=profile_kind,
+            profile_status=profile_status,
+        )
+        return CustomerProfilePage.model_validate(result)
+
+    async def customer_profile_detail(
+        self,
+        identity: TenantIdentity,
+        cdp_profile_id: str,
+    ) -> CustomerProfileDetail:
+        result = await self.repository.customer_profile_detail(
+            _tenant(identity), cdp_profile_id
+        )
+        if result is None:
+            raise TenantKnowledgeNotFoundError("Customer profile not found.")
+        return CustomerProfileDetail.model_validate(result)
+
+    async def update_customer_profile(
+        self,
+        identity: TenantIdentity,
+        cdp_profile_id: str,
+        updates: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        result = await self.repository.update_customer_profile(
+            _tenant(identity), cdp_profile_id, updates
+        )
+        if result is None:
+            raise TenantKnowledgeNotFoundError("Customer profile not found.")
+        return _row_dict(result)
 
     async def legal_entity_relationships(
         self,

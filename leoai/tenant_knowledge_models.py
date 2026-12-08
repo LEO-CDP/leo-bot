@@ -557,6 +557,43 @@ class ProjectCustomerProfilePage(BaseModel):
     customer_count: int = 0
 
 
+class CustomerProfilePage(BaseModel):
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+    has_next: bool = False
+    kind_counts: dict[str, int] = Field(default_factory=dict)
+    status_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class CustomerProfileDetail(BaseModel):
+    profile: dict[str, Any]
+    recent_activity: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CustomerProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, max_length=255)
+    email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    age: int | None = Field(default=None, ge=0, le=130)
+    gender: str | None = Field(default=None, max_length=50)
+    preferred_language: str | None = Field(default=None, max_length=20)
+    profile_kind: Literal[
+        "customer", "lead", "partner", "employee", "anonymous"
+    ] | None = None
+    profile_status: Literal[
+        "active", "inactive", "archived", "blocked"
+    ] | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one profile field is required.")
+        return self
+
+
 class LegalEntityRelationshipSummary(BaseModel):
     entity: dict[str, Any]
     parent: dict[str, Any] | None = None
@@ -586,6 +623,7 @@ EXECUTIVE_VIEW_ROLES: dict[str, frozenset[ExecutiveRole]] = {
     "opportunities": frozenset({"CEO", "Director"}),
     "metrics": frozenset({"CEO", "Director", "Sales"}),
     "knowledge-sources": frozenset({"CEO", "Director", "Sales"}),
+    "customer-profiles": frozenset({"CEO", "Director", "Sales"}),
     "surveys": frozenset({"CEO", "Director", "Sales"}),
     "audit-events": frozenset({"CEO", "Director"}),
     "user-management": frozenset({"CEO"}),
