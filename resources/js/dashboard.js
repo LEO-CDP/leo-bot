@@ -1457,7 +1457,10 @@
         $("knowledge-source-upload-name").value = "";
         $("knowledge-source-upload-metadata").value = "{}";
         $("knowledge-source-upload-result").className =
-          "alert d-none mt-3 mb-0";
+          "knowledge-upload-result d-none mt-3 mb-0";
+        $("knowledge-source-upload-submit").disabled = false;
+        $("knowledge-upload-progress-panel").classList.add("d-none");
+        updateKnowledgeUploadFileDisplay(null);
         const relationTargets = [
           ["knowledge-source-upload-entity", relationDefinition(
             "knowledge-sources", "legal_entity_code"
@@ -1498,6 +1501,95 @@
         }));
         $("knowledge-source-upload-name").focus();
       }
+      function updateKnowledgeUploadProgress(percent, step, title) {
+        const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+        $("knowledge-upload-progress-panel").classList.remove("d-none");
+        $("knowledge-upload-progress-title").textContent = title;
+        $("knowledge-upload-progress-percent").textContent = `${safePercent}%`;
+        const bar = $("knowledge-upload-progress-bar");
+        bar.style.width = `${safePercent}%`;
+        bar.parentElement.setAttribute("aria-valuenow", String(safePercent));
+        const steps = ["upload", "extract", "embed", "index"];
+        const activeIndex = Math.max(0, steps.indexOf(step));
+        document.querySelectorAll("[data-upload-step]").forEach(element => {
+          const index = steps.indexOf(element.dataset.uploadStep);
+          element.classList.toggle("is-active", index === activeIndex);
+          element.classList.toggle("is-complete", index < activeIndex);
+        });
+      }
+      function updateKnowledgeUploadFileDisplay(file) {
+        const selected = $("knowledge-upload-selected");
+        const copy = document.querySelector(".knowledge-upload-drop-copy");
+        if (!file) {
+          selected.classList.add("d-none");
+          copy.classList.remove("d-none");
+          $("knowledge-source-upload-file").value = "";
+          return;
+        }
+        const extension = (file.name.split(".").pop() || "").toLowerCase();
+        const allowed = new Set([
+          "pdf", "docx", "xlsx", "pptx", "md", "markdown", "txt"
+        ]);
+        if (!allowed.has(extension) || file.size > 10 * 1024 * 1024) {
+          updateKnowledgeUploadFileDisplay(null);
+          toast(t("knowledgeUploadFileInvalid"), "danger");
+          return;
+        }
+        $("knowledge-upload-file-name").textContent = file.name;
+        $("knowledge-upload-file-meta").textContent =
+          `${compactFileSize(file.size)} · ${humanize(
+            (file.name.split(".").pop() || "").toUpperCase()
+          )}`;
+        selected.classList.remove("d-none");
+        copy.classList.add("d-none");
+        if (!$("knowledge-source-upload-name").value.trim()) {
+          $("knowledge-source-upload-name").value =
+            file.name.replace(/\.[^.]+$/, "");
+        }
+      }
+      function compactFileSize(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+        const units = ["B", "KB", "MB", "GB"];
+        const index = Math.min(
+          Math.floor(Math.log(bytes) / Math.log(1024)),
+          units.length - 1
+        );
+        return `${new Intl.NumberFormat(locale(), {
+          maximumFractionDigits: 1,
+        }).format(bytes / (1024 ** index))} ${units[index]}`;
+      }
+      function uploadKnowledgeSource(request, onProgress) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open(
+            "POST",
+            appendSession(`${apiBase}/knowledge-sources/upload`),
+            true
+          );
+          xhr.setRequestHeader("Accept", "application/json");
+          xhr.setRequestHeader("X-Dashboard-Role", state.role);
+          xhr.upload.addEventListener("progress", event => {
+            if (event.lengthComputable) {
+              onProgress(event.loaded / event.total * 100);
+            }
+          });
+          xhr.addEventListener("load", () => {
+            let payload = {};
+            try { payload = JSON.parse(xhr.responseText || "{}"); } catch {}
+            if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+            else reject(new Error(payload.detail || t("requestFailed", {
+              status: xhr.status
+            })));
+          });
+          xhr.addEventListener("error", () =>
+            reject(new Error(t("uploadConnectionFailed")))
+          );
+          xhr.addEventListener("abort", () =>
+            reject(new Error(t("uploadCancelled")))
+          );
+          xhr.send(request);
+        });
+      }
       async function submitKnowledgeSourceUpload(event) {
         event.preventDefault();
         const form = event.currentTarget;
@@ -1530,15 +1622,28 @@
         button.disabled = true;
         button.innerHTML =
           `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("uploadingAndIngesting"))}`;
-        resultBox.className = "alert alert-info mt-3 mb-0";
+        resultBox.className = "knowledge-upload-result is-info mt-3 mb-0";
         resultBox.textContent = t("processingKnowledgeSource");
+        updateKnowledgeUploadProgress(
+          0,
+          "upload",
+          t("uploadTransferring")
+        );
         try {
-          const source = await api(`${apiBase}/knowledge-sources/upload`, {
-            method: "POST",
-            body: request,
+          const source = await uploadKnowledgeSource(request, percent => {
+            updateKnowledgeUploadProgress(
+              Math.min(percent, 100),
+              "upload",
+              t("uploadTransferring")
+            );
           });
+          updateKnowledgeUploadProgress(
+            100,
+            "upload",
+            t("uploadCompleteQueued")
+          );
           const uploadedSource = source.source || source;
-          resultBox.className = "alert alert-info mt-3 mb-0";
+          resultBox.className = "knowledge-upload-result is-info mt-3 mb-0";
           resultBox.textContent = t("knowledgeSourceQueued", {
             name: uploadedSource.name || file.name,
           });
@@ -1550,8 +1655,9 @@
             resultBox
           );
         } catch (error) {
-          resultBox.className = "alert alert-danger mt-3 mb-0";
+          resultBox.className = "knowledge-upload-result is-error mt-3 mb-0";
           resultBox.textContent = error.message;
+          $("knowledge-upload-progress-panel").classList.add("d-none");
         } finally {
           button.disabled = false;
           button.innerHTML =
@@ -1573,6 +1679,11 @@
               try {
                 const status = JSON.parse(event.data);
                 if (status.status === "processing") {
+                  updateKnowledgeUploadProgress(
+                    70,
+                    "embed",
+                    t("embeddingKnowledgeSource")
+                  );
                   resultBox.textContent = t("knowledgeSourceProgress", {
                     name,
                     status: humanize(status.status),
@@ -1601,8 +1712,13 @@
           });
           if (eventResult) {
             const succeeded = eventResult.status === "active";
+            updateKnowledgeUploadProgress(
+              100,
+              "index",
+              t(succeeded ? "indexingComplete" : "ingestionFailed")
+            );
             resultBox.className =
-              `alert ${succeeded ? "alert-success" : "alert-danger"} mt-3 mb-0`;
+              `knowledge-upload-result ${succeeded ? "is-success" : "is-error"} mt-3 mb-0`;
             resultBox.textContent = succeeded
               ? t("knowledgeSourceUploaded", {
                   name,
@@ -1626,8 +1742,13 @@
             );
             if (terminal.has(status.status)) {
               const succeeded = status.status === "active";
+              updateKnowledgeUploadProgress(
+                100,
+                "index",
+                t(succeeded ? "indexingComplete" : "ingestionFailed")
+              );
               resultBox.className =
-                `alert ${succeeded ? "alert-success" : "alert-danger"} mt-3 mb-0`;
+                `knowledge-upload-result ${succeeded ? "is-success" : "is-error"} mt-3 mb-0`;
               resultBox.textContent = succeeded
                 ? t("knowledgeSourceUploaded", {
                     name,
@@ -1646,15 +1767,24 @@
               status: humanize(status.status),
               progress: compactNumber(status.work_run?.progress || 0),
             });
+            updateKnowledgeUploadProgress(
+              Math.max(
+                35,
+                Number(status.work_run?.progress || 0)
+              ),
+              "embed",
+              t("embeddingKnowledgeSource")
+            );
           } catch (error) {
-            resultBox.className = "alert alert-warning mt-3 mb-0";
+            resultBox.className =
+              "knowledge-upload-result is-warning mt-3 mb-0";
             resultBox.textContent = t("knowledgeSourceStatusUnavailable", {
               message: error.message,
             });
           }
           await new Promise(resolve => setTimeout(resolve, 2000));
         }
-        resultBox.className = "alert alert-warning mt-3 mb-0";
+        resultBox.className = "knowledge-upload-result is-warning mt-3 mb-0";
         resultBox.textContent = t("knowledgeSourceStillProcessing", {name});
       }
       function downloadImportTemplate() {
@@ -3644,10 +3774,31 @@
       );
       $("knowledge-source-upload-file").addEventListener("change", event => {
         const file = event.target.files[0];
-        if (file && !$("knowledge-source-upload-name").value.trim()) {
-          $("knowledge-source-upload-name").value =
-            file.name.replace(/\.[^.]+$/, "");
-        }
+        updateKnowledgeUploadFileDisplay(file || null);
+      });
+      $("knowledge-upload-clear-file").addEventListener("click", () => {
+        updateKnowledgeUploadFileDisplay(null);
+        $("knowledge-source-upload-file").focus();
+      });
+      ["dragenter", "dragover"].forEach(type =>
+        $("knowledge-upload-dropzone").addEventListener(type, event => {
+          event.preventDefault();
+          $("knowledge-upload-dropzone").classList.add("is-dragging");
+        })
+      );
+      ["dragleave", "drop"].forEach(type =>
+        $("knowledge-upload-dropzone").addEventListener(type, event => {
+          event.preventDefault();
+          $("knowledge-upload-dropzone").classList.remove("is-dragging");
+        })
+      );
+      $("knowledge-upload-dropzone").addEventListener("drop", event => {
+        const file = event.dataTransfer?.files?.[0];
+        if (!file) return;
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        $("knowledge-source-upload-file").files = transfer.files;
+        updateKnowledgeUploadFileDisplay(file);
       });
       $("record-delete-form").addEventListener(
         "submit",

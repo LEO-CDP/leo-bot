@@ -774,6 +774,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="import-records"' in response.text
     assert 'id="data-import-modal"' in response.text
     assert 'id="knowledge-source-upload-modal"' in response.text
+    assert 'id="knowledge-upload-progress-panel"' in response.text
+    assert 'data-upload-step="upload"' in response.text
+    assert 'data-upload-step="extract"' in response.text
+    assert 'data-upload-step="embed"' in response.text
+    assert 'data-upload-step="index"' in response.text
+    assert 'id="knowledge-upload-dropzone"' in response.text
     assert 'id="record-delete-modal"' in response.text
     assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
@@ -806,6 +812,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "openRecordEditor" in dashboard_js
     assert "openDataImport" in dashboard_js
     assert "openKnowledgeSourceUpload" in dashboard_js
+    assert "uploadKnowledgeSource" in dashboard_js
+    assert "XMLHttpRequest" in dashboard_js
+    assert "updateKnowledgeUploadProgress" in dashboard_js
     assert '"knowledge-sources": {' in dashboard_js
     assert "openRecordDeleteModal" in dashboard_js
     assert "editRecordAction" in dashboard_js
