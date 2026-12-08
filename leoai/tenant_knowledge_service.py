@@ -1068,9 +1068,13 @@ class TenantKnowledgeService:
             if (
                 action == GovernanceAction.APPROVE
                 and current["user_id"] == identity.subject
+                and not any(
+                    normalize_executive_role(role) in {"CEO", "Director"}
+                    for role in identity.roles
+                )
             ):
                 raise TenantKnowledgeValidationError(
-                    "A source creator cannot approve their own source."
+                    "Only a CEO or Director can approve their own source."
                 )
             approval_status = target
             if target == "approved":

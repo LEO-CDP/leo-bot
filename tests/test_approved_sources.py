@@ -11,7 +11,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
-from leoai.tenant_knowledge_errors import TenantKnowledgeConflictError
+from leoai.tenant_knowledge_errors import (
+    TenantKnowledgeConflictError,
+    TenantKnowledgeValidationError,
+)
 from leoai.tenant_knowledge_models import (
     GovernanceAction,
     KnowledgeSourceCreateRequest,
@@ -572,6 +575,53 @@ def test_ceo_and_director_can_approve_knowledge_source(monkeypatch, role):
     assert captured["identity"].roles == [role]
     assert captured["tenant_invalidated"] is True
     assert captured["places_invalidated"] is True
+
+
+@pytest.mark.parametrize("role", ["CEO", "Director"])
+def test_ceo_and_director_can_approve_own_knowledge_source(role):
+    now = datetime.now(timezone.utc)
+    identity_value = identity(role)
+
+    result = TenantKnowledgeService._next_source_state(
+        identity_value,
+        {
+            "user_id": identity_value.subject,
+            "approval_status": "pending_review",
+            "visibility_scope": "internal",
+            "approved_by": None,
+            "approved_at": None,
+            "updated_at": now,
+        },
+        GovernanceAction.APPROVE,
+        None,
+    )
+
+    assert result["approval_status"] == "approved"
+    assert result["approved_by"] == identity_value.subject
+    assert result["approved_at"] is not None
+
+
+def test_sales_cannot_approve_own_knowledge_source():
+    now = datetime.now(timezone.utc)
+    identity_value = identity("Sales")
+
+    with pytest.raises(
+        TenantKnowledgeValidationError,
+        match="Only a CEO or Director",
+    ):
+        TenantKnowledgeService._next_source_state(
+            identity_value,
+            {
+                "user_id": identity_value.subject,
+                "approval_status": "pending_review",
+                "visibility_scope": "internal",
+                "approved_by": None,
+                "approved_at": None,
+                "updated_at": now,
+            },
+            GovernanceAction.APPROVE,
+            None,
+        )
 
 
 def test_sales_cannot_approve_knowledge_source():
