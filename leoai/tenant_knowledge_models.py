@@ -1,9 +1,17 @@
 from datetime import date, datetime
 from enum import Enum
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import (
     ARRAY,
     Boolean,
@@ -574,7 +582,319 @@ class CustomerProfileDetail(BaseModel):
     recent_activity: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class CustomerProfileUpdateRequest(BaseModel):
+class DataManagementModel(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_tenant_id(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "tenant_id" in value:
+            raise ValueError("tenant_id cannot be supplied.")
+        return value
+
+
+class LegalEntityCreateRequest(DataManagementModel):
+    legal_entity_code: str = Field(min_length=1, max_length=100)
+    legal_name: str = Field(min_length=1)
+    trading_name: str | None = None
+    registration_number: str | None = Field(default=None, max_length=100)
+    tax_code: str | None = Field(default=None, max_length=100)
+    country: str = Field(default="VN", min_length=1, max_length=100)
+    timezone: str = Field(
+        default="Asia/Ho_Chi_Minh", min_length=1, max_length=100
+    )
+    default_currency: str = Field(default="VND", min_length=3, max_length=10)
+    parent_legal_entity_code: str | None = Field(default=None, max_length=100)
+    status: LegalEntityStatus = LegalEntityStatus.ACTIVE
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_parent(self):
+        if self.parent_legal_entity_code == self.legal_entity_code:
+            raise ValueError(
+                "A legal entity cannot reference itself as its parent."
+            )
+        return self
+
+
+class LegalEntityUpdateRequest(DataManagementModel):
+    legal_entity_code: str | None = Field(default=None, min_length=1, max_length=100)
+    legal_name: str | None = Field(default=None, min_length=1)
+    trading_name: str | None = None
+    registration_number: str | None = Field(default=None, max_length=100)
+    tax_code: str | None = Field(default=None, max_length=100)
+    country: str | None = Field(default=None, min_length=1, max_length=100)
+    timezone: str | None = Field(default=None, min_length=1, max_length=100)
+    default_currency: str | None = Field(
+        default=None, min_length=3, max_length=10
+    )
+    parent_legal_entity_code: str | None = Field(default=None, max_length=100)
+    status: LegalEntityStatus | None = None
+    metadata: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one legal entity field is required.")
+        required = {
+            "legal_entity_code",
+            "legal_name",
+            "country",
+            "timezone",
+            "default_currency",
+            "status",
+        } & self.model_fields_set
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required legal entity fields cannot be null.")
+        return self
+
+
+class ProjectCreateRequest(DataManagementModel):
+    project_code: str = Field(min_length=1, max_length=100)
+    legal_entity_code: str | None = Field(default=None, max_length=100)
+    name: str = Field(min_length=1)
+    project_type: str | None = Field(default=None, max_length=50)
+    status: ProjectStatus = ProjectStatus.DRAFT
+    address: str | None = None
+    district: str | None = None
+    city: str | None = None
+    region_id: str | None = None
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
+    description: str | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    sales_approval_status: SalesApprovalStatus = SalesApprovalStatus.DRAFT
+    published_at: datetime | None = None
+    source_system: str | None = None
+    source_record_id: str | None = None
+    source_updated_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_coordinates(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together.")
+        return self
+
+
+class ProjectUpdateRequest(DataManagementModel):
+    project_code: str | None = Field(default=None, min_length=1, max_length=100)
+    legal_entity_code: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, min_length=1)
+    project_type: str | None = Field(default=None, max_length=50)
+    status: ProjectStatus | None = None
+    address: str | None = None
+    district: str | None = None
+    city: str | None = None
+    region_id: str | None = None
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
+    description: str | None = None
+    attributes: dict[str, Any] | None = None
+    sales_approval_status: SalesApprovalStatus | None = None
+    published_at: datetime | None = None
+    source_system: str | None = None
+    source_record_id: str | None = None
+    source_updated_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one project field is required.")
+        required = {
+            "project_code",
+            "name",
+            "status",
+            "sales_approval_status",
+        } & self.model_fields_set
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required project fields cannot be null.")
+        coordinate_fields = {"latitude", "longitude"} & self.model_fields_set
+        if coordinate_fields and len(coordinate_fields) != 2:
+            raise ValueError("latitude and longitude must be updated together.")
+        return self
+
+
+class UnitCreateRequest(DataManagementModel):
+    project_id: UUID
+    unit_code: str = Field(min_length=1, max_length=100)
+    block_code: str | None = Field(default=None, max_length=50)
+    floor_number: int | None = None
+    unit_type: str | None = Field(default=None, max_length=50)
+    bedroom_count: int | None = Field(default=None, ge=0, le=32767)
+    bathroom_count: int | None = Field(default=None, ge=0, le=32767)
+    net_area_m2: Decimal | None = Field(default=None, gt=0)
+    gross_area_m2: Decimal | None = Field(default=None, gt=0)
+    orientation: str | None = None
+    view_description: str | None = None
+    list_price: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="VND", min_length=3, max_length=10)
+    price_version: int = Field(default=1, ge=1)
+    inventory_status: UnitInventoryStatus = UnitInventoryStatus.DRAFT
+    status_as_of: datetime = Field(
+        default_factory=lambda: datetime.now().astimezone()
+    )
+    is_public: bool = False
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    source_system: str | None = None
+    source_record_id: str | None = None
+    source_updated_at: datetime | None = None
+
+
+class UnitUpdateRequest(DataManagementModel):
+    expected_version: int = Field(
+        ge=1, validation_alias=AliasChoices("expected_version", "version")
+    )
+    project_id: UUID | None = None
+    unit_code: str | None = Field(default=None, min_length=1, max_length=100)
+    block_code: str | None = Field(default=None, max_length=50)
+    floor_number: int | None = None
+    unit_type: str | None = Field(default=None, max_length=50)
+    bedroom_count: int | None = Field(default=None, ge=0, le=32767)
+    bathroom_count: int | None = Field(default=None, ge=0, le=32767)
+    net_area_m2: Decimal | None = Field(default=None, gt=0)
+    gross_area_m2: Decimal | None = Field(default=None, gt=0)
+    orientation: str | None = None
+    view_description: str | None = None
+    list_price: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=10)
+    price_version: int | None = Field(default=None, ge=1)
+    inventory_status: UnitInventoryStatus | None = None
+    status_as_of: datetime | None = None
+    is_public: bool | None = None
+    attributes: dict[str, Any] | None = None
+    source_system: str | None = None
+    source_record_id: str | None = None
+    source_updated_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if self.model_fields_set <= {"expected_version"}:
+            raise ValueError("At least one unit field is required.")
+        required = {
+            "project_id",
+            "unit_code",
+            "currency",
+            "price_version",
+            "inventory_status",
+            "status_as_of",
+            "is_public",
+        } & self.model_fields_set
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required unit fields cannot be null.")
+        return self
+
+
+class OpportunityCreateRequest(DataManagementModel):
+    project_id: UUID | None = None
+    opportunity_code: str = Field(min_length=1, max_length=100)
+    legal_entity_code: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1)
+    address: str = Field(min_length=1)
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
+    land_area_m2: Decimal | None = Field(default=None, gt=0)
+    asking_price: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="VND", min_length=3, max_length=10)
+    owner_subject: str = Field(min_length=1)
+    owner_unit: str = Field(min_length=1)
+    status: OpportunityStatus = OpportunityStatus.NEW
+    verification_status: OpportunityVerificationStatus = (
+        OpportunityVerificationStatus.UNVERIFIED
+    )
+    source_system: str | None = None
+    source_record_id: str | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_coordinates(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together.")
+        return self
+
+
+class OpportunityUpdateRequest(DataManagementModel):
+    project_id: UUID | None = None
+    opportunity_code: str | None = Field(
+        default=None, min_length=1, max_length=100
+    )
+    legal_entity_code: str | None = Field(
+        default=None, min_length=1, max_length=100
+    )
+    name: str | None = Field(default=None, min_length=1)
+    address: str | None = Field(default=None, min_length=1)
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
+    land_area_m2: Decimal | None = Field(default=None, gt=0)
+    asking_price: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=10)
+    owner_subject: str | None = Field(default=None, min_length=1)
+    owner_unit: str | None = Field(default=None, min_length=1)
+    status: OpportunityStatus | None = None
+    verification_status: OpportunityVerificationStatus | None = None
+    source_system: str | None = None
+    source_record_id: str | None = None
+    attributes: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one opportunity field is required.")
+        required = {
+            "opportunity_code",
+            "legal_entity_code",
+            "name",
+            "address",
+            "currency",
+            "owner_subject",
+            "owner_unit",
+            "status",
+            "verification_status",
+        } & self.model_fields_set
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required opportunity fields cannot be null.")
+        coordinate_fields = {"latitude", "longitude"} & self.model_fields_set
+        if coordinate_fields and len(coordinate_fields) != 2:
+            raise ValueError("latitude and longitude must be updated together.")
+        return self
+
+
+class CustomerProfileCreateRequest(DataManagementModel):
+    cdp_profile_id: str = Field(min_length=1, max_length=50)
+    full_name: str | None = Field(default=None, max_length=255)
+    email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    age: int | None = Field(default=None, ge=0, le=130)
+    gender: str | None = Field(default=None, max_length=50)
+    preferred_language: str | None = Field(default=None, max_length=20)
+    profile_kind: Literal[
+        "customer", "lead", "partner", "employee", "anonymous"
+    ] = "customer"
+    profile_status: Literal[
+        "active", "inactive", "archived", "blocked"
+    ] = "active"
+    last_contact_at: datetime | None = None
+    data_classification: Literal[
+        "public", "internal", "confidential", "restricted"
+    ] = "confidential"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("cdp_profile_id")
+    @classmethod
+    def normalize_profile_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("cdp_profile_id must not be blank.")
+        return value.strip()
+
+
+class CustomerProfileUpdateRequest(DataManagementModel):
+    cdp_profile_id: str | None = Field(
+        default=None, exclude=True, max_length=50
+    )
     full_name: str | None = Field(default=None, max_length=255)
     email: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=100)
@@ -588,16 +908,35 @@ class CustomerProfileUpdateRequest(BaseModel):
     profile_status: Literal[
         "active", "inactive", "archived", "blocked"
     ] | None = None
+    last_contact_at: datetime | None = None
+    data_classification: Literal[
+        "public", "internal", "confidential", "restricted"
+    ] | None = None
+    metadata: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def require_update(self):
-        if not self.model_fields_set:
+        effective_fields = self.model_fields_set - {"cdp_profile_id"}
+        if not effective_fields:
             raise ValueError("At least one profile field is required.")
+        required = {
+            "profile_kind",
+            "profile_status",
+            "data_classification",
+        } & effective_fields
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required customer profile fields cannot be null.")
         return self
 
 
 class CustomerProfileDeleteRequest(BaseModel):
     confirmation: Literal["delete"]
+
+
+class DataImportResult(BaseModel):
+    resource: str
+    imported: int
+    items: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class LegalEntityRelationshipSummary(BaseModel):
@@ -648,7 +987,22 @@ def default_executive_permissions(
             and (
                 (entity == "knowledge-sources" and role in {"CEO", "Director"})
                 or (entity == "surveys" and role in {"CEO", "Director"})
-                or (entity == "customer-profiles" and role == "CEO")
+                or (
+                    entity == "legal-entities"
+                    and role == "CEO"
+                )
+                or (
+                    entity in {"projects", "units"}
+                    and role in {"CEO", "Director", "Sales"}
+                )
+                or (
+                    entity == "opportunities"
+                    and role in {"CEO", "Director"}
+                )
+                or (
+                    entity == "customer-profiles"
+                    and role in {"CEO", "Director", "Sales"}
+                )
                 or (entity == "user-management" and role == "CEO")
             )
         )
@@ -663,7 +1017,16 @@ def normalize_executive_permissions(
     role: ExecutiveRole,
     permissions: dict[str, dict[str, bool]] | None,
 ) -> dict[str, dict[str, bool]]:
-    normalized = default_executive_permissions(role)
+    defaults = default_executive_permissions(role)
+    normalized = {entity: dict(actions) for entity, actions in defaults.items()}
+    legacy_permission_payload = (
+        isinstance(permissions, dict)
+        and "customer-profiles" not in permissions
+        and all(
+            permissions.get(entity, {}).get("manage") is False
+            for entity in ("legal-entities", "projects", "units", "opportunities")
+        )
+    )
     for entity, actions in (permissions or {}).items():
         if entity not in EXECUTIVE_PERMISSION_ENTITIES:
             raise ValueError(f"Unknown dashboard permission entity: {entity}.")
@@ -671,6 +1034,13 @@ def normalize_executive_permissions(
             raise ValueError(f"Permissions for {entity} must be an object.")
         view = bool(actions.get("view", normalized[entity]["view"]))
         manage = bool(actions.get("manage", normalized[entity]["manage"]))
+        if legacy_permission_payload and entity in {
+            "legal-entities",
+            "projects",
+            "units",
+            "opportunities",
+        }:
+            manage = defaults[entity]["manage"]
         normalized[entity] = {
             "view": view,
             "manage": manage and view,

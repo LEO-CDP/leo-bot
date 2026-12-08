@@ -1,5 +1,7 @@
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import logging
 import re
@@ -7,7 +9,10 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Mapping, cast
 from uuid import UUID
 
+from openpyxl import load_workbook
+from pydantic import BaseModel, ValidationError
 from redis.exceptions import RedisError
+from sqlalchemy.exc import IntegrityError
 from uuid6 import uuid7
 
 from leoai.ai_core import AIClient, get_embedding_model
@@ -24,7 +29,10 @@ from leoai.tenant_knowledge_errors import (
 from leoai.tenant_knowledge_models import (
     AuditEventSummary,
     CustomerProfileDetail,
+    CustomerProfileCreateRequest,
     CustomerProfilePage,
+    CustomerProfileUpdateRequest,
+    DataImportResult,
     EnterpriseAgentType,
     EnterpriseChatEvidence,
     EnterpriseChatResponse,
@@ -33,14 +41,22 @@ from leoai.tenant_knowledge_models import (
     GovernanceAction,
     InvestmentOpportunityDetail,
     InvestmentPipelineWorkspace,
+    LegalEntityCreateRequest,
+    LegalEntityUpdateRequest,
     KnowledgeGovernanceSummary,
     PaginatedRecords,
+    OpportunityCreateRequest,
+    OpportunityUpdateRequest,
     ProjectPerformanceWorkspace,
     ProjectCustomerProfilePage,
+    ProjectCreateRequest,
+    ProjectUpdateRequest,
     LegalEntityRelationshipSummary,
     TenantCounts,
     TenantIdentity,
     TenantOverview,
+    UnitCreateRequest,
+    UnitUpdateRequest,
     normalize_executive_role,
     identity_can_access,
 )
@@ -73,6 +89,154 @@ def _tenant(identity: TenantIdentity) -> str:
 def _hash_record(value: Any) -> str:
     payload = json.dumps(value, default=str, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+CREATE_MODELS: dict[str, type[BaseModel]] = {
+    "legal-entities": LegalEntityCreateRequest,
+    "projects": ProjectCreateRequest,
+    "units": UnitCreateRequest,
+    "opportunities": OpportunityCreateRequest,
+}
+UPDATE_MODELS: dict[str, type[BaseModel]] = {
+    "legal-entities": LegalEntityUpdateRequest,
+    "projects": ProjectUpdateRequest,
+    "units": UnitUpdateRequest,
+    "opportunities": OpportunityUpdateRequest,
+}
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
+MAX_IMPORT_ROWS = 1000
+
+
+def _parse_import_content(
+    filename: str,
+    content: bytes,
+) -> list[dict[str, Any]]:
+    if len(content) > MAX_IMPORT_BYTES:
+        raise TenantKnowledgeValidationError(
+            "Import file must be no larger than 5 MB."
+        )
+    suffix = filename.rsplit(".", 1)[-1].casefold() if "." in filename else ""
+    if suffix == "csv":
+        try:
+            decoded = content.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise TenantKnowledgeValidationError(
+                "CSV files must use UTF-8 encoding."
+            ) from exc
+        reader = csv.DictReader(io.StringIO(decoded))
+        if not reader.fieldnames:
+            raise TenantKnowledgeValidationError(
+                "The import file does not contain a header row."
+            )
+        raw_rows = list(reader)
+    elif suffix == "xlsx":
+        try:
+            workbook = load_workbook(
+                io.BytesIO(content), read_only=True, data_only=True
+            )
+            sheet = workbook.active
+            values = sheet.iter_rows(values_only=True)
+            header_values = next(values, ())
+            headers = [
+                str(value).strip() if value is not None else ""
+                for value in header_values
+            ]
+            if not any(headers):
+                raise TenantKnowledgeValidationError(
+                    "The import file does not contain a header row."
+                )
+            raw_rows = [
+                {
+                    header: row[index] if index < len(row) else None
+                    for index, header in enumerate(headers)
+                    if header
+                }
+                for row in values
+            ]
+        except TenantKnowledgeValidationError:
+            raise
+        except Exception as exc:
+            raise TenantKnowledgeValidationError(
+                "The Excel file is invalid or unreadable."
+            ) from exc
+    else:
+        raise TenantKnowledgeValidationError(
+            "Import file must be a CSV or .xlsx spreadsheet."
+        )
+
+    rows: list[dict[str, Any]] = []
+    for row in raw_rows:
+        normalized = {
+            str(key).strip().replace("-", "_").replace(" ", "_"): value
+            for key, value in row.items()
+            if key is not None and str(key).strip()
+        }
+        if not normalized or all(
+            value is None or (isinstance(value, str) and not value.strip())
+            for value in normalized.values()
+        ):
+            continue
+        for field in ("attributes", "metadata"):
+            value = normalized.get(field)
+            if isinstance(value, str) and value.strip():
+                try:
+                    normalized[field] = json.loads(value)
+                except json.JSONDecodeError as exc:
+                    raise TenantKnowledgeValidationError(
+                        f"Import field '{field}' must contain valid JSON."
+                    ) from exc
+            elif isinstance(value, str):
+                normalized[field] = None
+        normalized = {
+            key: None
+            if isinstance(value, str) and not value.strip()
+            else value.strip()
+            if isinstance(value, str)
+            else value
+            for key, value in normalized.items()
+        }
+        rows.append(normalized)
+        if len(rows) > MAX_IMPORT_ROWS:
+            raise TenantKnowledgeValidationError(
+                f"Import is limited to {MAX_IMPORT_ROWS} rows."
+            )
+    if not rows:
+        raise TenantKnowledgeValidationError(
+            "The import file does not contain any records."
+        )
+    return rows
+
+
+def _validate_import_rows(
+    model: type[BaseModel],
+    rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    validated: list[dict[str, Any]] = []
+    for row_number, values in enumerate(rows, start=2):
+        normalized_values = dict(values)
+        for field in ("attributes", "metadata"):
+            if normalized_values.get(field) is None:
+                normalized_values.pop(field, None)
+        try:
+            validated.append(
+                model.model_validate(normalized_values).model_dump(mode="python")
+            )
+        except ValidationError as exc:
+            message = exc.errors(include_url=False)[0]["msg"]
+            raise TenantKnowledgeValidationError(
+                f"Row {row_number}: {message}"
+            ) from exc
+    return validated
+
+
+def _validate_model(
+    model: type[BaseModel], values: Mapping[str, Any]
+) -> BaseModel:
+    try:
+        return model.model_validate(values)
+    except ValidationError as exc:
+        message = exc.errors(include_url=False)[0]["msg"]
+        raise TenantKnowledgeValidationError(message) from exc
 
 
 class TenantKnowledgeService:
@@ -190,6 +354,107 @@ class TenantKnowledgeService:
             raise TenantKnowledgeNotFoundError("Record not found.")
         return _row_dict(record)
 
+    async def create_record(
+        self,
+        identity: TenantIdentity,
+        resource: str,
+        values: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        model = CREATE_MODELS.get(resource)
+        if model is None:
+            raise TenantKnowledgeValidationError(
+                f"Resource '{resource}' is not manageable."
+            )
+        payload = _validate_model(model, values).model_dump(mode="python")
+        try:
+            row = await self.repository.create_record(
+                _tenant(identity), resource, payload, identity.subject
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "A record with the same unique value already exists."
+            ) from exc
+        return _row_dict(row)
+
+    async def update_record(
+        self,
+        identity: TenantIdentity,
+        resource: str,
+        record_id: UUID,
+        values: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        model = UPDATE_MODELS.get(resource)
+        if model is None:
+            raise TenantKnowledgeValidationError(
+                f"Resource '{resource}' is not manageable."
+            )
+        payload = _validate_model(model, values).model_dump(
+            mode="python", exclude_unset=True
+        )
+        expected_version = payload.pop("expected_version", None)
+        try:
+            row = await self.repository.update_record(
+                _tenant(identity),
+                resource,
+                record_id,
+                payload,
+                identity.subject,
+                expected_version=expected_version,
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "The update conflicts with a unique or referenced record."
+            ) from exc
+        return _row_dict(row)
+
+    async def delete_record(
+        self,
+        identity: TenantIdentity,
+        resource: str,
+        record_id: UUID,
+    ) -> None:
+        if resource not in CREATE_MODELS:
+            raise TenantKnowledgeValidationError(
+                f"Resource '{resource}' is not manageable."
+            )
+        try:
+            await self.repository.delete_record(
+                _tenant(identity), resource, record_id, identity.subject
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "The record is referenced and cannot be deleted."
+            ) from exc
+
+    async def import_records(
+        self,
+        identity: TenantIdentity,
+        resource: str,
+        filename: str,
+        content: bytes,
+    ) -> DataImportResult:
+        model = CREATE_MODELS.get(resource)
+        if model is None:
+            raise TenantKnowledgeValidationError(
+                f"Resource '{resource}' cannot be imported."
+            )
+        values = _validate_import_rows(
+            model, _parse_import_content(filename, content)
+        )
+        try:
+            rows = await self.repository.import_records(
+                _tenant(identity), resource, values, identity.subject
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "The import conflicts with an existing unique record."
+            ) from exc
+        return DataImportResult(
+            resource=resource,
+            imported=len(rows),
+            items=[_row_dict(row) for row in rows],
+        )
+
     async def executive_brief(
         self, identity: TenantIdentity
     ) -> ExecutiveBriefWorkspace:
@@ -300,9 +565,20 @@ class TenantKnowledgeService:
         cdp_profile_id: str,
         updates: Mapping[str, Any],
     ) -> dict[str, Any]:
-        result = await self.repository.update_customer_profile(
-            _tenant(identity), cdp_profile_id, updates
-        )
+        values = _validate_model(
+            CustomerProfileUpdateRequest, updates
+        ).model_dump(mode="python", exclude_unset=True)
+        try:
+            result = await self.repository.update_customer_profile(
+                _tenant(identity),
+                cdp_profile_id,
+                values,
+                identity.subject,
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "The customer profile could not be updated."
+            ) from exc
         if result is None:
             raise TenantKnowledgeNotFoundError("Customer profile not found.")
         return _row_dict(result)
@@ -313,10 +589,52 @@ class TenantKnowledgeService:
         cdp_profile_id: str,
     ) -> None:
         deleted = await self.repository.delete_customer_profile(
-            _tenant(identity), cdp_profile_id
+            _tenant(identity), cdp_profile_id, identity.subject
         )
         if not deleted:
             raise TenantKnowledgeNotFoundError("Customer profile not found.")
+
+    async def create_customer_profile(
+        self,
+        identity: TenantIdentity,
+        values: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        payload = _validate_model(
+            CustomerProfileCreateRequest, values
+        ).model_dump(mode="python")
+        try:
+            row = await self.repository.create_customer_profile(
+                _tenant(identity), payload, identity.subject
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "A customer profile with this ID already exists."
+            ) from exc
+        return _row_dict(row)
+
+    async def import_customer_profiles(
+        self,
+        identity: TenantIdentity,
+        filename: str,
+        content: bytes,
+    ) -> DataImportResult:
+        values = _validate_import_rows(
+            CustomerProfileCreateRequest,
+            _parse_import_content(filename, content),
+        )
+        try:
+            rows = await self.repository.import_customer_profiles(
+                _tenant(identity), values, identity.subject
+            )
+        except IntegrityError as exc:
+            raise TenantKnowledgeConflictError(
+                "The import conflicts with an existing customer profile."
+            ) from exc
+        return DataImportResult(
+            resource="customer-profiles",
+            imported=len(rows),
+            items=[_row_dict(row) for row in rows],
+        )
 
     async def legal_entity_relationships(
         self,

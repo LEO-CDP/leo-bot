@@ -26,9 +26,17 @@
           One profile directory for customers, leads, partners, employees and anonymous visitors.
         </p>
       </div>
-      <button id="customer-profiles-refresh" class="btn btn-outline-secondary btn-sm" type="button">
-        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
-      </button>
+      <div class="d-flex flex-wrap justify-content-end gap-2">
+        <button id="customer-profiles-import" class="btn btn-outline-primary btn-sm d-none" type="button">
+          <i class="bi bi-upload me-1" aria-hidden="true"></i><span data-i18n="importData">Import</span>
+        </button>
+        <button id="customer-profiles-new" class="btn btn-primary btn-sm d-none" type="button">
+          <i class="bi bi-person-plus me-1" aria-hidden="true"></i><span data-i18n="addProfile">Add profile</span>
+        </button>
+        <button id="customer-profiles-refresh" class="btn btn-outline-secondary btn-sm" type="button">
+          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
+        </button>
+      </div>
     </div>
     <div class="panel-body">
       <form id="customer-profiles-filter-form" class="customer-profiles-toolbar">

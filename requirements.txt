@@ -3,6 +3,7 @@
 # Web application
 fastapi
 fastapi-keycloak
+python-multipart
 uvicorn[standard]
 httpx
 jinja2
@@ -34,6 +35,7 @@ python-arango
 uuid6
 redis
 numpy
+openpyxl
 
 # GraphQL and Dagster
 dagster-webserver>=1.13.25,<2

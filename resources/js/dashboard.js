@@ -76,11 +76,14 @@
           selectedId: null,
           detail: null,
         },
+        recordDetail: null,
+        recordEditorMode: "view",
         language: storedLanguage(),
         role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
       };
       let listController;
       let customerProfilesController;
+      let importContext = null;
       const roleCapabilities = {
         CEO: {
           views: [
@@ -133,7 +136,11 @@
           const manage = view && (
             (entity === "knowledge-sources" && ["CEO", "Director"].includes(role))
             || (entity === "surveys" && ["CEO", "Director"].includes(role))
-            || (entity === "customer-profiles" && role === "CEO")
+            || (entity === "legal-entities" && role === "CEO")
+            || (entity === "projects" && ["CEO", "Director", "Sales"].includes(role))
+            || (entity === "units" && ["CEO", "Director", "Sales"].includes(role))
+            || (entity === "opportunities" && ["CEO", "Director"].includes(role))
+            || (entity === "customer-profiles" && ["CEO", "Director"].includes(role))
             || (entity === "user-management" && role === "CEO")
           );
           return [entity, {view, manage}];
@@ -159,8 +166,10 @@
         }[agent]) : false);
       const canManageKnowledge = () =>
         effectivePermissions()["knowledge-sources"]?.manage === true;
-      const canDeleteCustomerProfiles = () =>
+      const canManageCustomerProfiles = () =>
         effectivePermissions()["customer-profiles"]?.manage === true;
+      const canManageCurrentView = () =>
+        effectivePermissions()[state.view]?.manage === true;
       const executiveConfig = {
         "executive-brief": {
           endpoint: "/executive/brief",
@@ -240,6 +249,109 @@
           filters: [["status","status",["queued","running","needs_input","ready_for_review","failed","cancelled","completed","superseded"]]]
         }
       };
+      const managementConfig = {
+        "legal-entities": {
+          fields: [
+            ["legal_entity_code", "code", "text", true],
+            ["legal_name", "legalName", "text", true],
+            ["trading_name", "tradingName", "text"],
+            ["registration_number", "registrationNumber", "text"],
+            ["tax_code", "taxId", "text"],
+            ["country", "country", "text", true, "Vietnam"],
+            ["timezone", "timezone", "text", true, "Asia/Ho_Chi_Minh"],
+            ["default_currency", "currency", "text", true, "VND"],
+            ["parent_legal_entity_code", "parent", "relation"],
+            ["status", "status", "select", true, "active", ["active", "inactive", "merged", "archived"]],
+            ["metadata", "metadata", "json"],
+          ],
+          relation: "legal-entities",
+          relationValue: "legal_entity_code",
+          relationLabel: "legal_name",
+        },
+        "projects": {
+          fields: [
+            ["project_code", "code", "text", true],
+            ["name", "project", "text", true],
+            ["legal_entity_code", "legalEntity", "relation"],
+            ["project_type", "type", "text"],
+            ["status", "status", "select", true, "draft", ["draft", "planning", "selling", "under_review", "completed", "archived"]],
+            ["sales_approval_status", "salesApproval", "select", true, "draft", ["draft", "pending_review", "approved", "suspended", "withdrawn"]],
+            ["address", "address", "textarea"],
+            ["district", "district", "text"],
+            ["city", "city", "text"],
+            ["region_id", "region", "text"],
+            ["latitude", "latitude", "number"],
+            ["longitude", "longitude", "number"],
+            ["description", "description", "textarea"],
+            ["published_at", "publishedAt", "datetime"],
+            ["source_system", "source", "text"],
+            ["source_record_id", "sourceRecord", "text"],
+            ["source_updated_at", "sourceUpdated", "datetime"],
+            ["attributes", "attributes", "json"],
+          ],
+        },
+        "units": {
+          fields: [
+            ["unit_code", "unit", "text", true],
+            ["project_id", "project", "relation", true],
+            ["block_code", "block", "text"],
+            ["floor_number", "floor", "number"],
+            ["unit_type", "type", "text"],
+            ["bedroom_count", "bedrooms", "number"],
+            ["bathroom_count", "bathrooms", "number"],
+            ["net_area_m2", "netArea", "number"],
+            ["gross_area_m2", "grossArea", "number"],
+            ["orientation", "orientation", "text"],
+            ["view_description", "view", "text"],
+            ["list_price", "listPrice", "number"],
+            ["currency", "currency", "text", true, "VND"],
+            ["price_version", "priceVersion", "number", false, 1],
+            ["inventory_status", "inventory", "select", true, "draft", ["draft", "available", "hold", "reserved", "booking", "contracted", "sold", "blocked", "withdrawn"]],
+            ["status_as_of", "statusAsOf", "datetime", true],
+            ["is_public", "publicEligibility", "boolean"],
+            ["source_system", "source", "text"],
+            ["source_record_id", "sourceRecord", "text"],
+            ["source_updated_at", "sourceUpdated", "datetime"],
+            ["attributes", "attributes", "json"],
+          ],
+        },
+        "opportunities": {
+          fields: [
+            ["opportunity_code", "code", "text", true],
+            ["name", "opportunity", "text", true],
+            ["legal_entity_code", "legalEntity", "relation", true],
+            ["project_id", "linkedProject", "relation"],
+            ["address", "address", "textarea", true],
+            ["latitude", "latitude", "number"],
+            ["longitude", "longitude", "number"],
+            ["land_area_m2", "landArea", "number"],
+            ["asking_price", "askingPrice", "number"],
+            ["currency", "currency", "text", true, "VND"],
+            ["owner_subject", "owner", "text", true],
+            ["owner_unit", "ownerUnit", "text", true],
+            ["status", "status", "select", true, "new", ["new", "screening", "needs_input", "ready_for_review", "rejected", "approved", "converted", "archived"]],
+            ["verification_status", "verification", "select", true, "unverified", ["unverified", "partially_verified", "verified", "conflicting", "stale"]],
+            ["source_system", "source", "text"],
+            ["source_record_id", "sourceRecord", "text"],
+            ["attributes", "attributes", "json"],
+          ],
+        },
+      };
+      const customerProfileFields = [
+        ["cdp_profile_id", "profileId", "text", true],
+        ["full_name", "name", "text"],
+        ["email", "email", "email"],
+        ["phone", "phone", "tel"],
+        ["country", "country", "text"],
+        ["age", "age", "number"],
+        ["gender", "gender", "text"],
+        ["preferred_language", "language", "text"],
+        ["profile_kind", "profileKind", "select", true, "customer", ["customer", "lead", "partner", "employee", "anonymous"]],
+        ["profile_status", "status", "select", true, "active", ["active", "inactive", "archived", "blocked"]],
+        ["data_classification", "classification", "select", false, "confidential", ["public", "internal", "confidential", "restricted"]],
+        ["last_contact_at", "lastContact", "datetime"],
+        ["metadata", "profileContext", "json"],
+      ];
 
       const $ = (id) => document.getElementById(id);
       const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
@@ -329,6 +441,7 @@
         document.querySelectorAll("[data-current-user-role]").forEach(element => {
           element.textContent = state.role;
         });
+        syncManagementControls();
         document.querySelectorAll("[data-user-role-option]").forEach(option => {
           const active = option.dataset.userRoleOption === state.role;
           option.classList.toggle("is-active", active);
@@ -394,7 +507,8 @@
           headers: {
             "Accept": "application/json",
             "X-Dashboard-Role": state.role,
-            ...(options.body ? {"Content-Type":"application/json"} : {}),
+            ...(options.body && !(options.body instanceof FormData)
+              ? {"Content-Type":"application/json"} : {}),
             ...(options.headers || {})
           }
         });
@@ -661,7 +775,10 @@
         $("dashboard-user-permissions").innerHTML = permissionEntities.map(
           ([entity, labelKey, icon]) => {
             const actions = normalized[entity] || {view: false, manage: false};
-            const manageSupported = ["knowledge-sources", "user-management"].includes(entity);
+            const manageSupported = [
+              "legal-entities", "projects", "units", "opportunities",
+              "customer-profiles", "knowledge-sources", "user-management"
+            ].includes(entity);
             return `
               <tr>
                 <td>
@@ -957,6 +1074,399 @@
         }
         return escapeHtml(value == null || value === "" ? "—" : value);
       }
+      function syncManagementControls() {
+        const manageable = Boolean(managementConfig[state.view] && canManageCurrentView());
+        $("new-record").classList.toggle("d-none", !manageable);
+        $("import-records").classList.toggle("d-none", !manageable);
+        const profileManage = canManageCustomerProfiles();
+        $("customer-profiles-new").classList.toggle("d-none", !profileManage);
+        $("customer-profiles-import").classList.toggle("d-none", !profileManage);
+      }
+      function formValue(value) {
+        if (value == null) return "";
+        if (typeof value === "object") return JSON.stringify(value, null, 2);
+        return String(value);
+      }
+      function formDateTimeValue(value) {
+        if (!value) return "";
+        const date = new Date(value);
+        if (Number.isNaN(date.valueOf())) return "";
+        const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60000);
+        return local.toISOString().slice(0, 16);
+      }
+      function relationDefinition(view, field) {
+        if (field === "project_id") {
+          return {
+            resource: "projects",
+            value: "id",
+            label: record => record.project_code
+              ? `${record.project_code} · ${record.name}`
+              : record.name,
+          };
+        }
+        if (field === "legal_entity_code" || field === "parent_legal_entity_code") {
+          return {
+            resource: "legal-entities",
+            value: "legal_entity_code",
+            label: record => `${record.legal_entity_code} · ${record.legal_name}`,
+          };
+        }
+        return null;
+      }
+      async function formRelationOptions(view, fields) {
+        const definitions = fields
+          .map(([, , type], index) => {
+            if (type !== "relation") return null;
+            return [fields[index][0], relationDefinition(view, fields[index][0])];
+          })
+          .filter((entry) => entry?.[1]);
+        const options = {};
+        await Promise.all(definitions.map(async ([field, definition]) => {
+          try {
+            const data = await api(
+              `${apiBase}/resources/${definition.resource}?page=1&page_size=100`
+            );
+            options[field] = data.items.map(record => ({
+              value: record[definition.value],
+              label: definition.label(record),
+            }));
+          } catch (error) {
+            options[field] = null;
+            toast(
+              t("relationLookupUnavailable", {
+                field: t(field === "project_id" ? "project" : "legalEntity"),
+                message: error.message,
+              }),
+              "danger"
+            );
+          }
+        }));
+        return options;
+      }
+      function renderRecordFormField(view, field, value, relationOptions, prefix = "record") {
+        const [key, labelKey, type, required, defaultValue, choices] = field;
+        const id = `${prefix}-${key}`;
+        const current = value !== undefined && value !== null
+          ? value
+          : type === "datetime" && key === "status_as_of"
+            ? new Date().toISOString()
+            : defaultValue;
+        const label = t(labelKey);
+        const requiredAttribute = required ? "required" : "";
+        if (type === "boolean") {
+          return `<div class="col-md-6">
+            <div class="data-form-check form-check form-switch">
+              <input id="${id}" class="form-check-input" name="${key}" type="checkbox"
+                role="switch" ${Boolean(current) ? "checked" : ""}>
+              <label class="form-check-label" for="${id}">${escapeHtml(label)}</label>
+            </div>
+          </div>`;
+        }
+        let control;
+        if (type === "select") {
+          control = `<select id="${id}" class="form-select" name="${key}" ${requiredAttribute}>
+            ${required ? "" : `<option value="">${escapeHtml(t("notSet"))}</option>`}
+            ${choices.map(choice =>
+              `<option value="${escapeHtml(choice)}" ${String(current ?? "") === choice ? "selected" : ""}>${escapeHtml(humanize(choice))}</option>`
+            ).join("")}
+          </select>`;
+        } else if (type === "relation") {
+          control = Array.isArray(relationOptions[key])
+            ? `<select id="${id}" class="form-select" name="${key}" ${requiredAttribute}>
+                <option value="">${escapeHtml(required ? t("selectOption") : t("notSet"))}</option>
+                ${relationOptions[key].map(option =>
+                  `<option value="${escapeHtml(option.value)}" ${String(current ?? "") === String(option.value) ? "selected" : ""}>${escapeHtml(option.label)}</option>`
+                ).join("")}
+              </select>`
+            : `<input id="${id}" class="form-control" name="${key}" type="text"
+                value="${escapeHtml(formValue(current))}" ${requiredAttribute}
+                placeholder="${escapeHtml(t(field[0] === "project_id" ? "projectId" : "code"))}"
+                maxlength="100">`;
+        } else if (type === "textarea" || type === "json") {
+          const jsonValue = type === "json" && (current == null || current === "")
+            ? "{}"
+            : formValue(current);
+          control = `<textarea id="${id}" class="form-control ${type === "json" ? "font-monospace data-json-input" : ""}"
+            name="${key}" rows="${type === "json" ? 5 : 3}" ${requiredAttribute}
+            ${type === "json" ? 'spellcheck="false"' : ""}>${escapeHtml(jsonValue)}</textarea>`;
+        } else {
+          const inputType = type === "datetime" ? "datetime-local" : type;
+          const inputValue = type === "datetime"
+            ? formDateTimeValue(current)
+            : formValue(current);
+          control = `<input id="${id}" class="form-control" name="${key}" type="${inputType}"
+            value="${escapeHtml(inputValue)}" ${requiredAttribute}
+            ${type === "number" ? 'step="any"' : ""}
+            ${key === "age" ? 'min="0" max="130"' : ""}
+            maxlength="255">`;
+        }
+        const fullWidth = ["textarea", "json", "address"].includes(type);
+        return `<div class="${fullWidth ? "col-12" : "col-md-6"}">
+          <label class="form-label" for="${id}">${escapeHtml(label)}${required ? ' <span class="text-danger">*</span>' : ""}</label>
+          ${control}
+        </div>`;
+      }
+      function collectRecordFormPayload(form, fields) {
+        const payload = {};
+        fields.forEach(([key, , type]) => {
+          const control = form.elements.namedItem(key);
+          if (!control || control.disabled) return;
+          if (type === "boolean") {
+            payload[key] = Boolean(control.checked);
+            return;
+          }
+          const raw = String(control.value || "").trim();
+          if (type === "json") {
+            if (!raw) payload[key] = {};
+            else {
+              try {
+                payload[key] = JSON.parse(raw);
+              } catch {
+                control.classList.add("is-invalid");
+                throw new Error(t("invalidJsonField", {field: t(fields.find(([name]) => name === key)?.[1] || key)}));
+              }
+            }
+            return;
+          }
+          if (!raw) {
+            payload[key] = null;
+            return;
+          }
+          if (type === "number") payload[key] = Number(raw);
+          else if (type === "datetime") payload[key] = new Date(raw).toISOString();
+          else payload[key] = raw;
+        });
+        return payload;
+      }
+      function recordName(record) {
+        return record?.name
+          || record?.legal_name
+          || record?.unit_code
+          || record?.metric_code
+          || t("record");
+      }
+      async function openRecordEditor(record = null) {
+        const view = state.view;
+        const config = managementConfig[view];
+        if (!config || !canManageCurrentView()) return;
+        state.recordDetail = record;
+        state.recordEditorMode = record ? "edit" : "create";
+        const title = record
+          ? t("editRecord", {record: recordName(record)})
+          : t("addModuleRecord", {module: moduleTitle(moduleConfig[view])});
+        $("record-modal-title").textContent = title;
+        $("record-modal-subtitle").textContent =
+          t("organizationDataFormHint", {module: moduleTitle(moduleConfig[view])});
+        $("record-modal-body").innerHTML =
+          `<div class="py-5 text-center text-secondary"><div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingForm"))}</div></div>`;
+        $("record-modal-actions").innerHTML =
+          `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+        bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
+        try {
+          const relationOptions = await formRelationOptions(view, config.fields);
+          if (view === "legal-entities" && relationOptions.parent_legal_entity_code && record) {
+            relationOptions.parent_legal_entity_code =
+              relationOptions.parent_legal_entity_code.filter(
+                option => option.value !== record.legal_entity_code
+              );
+          }
+          $("record-modal-body").innerHTML = `
+            <form id="record-editor-form" class="data-management-form" novalidate>
+              <div class="customer-profile-edit-heading">
+                <span class="data-management-avatar"><i class="bi ${moduleConfig[view].icon}" aria-hidden="true"></i></span>
+                <div><h3 class="h5 mb-1">${escapeHtml(title)}</h3><p class="text-secondary mb-0">${escapeHtml(t("requiredFieldsHint"))}</p></div>
+              </div>
+              <div class="row g-3">
+                ${config.fields.map(field =>
+                  renderRecordFormField(view, field, record?.[field[0]], relationOptions)
+                ).join("")}
+              </div>
+              ${view === "units" && record
+                ? `<input type="hidden" id="record-version" name="version" value="${escapeHtml(record.version ?? 1)}">`
+                : ""}
+            </form>`;
+          $("record-modal-actions").innerHTML = `
+            <button class="btn btn-outline-secondary" id="record-editor-cancel" type="button">
+              ${escapeHtml(t("cancel"))}
+            </button>
+            <button class="btn btn-primary" id="record-editor-save" type="submit" form="record-editor-form">
+              <i class="bi bi-check2 me-1" aria-hidden="true"></i>${escapeHtml(record ? t("saveChanges") : t("createRecord"))}
+            </button>`;
+          $("record-editor-form").addEventListener("submit", saveRecordEditor);
+          $("record-editor-cancel").addEventListener("click", () => {
+            if (record) openRecord(record);
+            else bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
+          });
+          $("record-editor-form").querySelector("input, select, textarea")?.focus();
+        } catch (error) {
+          $("record-modal-body").innerHTML =
+            `<div class="alert alert-danger m-0">${escapeHtml(error.message)}</div>`;
+        }
+      }
+      async function saveRecordEditor(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const view = state.view;
+        const config = managementConfig[view];
+        const record = state.recordDetail;
+        const saveButton = $("record-editor-save");
+        saveButton.disabled = true;
+        saveButton.innerHTML =
+          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("saving"))}`;
+        try {
+          const payload = collectRecordFormPayload(form, config.fields);
+          if (view === "units" && record) {
+            payload.version = Number($("record-version").value);
+          }
+          const resource = moduleConfig[view].resource;
+          const path = `${apiBase}/resources/${resource}`;
+          await api(record ? `${path}/${encodeURIComponent(record.id)}` : path, {
+            method: record ? "PATCH" : "POST",
+            body: JSON.stringify(payload),
+          });
+          bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
+          state.overview = null;
+          await loadList();
+          toast(record ? t("recordUpdated") : t("recordCreated"));
+        } catch (error) {
+          toast(error.message, "danger");
+        } finally {
+          if (saveButton.isConnected) {
+            saveButton.disabled = false;
+            saveButton.innerHTML =
+              `<i class="bi bi-check2 me-1" aria-hidden="true"></i>${escapeHtml(t(record ? "saveChanges" : "createRecord"))}`;
+          }
+        }
+      }
+      function openRecordDeleteModal() {
+        const record = state.recordDetail;
+        if (!record || !canManageCurrentView()) return;
+        $("record-delete-description").textContent = t(
+          "deleteRecordDescription",
+          {record: recordName(record)}
+        );
+        $("record-delete-error").classList.add("d-none");
+        bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
+        bootstrap.Modal.getOrCreateInstance($("record-delete-modal")).show();
+      }
+      async function deleteManagedRecord(event) {
+        event.preventDefault();
+        const record = state.recordDetail;
+        if (!record || !canManageCurrentView()) return;
+        const button = $("record-delete-submit");
+        button.disabled = true;
+        try {
+          await api(
+            `${apiBase}/resources/${moduleConfig[state.view].resource}/${encodeURIComponent(record.id)}`,
+            {method: "DELETE"}
+          );
+          bootstrap.Modal.getOrCreateInstance($("record-delete-modal")).hide();
+          state.recordDetail = null;
+          state.overview = null;
+          await loadList();
+          toast(t("recordDeleted"));
+        } catch (error) {
+          $("record-delete-error").textContent = error.message;
+          $("record-delete-error").classList.remove("d-none");
+        } finally {
+          button.disabled = false;
+        }
+      }
+      function importFieldsFor(view) {
+        return view === "customer-profiles"
+          ? customerProfileFields.map(field => field[0])
+          : (managementConfig[view]?.fields || []).map(field => field[0]);
+      }
+      function openDataImport(view) {
+        const config = view === "customer-profiles"
+          ? null
+          : managementConfig[view];
+        const canManage = view === "customer-profiles"
+          ? canManageCustomerProfiles()
+          : config && effectivePermissions()[view]?.manage === true;
+        if (!canManage) return;
+        importContext = {
+          view,
+          fields: importFieldsFor(view),
+          path: view === "customer-profiles"
+            ? `${apiBase}/customer-profiles/import`
+            : `${apiBase}/resources/${moduleConfig[view].resource}/import`,
+          title: view === "customer-profiles"
+            ? t("customerProfile")
+            : moduleTitle(moduleConfig[view]),
+        };
+        $("data-import-title").textContent = t("importModuleData", {
+          module: importContext.title
+        });
+        $("data-import-subtitle").textContent =
+          t("importSupportsCsvExcel");
+        $("data-import-columns").textContent =
+          t("availableColumns", {count: importContext.fields.length});
+        $("data-import-form").reset();
+        $("data-import-result").className = "alert d-none mt-3 mb-0";
+        $("data-import-result").textContent = "";
+        bootstrap.Modal.getOrCreateInstance($("data-import-modal")).show();
+      }
+      function downloadImportTemplate() {
+        if (!importContext) return;
+        const headers = importContext.fields;
+        const csv = `\uFEFF${headers.join(",")}\r\n`;
+        const blob = new Blob([csv], {type: "text/csv;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${importContext.view}-import-template.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+      async function submitDataImport(event) {
+        event.preventDefault();
+        const file = $("data-import-file").files[0];
+        if (!file || !importContext) return;
+        const submit = $("data-import-submit");
+        submit.disabled = true;
+        submit.innerHTML =
+          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("importing"))}`;
+        const resultBox = $("data-import-result");
+        resultBox.className = "alert alert-info mt-3 mb-0";
+        resultBox.textContent = t("validatingImport");
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const result = await api(importContext.path, {
+            method: "POST",
+            body: form,
+          });
+          const errors = result.errors || [];
+          const summary = t("importSummary", {
+            imported: compactNumber(result.imported || 0),
+            failed: compactNumber(result.failed || errors.length || 0),
+          });
+          resultBox.className =
+            `alert ${errors.length ? "alert-warning" : "alert-success"} mt-3 mb-0`;
+          resultBox.textContent = errors.length
+            ? `${summary} ${errors.slice(0, 3).map(item =>
+              `${t("rowLabel", {row: item.row ?? "—"})}: ${item.error || item.message || humanize(item)}`
+            ).join(" · ")}`
+            : summary;
+          if (importContext.view === "customer-profiles") {
+            await loadCustomerProfiles();
+          } else {
+            await loadList();
+          }
+          state.overview = null;
+        } catch (error) {
+          resultBox.className = "alert alert-danger mt-3 mb-0";
+          resultBox.textContent = error.message;
+        } finally {
+          submit.disabled = false;
+          submit.innerHTML =
+            `<i class="bi bi-upload me-1" aria-hidden="true"></i>${escapeHtml(t("startImport"))}`;
+        }
+      }
       async function loadList() {
         const config = moduleConfig[state.view];
         if (!config) return showView("overview");
@@ -968,6 +1478,7 @@
         $("list-title").textContent = title;
         $("list-description").textContent = moduleDescription(config);
         $("list-heading-icon").className = `bi ${config.icon || "bi-grid"}`;
+        syncManagementControls();
         $("list-caption").textContent = t("currentTenant", {module: title});
         $("list-view").setAttribute("aria-busy", "true");
         $("list-state").classList.remove("d-none");
@@ -1228,10 +1739,13 @@
               </div>
             </section>
           </div>`;
-        $("customer-profile-edit").classList.remove("d-none");
+        $("customer-profile-edit").classList.toggle(
+          "d-none",
+          !canManageCustomerProfiles()
+        );
         $("customer-profile-delete").classList.toggle(
           "d-none",
-          !canDeleteCustomerProfiles()
+          !canManageCustomerProfiles()
         );
         $("customer-profile-cancel-edit").classList.add("d-none");
         $("customer-profile-save-edit").classList.add("d-none");
@@ -1263,90 +1777,92 @@
         });
       }
 
-      function profileEditValue(value) {
-        return value == null ? "" : String(value);
-      }
-
-      function beginCustomerProfileEdit() {
-        const profile = state.customerProfiles.detail?.profile;
-        if (!profile) return;
+      function beginCustomerProfileEdit(profile = null) {
+        if (!canManageCustomerProfiles()) return;
+        const isEdit = Boolean(profile?.cdp_profile_id);
+        profile = profile || {};
+        state.customerProfiles.selectedId = isEdit
+          ? profile.cdp_profile_id
+          : null;
+        if (!isEdit) state.customerProfiles.detail = null;
+        const fields = customerProfileFields.filter(([key]) =>
+          isEdit ? key !== "cdp_profile_id" : true
+        );
+        const title = isEdit ? t("editProfile") : t("addProfile");
+        $("customer-profile-modal-title").textContent = title;
+        $("customer-profile-modal-subtitle").textContent = isEdit
+          ? profile.cdp_profile_id
+          : t("newCustomerProfileHint");
         $("customer-profile-modal-body").innerHTML = `
-          <form id="customer-profile-edit-form" class="customer-profile-edit-form">
+          <form id="customer-profile-edit-form" class="customer-profile-edit-form" novalidate>
             <div class="customer-profile-edit-heading">
               <span class="customer-profile-detail-avatar">${escapeHtml(profileInitials(profile.full_name, profile.cdp_profile_id))}</span>
-              <div><h3 class="h5 mb-1">${escapeHtml(t("editProfile"))}</h3><p class="text-secondary mb-0">${escapeHtml(profile.cdp_profile_id)}</p></div>
+              <div><h3 class="h5 mb-1">${escapeHtml(title)}</h3><p class="text-secondary mb-0">${escapeHtml(isEdit ? profile.cdp_profile_id : t("requiredFieldsHint"))}</p></div>
             </div>
             <div class="row g-3">
-              ${[
-                ["full_name", "name", "text", "col-md-6"],
-                ["email", "email", "email", "col-md-6"],
-                ["phone", "phone", "tel", "col-md-6"],
-                ["country", "country", "text", "col-md-6"],
-                ["age", "age", "number", "col-md-4"],
-                ["gender", "gender", "text", "col-md-4"],
-                ["preferred_language", "language", "text", "col-md-4"],
-              ].map(([field, labelKey, type, column]) => `
-                <div class="${column}">
-                  <label class="form-label" for="customer-profile-${field}">${escapeHtml(t(labelKey))}</label>
-                  <input id="customer-profile-${field}" class="form-control" name="${field}"
-                    type="${type}" value="${escapeHtml(profileEditValue(profile[field]))}"
-                    ${field === "age" ? 'min="0" max="130"' : ""} maxlength="${field === "country" ? 100 : field === "phone" ? 100 : field === "gender" ? 50 : field === "preferred_language" ? 20 : 255}">
-                </div>`).join("")}
-              <div class="col-md-6">
-                <label class="form-label" for="customer-profile-profile_kind">${escapeHtml(t("profileKind"))}</label>
-                <select id="customer-profile-profile_kind" class="form-select" name="profile_kind">
-                  ${["customer", "lead", "partner", "employee", "anonymous"].map(value =>
-                    `<option value="${value}" ${profile.profile_kind === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
-                  ).join("")}
-                </select>
-              </div>
-              <div class="col-md-6">
-                <label class="form-label" for="customer-profile-profile_status">${escapeHtml(t("status"))}</label>
-                <select id="customer-profile-profile_status" class="form-select" name="profile_status">
-                  ${["active", "inactive", "archived", "blocked"].map(value =>
-                    `<option value="${value}" ${profile.profile_status === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
-                  ).join("")}
-                </select>
-              </div>
+              ${fields.map(field =>
+                renderRecordFormField(
+                  "customer-profiles",
+                  field,
+                  profile[field[0]],
+                  {},
+                  "customer-profile"
+                )
+              ).join("")}
             </div>
           </form>`;
         $("customer-profile-edit").classList.add("d-none");
         $("customer-profile-delete").classList.add("d-none");
         $("customer-profile-cancel-edit").classList.remove("d-none");
         $("customer-profile-save-edit").classList.remove("d-none");
+        $("customer-profile-save-edit").innerHTML =
+          `<i class="bi bi-check2 me-1" aria-hidden="true"></i><span>${escapeHtml(t(isEdit ? "saveChanges" : "createProfile"))}</span>`;
         $("customer-profile-edit-form").addEventListener(
           "submit",
           saveCustomerProfileEdit
         );
-        $("customer-profile-full_name").focus();
+        $("customer-profile-edit-form").querySelector(
+          "input, select, textarea"
+        )?.focus();
+        if (!$("customer-profile-modal").classList.contains("show")) {
+          bootstrap.Modal.getOrCreateInstance(
+            $("customer-profile-modal")
+          ).show();
+        }
       }
 
       async function saveCustomerProfileEdit(event) {
         event.preventDefault();
         const form = event.currentTarget;
-        const formData = new FormData(form);
-        const payload = {};
-        for (const [field, rawValue] of formData.entries()) {
-          const value = String(rawValue).trim();
-          payload[field] = field === "age"
-            ? (value ? Number(value) : null)
-            : (value || null);
-        }
+        if (!form.reportValidity()) return;
+        const fields = customerProfileFields.filter(([key]) =>
+          state.customerProfiles.selectedId
+            ? key !== "cdp_profile_id"
+            : true
+        );
         const saveButton = $("customer-profile-save-edit");
         saveButton.disabled = true;
         saveButton.innerHTML =
           `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("saving"))}`;
         try {
-          await api(
-            `${apiBase}/customer-profiles/${encodeURIComponent(state.customerProfiles.selectedId)}`,
-            {method: "PATCH", body: JSON.stringify(payload)}
+          const payload = collectRecordFormPayload(form, fields);
+          const existingId = state.customerProfiles.selectedId;
+          const saved = await api(
+            existingId
+              ? `${apiBase}/customer-profiles/${encodeURIComponent(existingId)}`
+              : `${apiBase}/customer-profiles`,
+            {
+              method: existingId ? "PATCH" : "POST",
+              body: JSON.stringify(payload),
+            }
           );
+          const savedId = existingId || saved.cdp_profile_id;
           const detail = await api(
-            `${apiBase}/customer-profiles/${encodeURIComponent(state.customerProfiles.selectedId)}`
+            `${apiBase}/customer-profiles/${encodeURIComponent(savedId)}`
           );
           renderCustomerProfileDetail(detail);
           await loadCustomerProfiles();
-          toast(t("profileUpdated"));
+          toast(t(existingId ? "profileUpdated" : "profileCreated"));
         } catch (error) {
           toast(error.message, "danger");
         } finally {
@@ -1380,7 +1896,7 @@
 
       function openCustomerProfileDeleteModal() {
         const profile = state.customerProfiles.detail?.profile;
-        if (!profile || !canDeleteCustomerProfiles()) return;
+        if (!profile || !canManageCustomerProfiles()) return;
         $("customer-profile-delete-description").textContent = t(
           "deleteCustomerProfileDescription",
           {name: profile.full_name || profile.cdp_profile_id}
@@ -2532,9 +3048,9 @@
           [t("listPrice"), record.list_price == null ? "—" : formatMoney(record.list_price, record.currency || "VND"), "bi-currency-exchange"],
           [t("netArea"), record.net_area_m2 == null ? "—" : formatArea(record.net_area_m2), "bi-rulers"],
           [t("grossArea"), record.gross_area_m2 == null ? "—" : formatArea(record.gross_area_m2), "bi-aspect-ratio"],
-          [t("floor"), record.floor, "bi-layers"],
-          [t("bedrooms"), record.bedrooms, "bi-door-open"],
-          [t("bathrooms"), record.bathrooms, "bi-droplet"],
+          [t("floor"), record.floor_number, "bi-layers"],
+          [t("bedrooms"), record.bedroom_count, "bi-door-open"],
+          [t("bathrooms"), record.bathroom_count, "bi-droplet"],
           [t("availability"), formatDate(record.status_as_of), "bi-calendar-check"],
         ];
         return detailHero(
@@ -2560,7 +3076,7 @@
               ${detailItem(t("block"), record.block_code, "bi-grid-3x3")}
               ${detailItem(t("type"), humanize(record.unit_type), "bi-tag")}
               ${detailItem(t("orientation"), humanize(record.orientation), "bi-compass")}
-              ${detailItem(t("view"), humanize(record.view_type || record.view), "bi-binoculars")}
+              ${detailItem(t("view"), humanize(record.view_description), "bi-binoculars")}
               ${detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack")}
               ${detailItem(t("publicEligibility"), humanize(String(record.is_public)), "bi-eye")}
             </div>`
@@ -2581,9 +3097,9 @@
             content: `<div class="detail-grid">
               ${detailItem(t("netArea"), record.net_area_m2 == null ? "—" : formatArea(record.net_area_m2), "bi-rulers")}
               ${detailItem(t("grossArea"), record.gross_area_m2 == null ? "—" : formatArea(record.gross_area_m2), "bi-aspect-ratio")}
-              ${detailItem(t("bedrooms"), record.bedrooms, "bi-door-open")}
-              ${detailItem(t("bathrooms"), record.bathrooms, "bi-droplet")}
-              ${detailItem(t("floor"), record.floor, "bi-layers")}
+              ${detailItem(t("bedrooms"), record.bedroom_count, "bi-door-open")}
+              ${detailItem(t("bathrooms"), record.bathroom_count, "bi-droplet")}
+              ${detailItem(t("floor"), record.floor_number, "bi-layers")}
               ${detailItem(t("orientation"), humanize(record.orientation), "bi-compass")}
             </div>`
           },
@@ -2603,6 +3119,7 @@
 
       async function openRecord(record) {
         const config = moduleConfig[state.view];
+        state.recordEditorMode = "view";
         const renderers = {
           "legal-entities": renderLegalEntityDetail,
           "projects": renderProjectDetail,
@@ -2610,7 +3127,18 @@
           "opportunities": renderOpportunityDetail,
           "knowledge-sources": renderKnowledgeSourceDetail
         };
-        const recordTitle = record.name || record.legal_name || record.unit_code || record.metric_code || humanize(record.action) || t("recordDetail");
+        let recordTitle = record.name || record.legal_name || record.unit_code || record.metric_code || humanize(record.action) || t("recordDetail");
+        try {
+          record = await api(
+            `${apiBase}/resources/${config.resource}/${encodeURIComponent(record.id)}`
+          );
+          recordTitle = record.name || record.legal_name || record.unit_code
+            || record.metric_code || humanize(record.action)
+            || t("recordDetail");
+        } catch (error) {
+          showError(error.message);
+        }
+        state.recordDetail = record;
         $("record-modal-title").textContent = recordTitle;
         $("record-modal-subtitle").textContent = `${moduleTitle(config)} · ${record.project_code || record.legal_entity_code || record.opportunity_code || record.code_name || record.block_code || ""}`;
         if (state.view === "legal-entities") {
@@ -2627,6 +3155,22 @@
         bindLegalRelationshipActions();
         const actions = $("record-modal-actions");
         actions.innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+        if (managementConfig[state.view] && canManageCurrentView()) {
+          const editButton = document.createElement("button");
+          editButton.type = "button";
+          editButton.className = "btn btn-outline-primary";
+          editButton.innerHTML =
+            `<i class="bi bi-pencil me-1" aria-hidden="true"></i>${escapeHtml(t("editRecordAction"))}`;
+          editButton.addEventListener("click", () => openRecordEditor(record));
+          actions.prepend(editButton);
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "btn btn-outline-danger";
+          deleteButton.innerHTML =
+            `<i class="bi bi-trash3 me-1" aria-hidden="true"></i>${escapeHtml(t("deleteRecord"))}`;
+          deleteButton.addEventListener("click", openRecordDeleteModal);
+          actions.prepend(deleteButton);
+        }
         if (state.view === "knowledge-sources" && canManageKnowledge()) {
           const approval = record.approval_status;
           const actionButtons = [
@@ -2820,13 +3364,38 @@
       });
       $("customer-profile-edit").addEventListener(
         "click",
-        beginCustomerProfileEdit
+        () => beginCustomerProfileEdit(
+          state.customerProfiles.detail?.profile || null
+        )
       );
       $("customer-profile-cancel-edit").addEventListener("click", () => {
         if (state.customerProfiles.detail) {
           renderCustomerProfileDetail(state.customerProfiles.detail);
+        } else {
+          bootstrap.Modal.getOrCreateInstance(
+            $("customer-profile-modal")
+          ).hide();
         }
       });
+      $("customer-profiles-new").addEventListener("click", () =>
+        beginCustomerProfileEdit()
+      );
+      $("customer-profiles-import").addEventListener("click", () =>
+        openDataImport("customer-profiles")
+      );
+      $("new-record").addEventListener("click", () => openRecordEditor());
+      $("import-records").addEventListener("click", () =>
+        openDataImport(state.view)
+      );
+      $("record-delete-form").addEventListener(
+        "submit",
+        deleteManagedRecord
+      );
+      $("data-import-form").addEventListener("submit", submitDataImport);
+      $("data-import-template").addEventListener(
+        "click",
+        downloadImportTemplate
+      );
       $("customer-profile-delete").addEventListener(
         "click",
         openCustomerProfileDeleteModal

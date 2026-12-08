@@ -1,15 +1,18 @@
+import hashlib
+import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any, AsyncGenerator, Callable, Mapping, Sequence, cast as type_cast
-from uuid import UUID
+from uuid import UUID, uuid5, NAMESPACE_URL
 
 from sqlalchemy import (
     ColumnElement,
     String,
     and_,
     cast,
+    delete,
     distinct,
     exists,
     func,
@@ -30,7 +33,11 @@ from uuid6 import uuid7
 
 from leoai.db_utils import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
 from leoai.survey_models import customer_surveys
-from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
+from leoai.tenant_knowledge_errors import (
+    TenantKnowledgeConflictError,
+    TenantKnowledgeNotFoundError,
+    TenantKnowledgeValidationError,
+)
 from leoai.tenant_knowledge_models import (
     ai_work_runs,
     business_metric_definitions,
@@ -134,6 +141,17 @@ def _chunk_count() -> ColumnElement[int]:
     )
 
 
+def _record_hash(value: Mapping[str, Any]) -> str:
+    payload = repr(
+        sorted(
+            (key, str(item))
+            for key, item in value.items()
+            if key not in {"geom"}
+        )
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 _audit_source_exists = exists(
     select(domain_audit_events.c.id).where(
         domain_audit_events.c.tenant_id == knowledge_sources.c.tenant_id,
@@ -157,6 +175,7 @@ RESOURCE_CATALOG = {
             legal_entities.c.default_currency,
             legal_entities.c.parent_legal_entity_code,
             legal_entities.c.status,
+            legal_entities.c.metadata,
             legal_entities.c.created_at,
             legal_entities.c.updated_at,
         ),
@@ -187,10 +206,15 @@ RESOURCE_CATALOG = {
             real_estate_projects.c.district,
             real_estate_projects.c.city,
             real_estate_projects.c.region_id,
+            real_estate_projects.c.latitude,
+            real_estate_projects.c.longitude,
+            real_estate_projects.c.description,
             real_estate_projects.c.sales_approval_status,
             real_estate_projects.c.published_at,
             real_estate_projects.c.source_system,
+            real_estate_projects.c.source_record_id,
             real_estate_projects.c.source_updated_at,
+            real_estate_projects.c.attributes,
             real_estate_projects.c.created_at,
             real_estate_projects.c.updated_at,
         ),
@@ -242,6 +266,9 @@ RESOURCE_CATALOG = {
             real_estate_units.c.inventory_status,
             real_estate_units.c.status_as_of,
             real_estate_units.c.is_public,
+            real_estate_units.c.attributes,
+            real_estate_units.c.source_system,
+            real_estate_units.c.source_record_id,
             real_estate_units.c.source_updated_at,
             real_estate_units.c.version,
             real_estate_units.c.updated_at,
@@ -278,6 +305,8 @@ RESOURCE_CATALOG = {
             investment_opportunities.c.legal_entity_code,
             investment_opportunities.c.name,
             investment_opportunities.c.address,
+            investment_opportunities.c.latitude,
+            investment_opportunities.c.longitude,
             investment_opportunities.c.land_area_m2,
             investment_opportunities.c.asking_price,
             investment_opportunities.c.currency,
@@ -669,6 +698,240 @@ class TenantKnowledgeUnitOfWork:
         row = result.mappings().one_or_none()
         return dict(row) if row else None
 
+    async def lock_record(
+        self, resource: str, record_id: UUID
+    ) -> Mapping[str, Any] | None:
+        definition = ResourceQueryBuilder().definition(resource)
+        result = await self.session.execute(
+            select(definition.table).where(
+                definition.table.c.tenant_id == self.tenant_id,
+                definition.table.c.id == record_id,
+            ).with_for_update()
+        )
+        row = result.mappings().one_or_none()
+        return dict(row) if row else None
+
+    async def _assert_legal_entity_exists(self, code: str | None) -> None:
+        if code is None:
+            return
+        result = await self.session.execute(
+            select(legal_entities.c.id).where(
+                legal_entities.c.tenant_id == self.tenant_id,
+                legal_entities.c.legal_entity_code == code,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise TenantKnowledgeValidationError(
+                f"Legal entity '{code}' does not belong to this tenant."
+            )
+
+    async def _assert_project_exists(self, project_id: UUID | None) -> None:
+        if project_id is None:
+            return
+        result = await self.session.execute(
+            select(real_estate_projects.c.id).where(
+                real_estate_projects.c.tenant_id == self.tenant_id,
+                real_estate_projects.c.id == project_id,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise TenantKnowledgeValidationError(
+                "Project does not belong to this tenant."
+            )
+
+    async def validate_record(
+        self,
+        resource: str,
+        values: Mapping[str, Any],
+        *,
+        excluding_id: UUID | None = None,
+    ) -> None:
+        if resource not in {
+            "legal-entities",
+            "projects",
+            "units",
+            "opportunities",
+        }:
+            raise TenantKnowledgeValidationError(
+                f"Resource '{resource}' is not manageable."
+            )
+        if resource == "legal-entities":
+            code = type_cast(str | None, values.get("legal_entity_code"))
+            parent_code = type_cast(
+                str | None, values.get("parent_legal_entity_code")
+            )
+            if code and parent_code == code:
+                raise TenantKnowledgeValidationError(
+                    "A legal entity cannot reference itself as its parent."
+                )
+            await self._assert_legal_entity_exists(parent_code)
+            table = legal_entities
+            unique_clause = table.c.legal_entity_code == code
+        elif resource == "projects":
+            await self._assert_legal_entity_exists(
+                type_cast(str | None, values.get("legal_entity_code"))
+            )
+            table = real_estate_projects
+            unique_clause = (
+                table.c.project_code == values.get("project_code")
+            )
+        elif resource == "units":
+            await self._assert_project_exists(
+                type_cast(UUID | None, values.get("project_id"))
+            )
+            table = real_estate_units
+            unique_clause = and_(
+                table.c.project_id == values.get("project_id"),
+                table.c.unit_code == values.get("unit_code"),
+            )
+        else:
+            await self._assert_legal_entity_exists(
+                type_cast(str | None, values.get("legal_entity_code"))
+            )
+            await self._assert_project_exists(
+                type_cast(UUID | None, values.get("project_id"))
+            )
+            table = investment_opportunities
+            unique_clause = (
+                table.c.opportunity_code == values.get("opportunity_code")
+            )
+
+        clauses = [table.c.tenant_id == self.tenant_id, unique_clause]
+        if excluding_id is not None:
+            clauses.append(table.c.id != excluding_id)
+        result = await self.session.execute(
+            select(table.c.id).where(*clauses).limit(1)
+        )
+        if result.scalar_one_or_none() is not None:
+            raise TenantKnowledgeConflictError(
+                f"A {resource} record with this natural key already exists."
+            )
+
+    @staticmethod
+    def _with_geometry(values: Mapping[str, Any]) -> dict[str, Any]:
+        persisted = dict(values)
+        latitude = persisted.get("latitude")
+        longitude = persisted.get("longitude")
+        if "latitude" in persisted or "longitude" in persisted:
+            persisted["geom"] = (
+                None
+                if latitude is None or longitude is None
+                else func.ST_SetSRID(
+                    func.ST_MakePoint(longitude, latitude), 4326
+                )
+            )
+        return persisted
+
+    async def create_record(
+        self,
+        resource: str,
+        *,
+        record_id: UUID,
+        values: Mapping[str, Any],
+        subject: str,
+    ) -> Mapping[str, Any]:
+        definition = ResourceQueryBuilder().definition(resource)
+        await self.validate_record(resource, values)
+        persisted = self._with_geometry({
+            **values,
+            "id": record_id,
+            "tenant_id": self.tenant_id,
+        })
+        result = await self.session.execute(
+            insert(definition.table)
+            .values(**persisted)
+            .returning(*definition.selected_fields)
+        )
+        row = dict(result.mappings().one())
+        await self.append_audit_event(
+            subject=subject,
+            action="created",
+            entity_type=definition.table.name,
+            entity_id=record_id,
+            detail={"source": "data_management", "resource": resource},
+            after_hash=_record_hash(row),
+        )
+        return row
+
+    async def update_record(
+        self,
+        resource: str,
+        record_id: UUID,
+        *,
+        values: Mapping[str, Any],
+        subject: str,
+        expected_version: int | None = None,
+    ) -> Mapping[str, Any]:
+        definition = ResourceQueryBuilder().definition(resource)
+        current = await self.lock_record(resource, record_id)
+        if current is None:
+            raise TenantKnowledgeNotFoundError("Record not found.")
+        if (
+            resource == "units"
+            and current["version"] != expected_version
+        ):
+            raise TenantKnowledgeConflictError(
+                "The unit changed after it was loaded."
+            )
+        merged = {**current, **values}
+        await self.validate_record(resource, merged, excluding_id=record_id)
+        persisted = self._with_geometry(values)
+        persisted["updated_at"] = func.now()
+        if resource == "units":
+            persisted["version"] = current["version"] + 1
+        result = await self.session.execute(
+            update(definition.table)
+            .where(
+                definition.table.c.tenant_id == self.tenant_id,
+                definition.table.c.id == record_id,
+            )
+            .values(**persisted)
+            .returning(*definition.selected_fields)
+        )
+        row = dict(result.mappings().one())
+        await self.append_audit_event(
+            subject=subject,
+            action="updated",
+            entity_type=definition.table.name,
+            entity_id=record_id,
+            detail={
+                "source": "data_management",
+                "resource": resource,
+                "fields": sorted(values),
+            },
+            before_hash=_record_hash(current),
+            after_hash=_record_hash(row),
+        )
+        return row
+
+    async def delete_record(
+        self,
+        resource: str,
+        record_id: UUID,
+        *,
+        subject: str,
+    ) -> None:
+        definition = ResourceQueryBuilder().definition(resource)
+        current = await self.lock_record(resource, record_id)
+        if current is None:
+            raise TenantKnowledgeNotFoundError("Record not found.")
+        result = await self.session.execute(
+            delete(definition.table).where(
+                definition.table.c.tenant_id == self.tenant_id,
+                definition.table.c.id == record_id,
+            )
+        )
+        if not result.rowcount:
+            raise TenantKnowledgeNotFoundError("Record not found.")
+        await self.append_audit_event(
+            subject=subject,
+            action="deleted",
+            entity_type=definition.table.name,
+            entity_id=record_id,
+            detail={"source": "data_management", "resource": resource},
+            before_hash=_record_hash(current),
+        )
+
     async def update_source(
         self,
         source_id: UUID,
@@ -757,6 +1020,7 @@ class TenantKnowledgeUnitOfWork:
         action: str,
         entity_id: UUID,
         detail: Mapping[str, Any],
+        entity_type: str = "knowledge_sources",
         before_hash: str | None = None,
         after_hash: str | None = None,
         work_run_id: UUID | None = None,
@@ -767,7 +1031,7 @@ class TenantKnowledgeUnitOfWork:
                 tenant_id=self.tenant_id,
                 actor_subject=subject,
                 action=action,
-                entity_type="knowledge_sources",
+                entity_type=entity_type,
                 entity_id=entity_id,
                 work_run_id=work_run_id,
                 before_hash=before_hash,
@@ -954,6 +1218,7 @@ class TenantKnowledgeRepository:
                         "real_estate_projects",
                         "real_estate_units",
                         "investment_opportunities",
+                        "customer_profiles",
                         "knowledge_sources",
                         "business_metric_definitions",
                     ]),
@@ -1002,6 +1267,73 @@ class TenantKnowledgeRepository:
             )
             row = result.mappings().one_or_none()
         return dict(row) if row else None
+
+    async def create_record(
+        self,
+        tenant_id: str,
+        resource: str,
+        values: Mapping[str, Any],
+        subject: str,
+    ) -> Mapping[str, Any]:
+        record_id = uuid7()
+        async with self.transaction(tenant_id) as unit:
+            return await unit.create_record(
+                resource,
+                record_id=record_id,
+                values=values,
+                subject=subject,
+            )
+
+    async def update_record(
+        self,
+        tenant_id: str,
+        resource: str,
+        record_id: UUID,
+        values: Mapping[str, Any],
+        subject: str,
+        *,
+        expected_version: int | None = None,
+    ) -> Mapping[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            return await unit.update_record(
+                resource,
+                record_id,
+                values=values,
+                subject=subject,
+                expected_version=expected_version,
+            )
+
+    async def delete_record(
+        self,
+        tenant_id: str,
+        resource: str,
+        record_id: UUID,
+        subject: str,
+    ) -> None:
+        async with self.transaction(tenant_id) as unit:
+            await unit.delete_record(
+                resource, record_id, subject=subject
+            )
+
+    async def import_records(
+        self,
+        tenant_id: str,
+        resource: str,
+        rows: Sequence[Mapping[str, Any]],
+        subject: str,
+    ) -> list[Mapping[str, Any]]:
+        imported: list[Mapping[str, Any]] = []
+        async with self.transaction(tenant_id) as unit:
+            for values in rows:
+                imported.append(
+                    await unit.create_record(
+                        resource,
+                        record_id=uuid7(),
+                        values=values,
+                        subject=subject,
+                    )
+                )
+        return imported
 
     async def legal_entity_relationships(
         self,
@@ -1849,6 +2181,7 @@ class TenantKnowledgeRepository:
         tenant_id: str,
         cdp_profile_id: str,
         updates: Mapping[str, Any],
+        subject: str = "system",
     ) -> Mapping[str, Any] | None:
         allowed_fields = (
             "full_name",
@@ -1860,6 +2193,9 @@ class TenantKnowledgeRepository:
             "preferred_language",
             "profile_kind",
             "profile_status",
+            "last_contact_at",
+            "data_classification",
+            "metadata",
         )
         values = {
             field: updates[field]
@@ -1871,14 +2207,42 @@ class TenantKnowledgeRepository:
                 "At least one profile field is required."
             )
         assignments = ", ".join(
-            f"{field} = :{field}" for field in values
+            (
+                f"{field} = CAST(:{field} AS JSONB)"
+                if field == "metadata"
+                else f"{field} = :{field}"
+            )
+            for field in values
         )
         parameters = {
             "tenant_id": tenant_id,
             "cdp_profile_id": cdp_profile_id,
             **values,
         }
+        if "metadata" in values:
+            parameters["metadata"] = (
+                "null" if values["metadata"] is None else json.dumps(values["metadata"])
+            )
         async with self.transaction(tenant_id) as unit:
+            current_result = await unit.session.execute(
+                text("""
+                    SELECT cdp_profile_id, profile_kind, profile_status,
+                           full_name, email, phone, country, age, gender,
+                           preferred_language, data_classification,
+                           last_contact_at, metadata, created_at, updated_at
+                    FROM customer_profile
+                    WHERE tenant_id = :tenant_id
+                      AND cdp_profile_id = :cdp_profile_id
+                    FOR UPDATE
+                """),
+                parameters,
+            )
+            current = current_result.mappings().one_or_none()
+            if current is None:
+                return None
+            await self._validate_customer_profile_project(
+                unit, tenant_id, values.get("metadata")
+            )
             result = await unit.session.execute(
                 text(f"""
                     UPDATE customer_profile
@@ -1893,12 +2257,57 @@ class TenantKnowledgeRepository:
                 parameters,
             )
             row = result.mappings().one_or_none()
+            if row is not None:
+                await unit.append_audit_event(
+                    subject=subject,
+                    action="updated",
+                    entity_type="customer_profiles",
+                    entity_id=uuid5(
+                        NAMESPACE_URL, f"{tenant_id}:{cdp_profile_id}"
+                    ),
+                    detail={
+                        "source": "data_management",
+                        "cdp_profile_id": cdp_profile_id,
+                        "fields": sorted(values),
+                    },
+                    before_hash=_record_hash(dict(current)),
+                    after_hash=_record_hash(dict(row)),
+                )
         return row
+
+    @staticmethod
+    async def _validate_customer_profile_project(
+        unit: TenantKnowledgeUnitOfWork,
+        tenant_id: str,
+        metadata: Any,
+    ) -> None:
+        if metadata is None:
+            return
+        project_id = metadata.get("project_id") if isinstance(metadata, dict) else None
+        if project_id is None:
+            return
+        try:
+            parsed_project_id = UUID(str(project_id))
+        except (TypeError, ValueError) as exc:
+            raise TenantKnowledgeValidationError(
+                "Customer profile project_id must be a UUID."
+            ) from exc
+        result = await unit.session.execute(
+            select(real_estate_projects.c.id).where(
+                real_estate_projects.c.tenant_id == tenant_id,
+                real_estate_projects.c.id == parsed_project_id,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise TenantKnowledgeValidationError(
+                "Customer profile project does not belong to this tenant."
+            )
 
     async def delete_customer_profile(
         self,
         tenant_id: str,
         cdp_profile_id: str,
+        subject: str = "system",
     ) -> bool:
         parameters = {
             "tenant_id": tenant_id,
@@ -1907,7 +2316,10 @@ class TenantKnowledgeRepository:
         async with self.transaction(tenant_id) as unit:
             profile = await unit.session.execute(
                 text("""
-                    SELECT 1
+                    SELECT cdp_profile_id, profile_kind, profile_status,
+                           full_name, email, phone, country, age, gender,
+                           preferred_language, data_classification,
+                           last_contact_at, metadata, created_at, updated_at
                     FROM customer_profile
                     WHERE tenant_id = :tenant_id
                       AND cdp_profile_id = :cdp_profile_id
@@ -1915,7 +2327,8 @@ class TenantKnowledgeRepository:
                 """),
                 parameters,
             )
-            if profile.scalar_one_or_none() is None:
+            current_profile = profile.mappings().one_or_none()
+            if current_profile is None:
                 return False
             await unit.session.execute(
                 text("""
@@ -1958,7 +2371,102 @@ class TenantKnowledgeRepository:
                 """),
                 parameters,
             )
-            return result.scalar_one_or_none() is not None
+            deleted = result.scalar_one_or_none() is not None
+            if deleted:
+                await unit.append_audit_event(
+                    subject=subject,
+                    action="deleted",
+                    entity_type="customer_profiles",
+                    entity_id=uuid5(
+                        NAMESPACE_URL, f"{tenant_id}:{cdp_profile_id}"
+                    ),
+                    detail={
+                        "source": "data_management",
+                        "cdp_profile_id": cdp_profile_id,
+                    },
+                    before_hash=_record_hash(
+                        dict(current_profile)
+                    ),
+                )
+            return deleted
+
+    async def create_customer_profile(
+        self,
+        tenant_id: str,
+        values: Mapping[str, Any],
+        subject: str = "system",
+    ) -> Mapping[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            return await self._insert_customer_profile(
+                unit, tenant_id, values, subject
+            )
+
+    async def import_customer_profiles(
+        self,
+        tenant_id: str,
+        rows: Sequence[Mapping[str, Any]],
+        subject: str = "system",
+    ) -> list[Mapping[str, Any]]:
+        imported = []
+        async with self.transaction(tenant_id) as unit:
+            for values in rows:
+                imported.append(
+                    await self._insert_customer_profile(
+                        unit, tenant_id, values, subject
+                    )
+                )
+        return imported
+
+    async def _insert_customer_profile(
+        self,
+        unit: TenantKnowledgeUnitOfWork,
+        tenant_id: str,
+        values: Mapping[str, Any],
+        subject: str,
+    ) -> Mapping[str, Any]:
+        await self._validate_customer_profile_project(
+            unit, tenant_id, values.get("metadata")
+        )
+        parameters = {"tenant_id": tenant_id, **values}
+        result = await unit.session.execute(
+            text("""
+                INSERT INTO customer_profile (
+                    tenant_id, cdp_profile_id, profile_kind, profile_status,
+                    full_name, email, phone, country, age, gender,
+                    preferred_language, last_contact_at, data_classification,
+                    metadata
+                ) VALUES (
+                    :tenant_id, :cdp_profile_id, :profile_kind, :profile_status,
+                    :full_name, :email, :phone, :country, :age, :gender,
+                    :preferred_language, :last_contact_at, :data_classification,
+                    CAST(:metadata AS JSONB)
+                )
+                RETURNING cdp_profile_id, profile_kind, profile_status,
+                          full_name, email, phone, country, age, gender,
+                          preferred_language, last_contact_at,
+                          data_classification, metadata, created_at, updated_at
+            """),
+            {
+                **parameters,
+                "metadata": json.dumps(parameters.get("metadata") or {}),
+            },
+        )
+        row = dict(result.mappings().one())
+        await unit.append_audit_event(
+            subject=subject,
+            action="created",
+            entity_type="customer_profiles",
+            entity_id=uuid5(
+                NAMESPACE_URL,
+                f"{tenant_id}:{row['cdp_profile_id']}",
+            ),
+            detail={
+                "source": "data_management",
+                "cdp_profile_id": row["cdp_profile_id"],
+            },
+            after_hash=_record_hash(row),
+        )
+        return row
 
     async def close(self) -> None:
         if self.engine is not None:

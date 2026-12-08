@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,18 +9,24 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
 
 from leoai.tenant_knowledge_models import (
+    CustomerProfileCreateRequest,
     GovernanceAction,
     GovernanceTransitionRequest,
     TenantIdentity,
+    UnitUpdateRequest,
+    default_executive_permissions,
+    normalize_executive_permissions,
 )
 from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
 from leoai.enterprise_chat_cache import EnterpriseChatCache
 from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.tenant_knowledge_repository import (
+    RESOURCE_CATALOG,
     ResourceQueryBuilder,
     TenantKnowledgeRepository,
     async_database_url,
@@ -761,6 +768,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="enterprise-chat-view"' in response.text
     assert 'id="customer-profiles-view"' in response.text
     assert 'id="customer-profile-modal"' in response.text
+    assert 'id="customer-profiles-new"' in response.text
+    assert 'id="customer-profiles-import"' in response.text
+    assert 'id="new-record"' in response.text
+    assert 'id="import-records"' in response.text
+    assert 'id="data-import-modal"' in response.text
+    assert 'id="record-delete-modal"' in response.text
     assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
     assert 'id="enterprise-chat-form"' in response.text
@@ -789,6 +802,10 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "metricName" in dashboard_js
     assert '"X-Dashboard-Role": state.role' in dashboard_js
     assert "canAccessView" in dashboard_js
+    assert "openRecordEditor" in dashboard_js
+    assert "openDataImport" in dashboard_js
+    assert "openRecordDeleteModal" in dashboard_js
+    assert "editRecordAction" in dashboard_js
     assert 'data-view-link="executive-brief"' in response.text
     assert 'data-view-link="investment-pipeline"' in response.text
     assert 'data-view-link="project-performance"' in response.text
@@ -1254,9 +1271,9 @@ def test_customer_profile_api_rejects_empty_update():
     assert response.status_code == 422
 
 
-def test_customer_profile_delete_requires_admin_role(monkeypatch):
+def test_customer_profile_delete_requires_manage_permission(monkeypatch):
     async def unexpected_delete(*_args, **_kwargs):
-        raise AssertionError("A Director must not reach profile deletion.")
+        raise AssertionError("A view-only user must not reach profile deletion.")
 
     monkeypatch.setattr(
         "leobot_router.leobot_tenant_knowledge_router.service.delete_customer_profile",
@@ -1266,10 +1283,13 @@ def test_customer_profile_delete_requires_admin_role(monkeypatch):
     app.include_router(router)
     app.dependency_overrides[require_authenticated_admin] = lambda: {
         "session_id": "test-session",
-        "subject": "director@example.test",
+        "subject": "viewer@example.test",
         "tenant_id": "enterprise",
         "roles": ["leo-admin", "Director"],
         "development": True,
+        "permissions": {
+            "customer-profiles": {"view": True, "manage": False},
+        },
     }
 
     response = TestClient(app).request(
@@ -1315,6 +1335,317 @@ def test_customer_profile_delete_removes_requested_profile(monkeypatch):
 
     assert response.status_code == 204
     assert response.content == b""
+
+
+def test_default_executive_permissions_enable_operational_management():
+    ceo = default_executive_permissions("CEO")
+    director = default_executive_permissions("Director")
+    sales = default_executive_permissions("Sales")
+
+    for resource in (
+        "legal-entities",
+        "projects",
+        "units",
+        "opportunities",
+        "customer-profiles",
+    ):
+        assert ceo[resource] == {"view": True, "manage": True}
+    assert director["legal-entities"]["manage"] is False
+    assert director["projects"]["manage"] is True
+    assert director["units"]["manage"] is True
+    assert director["opportunities"]["manage"] is True
+    assert director["customer-profiles"]["manage"] is True
+    assert sales["projects"]["manage"] is True
+    assert sales["units"]["manage"] is True
+    assert sales["opportunities"]["manage"] is False
+    assert sales["customer-profiles"]["manage"] is True
+
+
+def test_legacy_permissions_receive_new_operational_management_defaults():
+    legacy = {
+        "legal-entities": {"view": True, "manage": False},
+        "projects": {"view": True, "manage": False},
+        "units": {"view": True, "manage": False},
+        "opportunities": {"view": True, "manage": False},
+        "knowledge-sources": {"view": True, "manage": True},
+    }
+
+    permissions = normalize_executive_permissions("CEO", legacy)
+
+    for resource in (
+        "legal-entities",
+        "projects",
+        "units",
+        "opportunities",
+        "customer-profiles",
+    ):
+        assert permissions[resource]["manage"] is True
+
+
+def test_explicit_current_permissions_keep_management_denials():
+    configured = {
+        "legal-entities": {"view": True, "manage": False},
+        "projects": {"view": True, "manage": False},
+        "units": {"view": True, "manage": False},
+        "opportunities": {"view": True, "manage": False},
+        "customer-profiles": {"view": True, "manage": False},
+    }
+
+    permissions = normalize_executive_permissions("CEO", configured)
+
+    assert permissions["legal-entities"]["manage"] is False
+    assert permissions["projects"]["manage"] is False
+    assert permissions["units"]["manage"] is False
+    assert permissions["opportunities"]["manage"] is False
+    assert permissions["customer-profiles"]["manage"] is False
+
+
+def test_unit_update_accepts_frontend_version_alias():
+    payload = UnitUpdateRequest.model_validate(
+        {"version": 4, "inventory_status": "available"}
+    )
+
+    assert payload.expected_version == 4
+    assert payload.model_dump(exclude_unset=True)["expected_version"] == 4
+
+
+def test_customer_profile_patch_ignores_identifier_and_rejects_tenant():
+    from leoai.tenant_knowledge_models import CustomerProfileUpdateRequest
+
+    payload = CustomerProfileUpdateRequest.model_validate(
+        {
+            "cdp_profile_id": "replacement-id",
+            "full_name": "Nguyen An",
+        }
+    )
+    assert payload.model_dump(exclude_unset=True) == {
+        "full_name": "Nguyen An"
+    }
+
+    with pytest.raises(ValueError, match="tenant_id"):
+        CustomerProfileCreateRequest.model_validate(
+            {
+                "tenant_id": "other-tenant",
+                "cdp_profile_id": "customer-001",
+            }
+        )
+
+
+def test_resource_catalog_returns_all_dashboard_edit_fields():
+    selected = {
+        resource: {column.name for column in definition.selected_fields}
+        for resource, definition in RESOURCE_CATALOG.items()
+    }
+
+    assert "metadata" in selected["legal-entities"]
+    assert {
+        "description",
+        "latitude",
+        "longitude",
+        "attributes",
+        "source_record_id",
+    } <= selected["projects"]
+    assert {
+        "attributes",
+        "source_system",
+        "source_record_id",
+    } <= selected["units"]
+    assert {"latitude", "longitude"} <= selected["opportunities"]
+
+
+@pytest.mark.asyncio
+async def test_data_import_validates_csv_and_batches_repository_call():
+    captured = {}
+
+    class Repository:
+        async def import_records(
+            self, tenant_id, resource, values, subject
+        ):
+            captured.update(
+                tenant_id=tenant_id,
+                resource=resource,
+                values=values,
+                subject=subject,
+            )
+            return [
+                {"id": uuid4(), **row}
+                for row in values
+            ]
+
+    result = await TenantKnowledgeService(Repository()).import_records(
+        tenant_identity(),
+        "projects",
+        "projects.csv",
+        (
+            "project_code,name,status,sales_approval_status\r\n"
+            "P-100,River Park,selling,approved\r\n"
+        ).encode(),
+    )
+
+    assert result.imported == 1
+    assert captured["tenant_id"] == "enterprise"
+    assert captured["subject"] == "admin@example.test"
+    assert captured["values"][0]["project_code"] == "P-100"
+    assert captured["values"][0]["status"] == "selling"
+
+
+@pytest.mark.asyncio
+async def test_data_import_accepts_xlsx_for_customer_profiles():
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append([
+        "cdp_profile_id",
+        "full_name",
+        "profile_kind",
+        "profile_status",
+    ])
+    sheet.append(["customer-100", "Tran Binh", "customer", "active"])
+    content = BytesIO()
+    workbook.save(content)
+    captured = {}
+
+    class Repository:
+        async def import_customer_profiles(
+            self, tenant_id, values, subject
+        ):
+            captured["values"] = values
+            return values
+
+    result = await TenantKnowledgeService(
+        Repository()
+    ).import_customer_profiles(
+        tenant_identity(),
+        "customers.xlsx",
+        content.getvalue(),
+    )
+
+    assert result.imported == 1
+    assert captured["values"][0]["cdp_profile_id"] == "customer-100"
+
+
+@pytest.mark.asyncio
+async def test_customer_profile_creation_preserves_tenant_and_fields():
+    captured = {}
+
+    class Repository:
+        async def create_customer_profile(
+            self, tenant_id, values, subject
+        ):
+            captured.update(
+                tenant_id=tenant_id,
+                values=values,
+                subject=subject,
+            )
+            return values
+
+    payload = CustomerProfileCreateRequest(
+        cdp_profile_id="lead-001",
+        full_name="Nguyen An",
+        email="an@example.test",
+        profile_kind="lead",
+    )
+    result = await TenantKnowledgeService(Repository()).create_customer_profile(
+        tenant_identity(), payload.model_dump()
+    )
+
+    assert result["cdp_profile_id"] == "lead-001"
+    assert captured["tenant_id"] == "enterprise"
+    assert captured["subject"] == "admin@example.test"
+    assert captured["values"]["profile_status"] == "active"
+
+
+def test_resource_mutations_require_manage_not_view(monkeypatch):
+    async def unexpected_create(*_args, **_kwargs):
+        raise AssertionError("A view-only user must not reach resource create.")
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.create_record",
+        unexpected_create,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "subject": "viewer@example.test",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "Sales"],
+        "permissions": {"projects": {"view": True, "manage": False}},
+    }
+
+    response = TestClient(app).post(
+        "/api/v1/tenant-knowledge/resources/projects",
+        json={"project_code": "P-1", "name": "Project One"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_customer_profile_create_api_accepts_full_management_payload(monkeypatch):
+    captured = {}
+
+    async def fake_create(identity, values):
+        captured.update(values)
+        return values
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.create_customer_profile",
+        fake_create,
+    )
+    payload = {
+        "cdp_profile_id": "customer-777",
+        "full_name": "Nguyen An",
+        "email": "an@example.test",
+        "phone": "0909000111",
+        "country": "VN",
+        "age": 34,
+        "gender": "female",
+        "preferred_language": "vi",
+        "profile_kind": "customer",
+        "profile_status": "active",
+        "data_classification": "confidential",
+        "last_contact_at": "2026-12-08T08:00:00+07:00",
+        "metadata": {"project_id": str(uuid4())},
+    }
+
+    response = TestClient(make_app()).post(
+        "/api/v1/tenant-knowledge/customer-profiles",
+        json=payload,
+    )
+
+    assert response.status_code == 201
+    assert captured["cdp_profile_id"] == "customer-777"
+    assert captured["data_classification"] == "confidential"
+    assert captured["metadata"] == payload["metadata"]
+
+
+def test_customer_profile_import_api_uses_file_form_field(monkeypatch):
+    captured = {}
+
+    async def fake_import(identity, filename, content):
+        captured.update(filename=filename, content=content)
+        return {
+            "resource": "customer-profiles",
+            "imported": 1,
+            "items": [],
+        }
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.import_customer_profiles",
+        fake_import,
+    )
+    response = TestClient(make_app()).post(
+        "/api/v1/tenant-knowledge/customer-profiles/import",
+        files={
+            "file": (
+                "profiles.csv",
+                b"cdp_profile_id,full_name\ncustomer-1,An\n",
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured["filename"] == "profiles.csv"
+    assert b"customer-1" in captured["content"]
 
 
 def test_legal_entity_relationships_api(monkeypatch):

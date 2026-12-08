@@ -1,0 +1,43 @@
+<div class="modal fade" id="data-import-modal" tabindex="-1"
+  aria-labelledby="data-import-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg customer-profile-modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="data-import-title" class="modal-title h5 mb-1" data-i18n="importData">Import data</h2>
+          <small id="data-import-subtitle" class="text-secondary"></small>
+        </div>
+        <button class="btn-close" type="button" data-bs-dismiss="modal"
+          data-i18n-aria-label="close" aria-label="Close"></button>
+      </div>
+      <form id="data-import-form">
+        <div class="modal-body">
+          <div class="data-import-dropzone">
+            <span class="data-import-icon"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i></span>
+            <div>
+              <h3 class="h6 mb-1" data-i18n="chooseImportFile">Choose a CSV or Excel file</h3>
+              <p class="text-secondary small mb-2" data-i18n="importFileHint">
+                The first row must contain column names matching the downloadable template.
+              </p>
+              <input id="data-import-file" class="form-control" type="file"
+                accept=".csv,.xlsx" required>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+            <button id="data-import-template" class="btn btn-outline-secondary btn-sm" type="button">
+              <i class="bi bi-download me-1" aria-hidden="true"></i><span data-i18n="downloadCsvTemplate">Download CSV template</span>
+            </button>
+            <small id="data-import-columns" class="text-secondary"></small>
+          </div>
+          <div id="data-import-result" class="alert d-none mt-3 mb-0" role="status"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>
+          <button id="data-import-submit" class="btn btn-primary" type="submit">
+            <i class="bi bi-upload me-1" aria-hidden="true"></i><span data-i18n="startImport">Start import</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

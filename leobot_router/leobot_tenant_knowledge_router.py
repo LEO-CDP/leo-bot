@@ -1,14 +1,24 @@
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    UploadFile,
+)
 from redis.exceptions import RedisError
 
 from leoai.chat_response_cache import ChatResponseCache
 from leoai.tenant_knowledge_models import (
     CustomerProfileDetail,
     CustomerProfileDeleteRequest,
+    CustomerProfileCreateRequest,
     CustomerProfilePage,
     CustomerProfileUpdateRequest,
     EnterpriseChatRequest,
@@ -21,6 +31,7 @@ from leoai.tenant_knowledge_models import (
     PaginatedRecords,
     ProjectPerformanceWorkspace,
     ProjectCustomerProfilePage,
+    DataImportResult,
     LegalEntityRelationshipSummary,
     TenantIdentity,
     TenantOverview,
@@ -99,6 +110,21 @@ def _error(exc: TenantKnowledgeError) -> HTTPException:
     if isinstance(exc, TenantKnowledgeUnavailableError):
         return HTTPException(status_code=503, detail="Enterprise AI is temporarily unavailable.")
     raise HTTPException(status_code=500, detail="Tenant knowledge operation failed.")
+
+
+async def _invalidate_mutation_caches(identity: TenantIdentity) -> None:
+    try:
+        await enterprise_chat_service.invalidate_tenant(identity.tenant_id)
+    except RedisError:
+        logger.exception(
+            "Enterprise chat cache invalidation failed after data mutation."
+        )
+    try:
+        await service.invalidate_overview_cache(identity.tenant_id)
+    except RedisError:
+        logger.exception(
+            "Dashboard overview cache invalidation failed after data mutation."
+        )
 
 
 @router.get("/overview", response_model=TenantOverview)
@@ -221,6 +247,49 @@ async def get_customer_profiles(
         raise _error(exc) from exc
 
 
+@router.post(
+    "/customer-profiles",
+    response_model=dict[str, Any],
+    status_code=201,
+)
+async def create_customer_profile(
+    payload: CustomerProfileCreateRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(
+        identity, "customer-profiles", action="manage"
+    )
+    try:
+        result = await service.create_customer_profile(
+            identity, payload.model_dump()
+        )
+        await _invalidate_mutation_caches(identity)
+        return result
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post(
+    "/customer-profiles/import",
+    response_model=DataImportResult,
+)
+async def import_customer_profiles(
+    file: UploadFile = File(...),
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(
+        identity, "customer-profiles", action="manage"
+    )
+    try:
+        result = await service.import_customer_profiles(
+            identity, file.filename or "import", await file.read()
+        )
+        await _invalidate_mutation_caches(identity)
+        return result
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
 @router.get(
     "/customer-profiles/{cdp_profile_id}",
     response_model=CustomerProfileDetail,
@@ -242,13 +311,17 @@ async def update_customer_profile(
     payload: CustomerProfileUpdateRequest,
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_view_access(identity, "customer-profiles")
+    _require_view_access(
+        identity, "customer-profiles", action="manage"
+    )
     try:
-        return await service.update_customer_profile(
+        result = await service.update_customer_profile(
             identity,
             cdp_profile_id,
             payload.model_dump(exclude_unset=True),
         )
+        await _invalidate_mutation_caches(identity)
+        return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 
@@ -267,6 +340,7 @@ async def delete_customer_profile(
     )
     try:
         await service.delete_customer_profile(identity, cdp_profile_id)
+        await _invalidate_mutation_caches(identity)
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 
@@ -323,6 +397,83 @@ async def get_resource(
     _require_view_access(identity, resource)
     try:
         return await service.get_record(identity, resource, record_id)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post(
+    "/resources/{resource}",
+    response_model=dict[str, Any],
+    status_code=201,
+)
+async def create_resource(
+    resource: str,
+    payload: dict[str, Any],
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, resource, action="manage")
+    try:
+        result = await service.create_record(identity, resource, payload)
+        await _invalidate_mutation_caches(identity)
+        return result
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.patch(
+    "/resources/{resource}/{record_id}",
+    response_model=dict[str, Any],
+)
+async def update_resource(
+    resource: str,
+    record_id: UUID,
+    payload: dict[str, Any],
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, resource, action="manage")
+    try:
+        result = await service.update_record(
+            identity, resource, record_id, payload
+        )
+        await _invalidate_mutation_caches(identity)
+        return result
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.delete(
+    "/resources/{resource}/{record_id}",
+    status_code=204,
+)
+async def delete_resource(
+    resource: str,
+    record_id: UUID,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, resource, action="manage")
+    try:
+        await service.delete_record(identity, resource, record_id)
+        await _invalidate_mutation_caches(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post(
+    "/resources/{resource}/import",
+    response_model=DataImportResult,
+)
+async def import_resources(
+    resource: str,
+    file: UploadFile = File(...),
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, resource, action="manage")
+    try:
+        result = await service.import_records(
+            identity, resource, file.filename or "import", await file.read()
+        )
+        await _invalidate_mutation_caches(identity)
+        return result
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 
