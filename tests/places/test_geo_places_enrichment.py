@@ -680,7 +680,7 @@ def test_touchpoint_location_is_looked_up_once_and_reused_for_submission(monkeyp
     )
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
@@ -708,7 +708,7 @@ def test_missing_owned_touchpoint_does_not_submit_enrichment(monkeypatch):
     conn = SimpleNamespace(fetchrow=AsyncMock(return_value=None))
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
@@ -762,7 +762,7 @@ def test_enrichment_uses_owned_touchpoint_and_requested_sql_radius(monkeypatch):
     )
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)

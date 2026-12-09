@@ -30,7 +30,7 @@ def connection_stub(monkeypatch, lexical, semantic=(), has_vectors=True):
     )
 
     @asynccontextmanager
-    async def connect():
+    async def connect(tenant_id=None):
         yield conn
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
@@ -212,7 +212,7 @@ def test_real_hybrid_search_filters_radius_tenants_duplicates_and_irrelevant_vec
                     )
 
             @asynccontextmanager
-            async def connect():
+            async def connect(tenant_id=None):
                 yield conn
 
             monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)

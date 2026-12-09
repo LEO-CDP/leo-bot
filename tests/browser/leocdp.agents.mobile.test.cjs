@@ -196,7 +196,7 @@ function setupAgents({ width, reducedMotion, chatVisible = true }) {
 
 test("quick actions scroll mobile users to the chat and send the prompt", () => {
   const app = setupAgents({ width: 390, reducedMotion: false });
-  assert.equal(app.styleProperties["--leobot-chat-height"], "540px");
+  assert.equal(app.styleProperties["--leobot-chat-height"], "584px");
   app.clickQuickAction("Find coffee nearby");
 
   assert.equal(JSON.stringify(app.scrollCalls), JSON.stringify([

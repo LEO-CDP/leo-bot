@@ -41,9 +41,10 @@ python-docx
 python-pptx
 
 # GraphQL and Dagster
-dagster-webserver>=1.13.25,<2
-dagster-graphql>=1.13.25,<2
-dagster>=1.13.25,<2
+dagster-webserver>=1.13.32,<2
+dagster-graphql>=1.13.32,<2
+dagster>=1.13.32,<2
+gql[requests]>=3.5,<4
 
 # Geolocation and web scraping
 openlocationcode

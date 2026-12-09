@@ -1,6 +1,67 @@
 (() => {
       "use strict";
 
+      function refreshSidebarTooltipElements(translateText, sidebarCompact = false) {
+        jQuery(
+          ".sidebar .brand-link, .sidebar .sidebar-close, " +
+          ".sidebar .sidebar-collapse, .sidebar .workspace-nav a, " +
+          ".sidebar .workspace-nav-group"
+        ).each(function () {
+          this.setAttribute("data-bs-toggle", "tooltip");
+          this.setAttribute("data-bs-placement", "right");
+        });
+        initializeSidebarTooltips(translateText, sidebarCompact);
+      }
+
+      function initializeSidebarTooltips(translateText, sidebarCompact = false) {
+        if (
+          typeof bootstrap === "undefined"
+          || !bootstrap.Tooltip
+        ) {
+          return;
+        }
+        jQuery(
+          '.sidebar [data-bs-toggle="tooltip"]'
+        ).each(function () {
+          const element = this;
+          const tooltipKey =
+            element.dataset.tooltipI18n
+            || (
+              element.id === "sidebar-collapse"
+                ? (sidebarCompact ? "expandSidebar" : "collapseSidebar")
+                : null
+            );
+          const tooltipLabel = tooltipKey && typeof translateText === "function"
+            ? translateText(tooltipKey)
+            : "";
+          const label =
+            tooltipLabel
+            || element.querySelector("[data-i18n]")?.textContent.trim()
+            || element.getAttribute("aria-label")
+            || element.getAttribute("data-bs-title")
+            || "";
+          if (label) element.setAttribute("data-bs-title", label);
+          element.removeAttribute("title");
+          const existing = bootstrap.Tooltip.getInstance(element);
+          if (existing) {
+            if (label) existing.setContent({".tooltip-inner": label});
+            return;
+          }
+          new bootstrap.Tooltip(element, {
+            placement: "right",
+            trigger: "hover focus",
+            delay: {
+              show: 300,
+              hide: 100
+            },
+            offset: [0, 10],
+            container: "body",
+            customClass: "sidebar-tooltip",
+            fallbackPlacements: ["right", "bottom", "top"]
+          });
+        });
+      }
+
       class DashboardApplication {
         start() {
       const LANGUAGE_STORAGE_KEY = "leobot_ui_language";
@@ -157,16 +218,25 @@
       const canManageCurrentView = () =>
         effectivePermissions()[state.view]?.manage === true;
       const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
-      const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
-        "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;"
-      })[c]);
-      const locale = () => state.language === "vi" ? "vi-VN" : "en-US";
-      const humanize = (value) => {
-        if (value == null) return "—";
-        const raw = String(value);
-        return valueTexts[state.language]?.[raw]
-          || raw.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase());
-      };
+      const {
+        escapeHtml,
+        locale,
+        humanize,
+        metricName,
+        compactNumber,
+        formatMoney,
+        formatDate,
+        formatDateOnly,
+        formatDecimal,
+        formatArea,
+        isMonetaryKey,
+        isPercentKey,
+        structuredIcon,
+      } = window.LeoDashboardUtils.create({
+        getLanguage: () => state.language,
+        getValueTexts: () => valueTexts[state.language],
+        getMissingValue: () => t("missingValue"),
+      });
       const processingOperationName = (record) => {
         if (record.work_type === "knowledge_ingestion") {
           return t("knowledgeIndexingJob");
@@ -185,42 +255,6 @@
       };
       const moduleTitle = (config) => t(config.titleKey);
       const moduleDescription = (config) => t(config.descriptionKey);
-      const metricName = (metric) =>
-        valueTexts[state.language]?.[metric.metric_code]
-        || metric.metric_name
-        || humanize(metric.metric_code);
-      const compactNumber = (value) => new Intl.NumberFormat(locale()).format(Number(value || 0));
-      const formatMoney = (value, currency = "VND") => {
-        if (value == null) return t("missingValue");
-        return new Intl.NumberFormat(locale(), {
-          style: "currency",
-          currency,
-          maximumFractionDigits: 0
-        }).format(Number(value));
-      };
-      const formatDate = (value) => value
-        ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
-        : "—";
-      const formatDateOnly = (value) => value
-        ? new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(value))
-        : "—";
-      const formatDecimal = (value, maximumFractionDigits = 2) => value == null
-        ? "—"
-        : new Intl.NumberFormat(locale(), { maximumFractionDigits }).format(Number(value));
-      const formatArea = (value) => value == null ? "—" : `${formatDecimal(value)} m²`;
-      const isMonetaryKey = (key) => /(price|cost|value|revenue|receivable|cash|margin|budget)/i.test(key)
-        && !/(pct|percent|percentage|version|id)/i.test(key);
-      const isPercentKey = (key) => /(pct|percent|percentage|rate|ratio)/i.test(key);
-      const structuredIcon = (key) => {
-        if (/date|time|at$/.test(key)) return "bi-calendar-event";
-        if (isMonetaryKey(key)) return "bi-cash-coin";
-        if (isPercentKey(key)) return "bi-percent";
-        if (/area|m2/.test(key)) return "bi-bounding-box";
-        if (/source|citation|record/.test(key)) return "bi-link-45deg";
-        if (/owner|review|actor|approved/.test(key)) return "bi-person-check";
-        if (/status|quality/.test(key)) return "bi-patch-check";
-        return "bi-info-circle";
-      };
       function applyStaticTranslations() {
         document.documentElement.lang = state.language;
         document.title = `${t("tenantKnowledgeManagement")} · LEO`;
@@ -237,18 +271,9 @@
           });
         });
         $("dashboard-language").value = state.language;
-        LeoAdminDom.all(
-          ".workspace-nav a, .workspace-nav-group"
-        ).forEach(element => {
-          const label = [...element.children].find(
-            child => child.tagName === "SPAN"
-          )?.textContent.trim();
-          if (label) {
-            element.title = label;
-          }
-        });
         renderConnectionState(navigator.onLine);
         setSidebarCompact(state.sidebarCompact, false);
+        refreshSidebarTooltipElements(t, state.sidebarCompact);
       }
       function applyRoleAccess() {
         LeoAdminDom.all("[data-agent-type]").forEach(group => {
@@ -1278,8 +1303,9 @@
         $("knowledge-source-upload-metadata").value = "{}";
         $("knowledge-source-upload-result").className =
           "knowledge-upload-result d-none mt-3 mb-0";
-        $("knowledge-source-upload-submit").disabled = false;
+        resetKnowledgeUploadAction();
         $("knowledge-upload-progress-panel").classList.add("d-none");
+        $("knowledge-upload-progress-panel").classList.remove("is-success", "is-error");
         updateKnowledgeUploadFileDisplay(null);
         const relationTargets = [
           ["knowledge-source-upload-entity", relationDefinition(
@@ -1333,9 +1359,41 @@
         const activeIndex = Math.max(0, steps.indexOf(step));
         LeoAdminDom.all("[data-upload-step]").forEach(element => {
           const index = steps.indexOf(element.dataset.uploadStep);
-          element.classList.toggle("is-active", index === activeIndex);
-          element.classList.toggle("is-complete", index < activeIndex);
+          element.classList.toggle("is-active", safePercent < 100 && index === activeIndex);
+          element.classList.toggle("is-complete", safePercent >= 100 || index < activeIndex);
         });
+      }
+      function resetKnowledgeUploadAction() {
+        const button = $("knowledge-source-upload-submit");
+        button.disabled = false;
+        button.type = "submit";
+        button.removeAttribute("data-bs-dismiss");
+        button.innerHTML =
+          `<i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span>${escapeHtml(t("uploadAndIngest"))}</span>`;
+        $("knowledge-source-upload-cancel").hidden = false;
+        $("knowledge-source-upload-cancel").disabled = false;
+        $("knowledge-source-upload-close").disabled = false;
+      }
+      function setKnowledgeUploadProcessing() {
+        const button = $("knowledge-source-upload-submit");
+        button.disabled = true;
+        button.type = "submit";
+        button.removeAttribute("data-bs-dismiss");
+        $("knowledge-source-upload-cancel").hidden = true;
+        $("knowledge-source-upload-close").disabled = true;
+      }
+      function setKnowledgeUploadComplete(succeeded) {
+        const button = $("knowledge-source-upload-submit");
+        button.disabled = false;
+        button.type = "button";
+        button.setAttribute("data-bs-dismiss", "modal");
+        button.innerHTML =
+          `<i class="bi bi-${succeeded ? "check2-circle" : "x-circle"} me-1" aria-hidden="true"></i><span>${escapeHtml(t("close"))}</span>`;
+        $("knowledge-source-upload-cancel").hidden = true;
+        $("knowledge-source-upload-close").disabled = false;
+        const panel = $("knowledge-upload-progress-panel");
+        panel.classList.toggle("is-success", succeeded);
+        panel.classList.toggle("is-error", !succeeded);
       }
       function updateKnowledgeUploadFileDisplay(file) {
         const selected = $("knowledge-upload-selected");
@@ -1440,6 +1498,7 @@
         const button = $("knowledge-source-upload-submit");
         const resultBox = $("knowledge-source-upload-result");
         button.disabled = true;
+        setKnowledgeUploadProcessing();
         button.innerHTML =
           `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("uploadingAndIngesting"))}`;
         resultBox.className = "knowledge-upload-result is-info mt-3 mb-0";
@@ -1481,10 +1540,7 @@
           resultBox.className = "knowledge-upload-result is-error mt-3 mb-0";
           resultBox.textContent = error.message;
           $("knowledge-upload-progress-panel").classList.add("d-none");
-        } finally {
-          button.disabled = false;
-          button.innerHTML =
-            `<i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span>${escapeHtml(t("uploadAndIngest"))}</span>`;
+          setKnowledgeUploadComplete(false);
         }
       }
       async function watchKnowledgeIngestion(sourceId, name, resultBox) {
@@ -1551,6 +1607,7 @@
                   name,
                   message: eventResult.error || t("requestFailedFallback"),
                 });
+            setKnowledgeUploadComplete(succeeded);
             await loadList();
             state.overview = null;
             return;
@@ -1581,6 +1638,7 @@
                     name,
                     message: status.latest_error || t("requestFailedFallback"),
                   });
+              setKnowledgeUploadComplete(succeeded);
               await loadList();
               state.overview = null;
               return;
@@ -1609,6 +1667,7 @@
         }
         resultBox.className = "knowledge-upload-result is-warning mt-3 mb-0";
         resultBox.textContent = t("knowledgeSourceStillProcessing", {name});
+        setKnowledgeUploadComplete(false);
       }
       function downloadImportTemplate() {
         if (!importContext) return;
@@ -3692,9 +3751,12 @@
           "aria-label",
           t(state.sidebarCompact ? "expandSidebar" : "collapseSidebar")
         );
-        button.title = t(
-          state.sidebarCompact ? "expandSidebar" : "collapseSidebar"
+        button.setAttribute(
+          "data-bs-title",
+          t(state.sidebarCompact ? "expandSidebar" : "collapseSidebar")
         );
+        button.dataset.tooltipI18n =
+          state.sidebarCompact ? "expandSidebar" : "collapseSidebar";
         LeoAdminDom.one("i", button).className =
           `bi ${state.sidebarCompact
             ? "bi-chevron-double-right"
@@ -3709,6 +3771,7 @@
             console.warn("Unable to save sidebar preference.", error);
           }
         }
+        refreshSidebarTooltipElements(t, state.sidebarCompact);
       }
 
       function syncNavigationGroups() {
@@ -3733,14 +3796,18 @@
         stateElement.append(icon, label);
       }
 
-      LeoAdminDom.all("[data-view]").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));
-      LeoAdminDom.all("[data-view-link]").forEach(link => link.addEventListener("click", event => {
-        event.preventDefault(); showView(link.dataset.viewLink);
-      }));
-      $("dashboard-language").addEventListener("change", event => {
-        setLanguage(event.target.value);
-      });
-      $("list-filter-form").addEventListener("submit", event => {
+      const on = (selector, eventName, handler) => jQuery(selector).on(eventName, handler);
+
+      jQuery(document)
+        .on("click", "[data-view]", function () {
+          showView(this.dataset.view);
+        })
+        .on("click", "[data-view-link]", function (event) {
+          event.preventDefault();
+          showView(this.dataset.viewLink);
+        });
+      on("#dashboard-language", "change", event => setLanguage(event.target.value));
+      on("#list-filter-form", "submit", event => {
         event.preventDefault();
         state.page = 1;
         state.filters = {};
@@ -3751,10 +3818,16 @@
         });
         loadList();
       });
-      $("refresh-list").addEventListener("click", loadList);
-      $("list-previous").addEventListener("click", () => { state.page = Math.max(1,state.page-1); loadList(); });
-      $("list-next").addEventListener("click", () => { state.page += 1; loadList(); });
-      $("customer-profiles-filter-form").addEventListener("submit", event => {
+      on("#refresh-list", "click", loadList);
+      on("#list-previous", "click", () => {
+        state.page = Math.max(1, state.page - 1);
+        loadList();
+      });
+      on("#list-next", "click", () => {
+        state.page += 1;
+        loadList();
+      });
+      on("#customer-profiles-filter-form", "submit", event => {
         event.preventDefault();
         state.customerProfiles.page = 1;
         state.customerProfiles.search = $("customer-profiles-search").value.trim();
@@ -3762,22 +3835,19 @@
         state.customerProfiles.profileStatus = $("customer-profiles-status").value;
         loadCustomerProfiles();
       });
-      $("customer-profiles-refresh").addEventListener("click", loadCustomerProfiles);
-      $("customer-profiles-previous").addEventListener("click", () => {
+      on("#customer-profiles-refresh", "click", loadCustomerProfiles);
+      on("#customer-profiles-previous", "click", () => {
         state.customerProfiles.page = Math.max(1, state.customerProfiles.page - 1);
         loadCustomerProfiles();
       });
-      $("customer-profiles-next").addEventListener("click", () => {
+      on("#customer-profiles-next", "click", () => {
         state.customerProfiles.page += 1;
         loadCustomerProfiles();
       });
-      $("customer-profile-edit").addEventListener(
-        "click",
-        () => beginCustomerProfileEdit(
-          state.customerProfiles.detail?.profile || null
-        )
+      on("#customer-profile-edit", "click", () =>
+        beginCustomerProfileEdit(state.customerProfiles.detail?.profile || null)
       );
-      $("customer-profile-cancel-edit").addEventListener("click", () => {
+      on("#customer-profile-cancel-edit", "click", () => {
         if (state.customerProfiles.detail) {
           renderCustomerProfileDetail(state.customerProfiles.detail);
         } else {
@@ -3786,64 +3856,50 @@
           ).hide();
         }
       });
-      $("customer-profiles-new").addEventListener("click", () =>
-        beginCustomerProfileEdit()
-      );
-      $("customer-profiles-import").addEventListener("click", () =>
-        openDataImport("customer-profiles")
-      );
-      $("new-record").addEventListener("click", () => openRecordEditor());
-      $("import-records").addEventListener("click", () =>
+      on("#customer-profiles-new", "click", () => beginCustomerProfileEdit());
+      on("#customer-profiles-import", "click", () => openDataImport("customer-profiles"));
+      on("#new-record", "click", () => openRecordEditor());
+      on("#import-records", "click", () =>
         state.view === "knowledge-sources"
           ? openKnowledgeSourceUpload()
           : openDataImport(state.view)
       );
-      $("knowledge-source-upload-form").addEventListener(
-        "submit",
-        submitKnowledgeSourceUpload
-      );
-      $("knowledge-source-upload-file").addEventListener("change", event => {
+      on("#knowledge-source-upload-form", "submit", submitKnowledgeSourceUpload);
+      on("#knowledge-source-upload-file", "change", event => {
         const file = event.target.files[0];
         updateKnowledgeUploadFileDisplay(file || null);
       });
-      $("knowledge-upload-clear-file").addEventListener("click", () => {
+      on("#knowledge-upload-clear-file", "click", () => {
         updateKnowledgeUploadFileDisplay(null);
         $("knowledge-source-upload-file").focus();
       });
       ["dragenter", "dragover"].forEach(type =>
-        $("knowledge-upload-dropzone").addEventListener(type, event => {
+        on("#knowledge-upload-dropzone", type, event => {
           event.preventDefault();
           $("knowledge-upload-dropzone").classList.add("is-dragging");
         })
       );
       ["dragleave", "drop"].forEach(type =>
-        $("knowledge-upload-dropzone").addEventListener(type, event => {
+        on("#knowledge-upload-dropzone", type, event => {
           event.preventDefault();
           $("knowledge-upload-dropzone").classList.remove("is-dragging");
         })
       );
-      $("knowledge-upload-dropzone").addEventListener("drop", event => {
-        const file = event.dataTransfer?.files?.[0];
+      on("#knowledge-upload-dropzone", "drop", event => {
+        const file = (
+          event.dataTransfer || event.originalEvent?.dataTransfer
+        )?.files?.[0];
         if (!file) return;
         const transfer = new DataTransfer();
         transfer.items.add(file);
         $("knowledge-source-upload-file").files = transfer.files;
         updateKnowledgeUploadFileDisplay(file);
       });
-      $("record-delete-form").addEventListener(
-        "submit",
-        deleteManagedRecord
-      );
-      $("data-import-form").addEventListener("submit", submitDataImport);
-      $("data-import-template").addEventListener(
-        "click",
-        downloadImportTemplate
-      );
-      $("customer-profile-delete").addEventListener(
-        "click",
-        openCustomerProfileDeleteModal
-      );
-      $("customer-profile-delete-confirmation").addEventListener(
+      on("#record-delete-form", "submit", deleteManagedRecord);
+      on("#data-import-form", "submit", submitDataImport);
+      on("#data-import-template", "click", downloadImportTemplate);
+      on("#customer-profile-delete", "click", openCustomerProfileDeleteModal);
+      on("#customer-profile-delete-confirmation",
         "input",
         event => {
           const matches = event.target.value.trim() === "delete";
@@ -3852,36 +3908,31 @@
           $("customer-profile-delete-error").textContent = "";
         }
       );
-      $("customer-profile-delete-form").addEventListener(
-        "submit",
-        deleteCustomerProfile
-      );
+      on("#customer-profile-delete-form", "submit", deleteCustomerProfile);
       jQuery("#customer-profile-delete-modal").on("shown.bs.modal", () => {
         $("customer-profile-delete-confirmation").focus();
       });
-      $("enterprise-chat-form").addEventListener("submit", event => {
+      on("#enterprise-chat-form", "submit", event => {
         event.preventDefault();
         sendEnterpriseQuestion();
       });
-      $("enterprise-chat-input").addEventListener("keydown", event => {
+      on("#enterprise-chat-input", "keydown", event => {
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
           $("enterprise-chat-form").requestSubmit();
         }
       });
-      $("enterprise-chat-new").addEventListener("click", startNewEnterpriseChat);
-      $("enterprise-source-toggle").addEventListener("click", () => {
-        setEnterpriseSourcePicker();
-      });
-      $("enterprise-source-picker-close").addEventListener("click", () => {
+      on("#enterprise-chat-new", "click", startNewEnterpriseChat);
+      on("#enterprise-source-toggle", "click", () => setEnterpriseSourcePicker());
+      on("#enterprise-source-picker-close", "click", () => {
         setEnterpriseSourcePicker(false);
         $("enterprise-source-toggle").focus();
       });
-      $("enterprise-source-cancel").addEventListener("click", () => {
+      on("#enterprise-source-cancel", "click", () => {
         setEnterpriseSourcePicker(false);
         $("enterprise-source-toggle").focus();
       });
-      $("enterprise-source-apply").addEventListener("click", () => {
+      on("#enterprise-source-apply", "click", () => {
         state.enterpriseKnowledge.selectedIds = new Set(
           state.enterpriseKnowledge.draftIds
         );
@@ -3889,10 +3940,8 @@
         renderEnterpriseSourceSelection();
         $("enterprise-chat-input").focus();
       });
-      $("enterprise-source-search").addEventListener("input", () => {
-        renderEnterpriseSourcePicker();
-      });
-      $("enterprise-source-select-all").addEventListener("change", event => {
+      on("#enterprise-source-search", "input", renderEnterpriseSourcePicker);
+      on("#enterprise-source-select-all", "change", event => {
         const query = $("enterprise-source-search").value.trim().toLocaleLowerCase();
         const visible = state.enterpriseKnowledge.items.filter(source => [
           source.name,
@@ -3906,18 +3955,18 @@
         });
         renderEnterpriseSourcePicker();
       });
-      $("enterprise-source-list").addEventListener("change", event => {
+      on("#enterprise-source-list", "change", event => {
         const checkbox = event.target.closest('input[type="checkbox"]');
         if (!checkbox) return;
         if (checkbox.checked) state.enterpriseKnowledge.draftIds.add(checkbox.value);
         else state.enterpriseKnowledge.draftIds.delete(checkbox.value);
         renderEnterpriseSourcePicker();
       });
-      $("enterprise-source-manage").addEventListener("click", () => {
+      on("#enterprise-source-manage", "click", () => {
         setEnterpriseSourcePicker(false);
         showView("knowledge-sources");
       });
-      document.addEventListener("click", event => {
+      on(document, "click", event => {
         if (
           !$("enterprise-source-picker").classList.contains("d-none")
           && !$("enterprise-source-toolbar").contains(event.target)
@@ -3925,7 +3974,7 @@
           setEnterpriseSourcePicker(false);
         }
       });
-      document.addEventListener("keydown", event => {
+      on(document, "keydown", event => {
         if (
           event.key === "Escape"
           && !$("enterprise-source-picker").classList.contains("d-none")
@@ -3934,79 +3983,70 @@
           $("enterprise-source-toggle").focus();
         }
       });
-      $("project-profiles-search-form").addEventListener("submit", event => {
+      on("#project-profiles-search-form", "submit", event => {
         event.preventDefault();
         state.projectProfiles.page = 1;
         state.projectProfiles.search = $("project-profiles-search").value.trim();
         loadProjectProfiles();
       });
-      LeoAdminDom.all("[data-profile-kind]").forEach(button => {
-        button.addEventListener("click", () => {
-          state.projectProfiles.profileKind = button.dataset.profileKind;
-          state.projectProfiles.page = 1;
-          LeoAdminDom.all("[data-profile-kind]").forEach(option => {
-            option.classList.toggle(
-              "active",
-              option.dataset.profileKind === state.projectProfiles.profileKind
-            );
-          });
-          loadProjectProfiles();
-        });
+      jQuery(document).on("click", "[data-profile-kind]", function () {
+        state.projectProfiles.profileKind = this.dataset.profileKind;
+        state.projectProfiles.page = 1;
+        LeoAdminDom.all("[data-profile-kind]").forEach(option =>
+          option.classList.toggle(
+            "active",
+            option.dataset.profileKind === state.projectProfiles.profileKind
+          )
+        );
+        loadProjectProfiles();
       });
-      $("project-profiles-previous").addEventListener("click", () => {
+      on("#project-profiles-previous", "click", () => {
         state.projectProfiles.page = Math.max(1, state.projectProfiles.page - 1);
         loadProjectProfiles();
       });
-      $("project-profiles-next").addEventListener("click", () => {
+      on("#project-profiles-next", "click", () => {
         state.projectProfiles.page += 1;
         loadProjectProfiles();
       });
-      $("new-dashboard-user").addEventListener("click", () => openDashboardUserModal());
-      $("dashboard-user-form").addEventListener("submit", saveDashboardUser);
-      $("dashboard-user-role").addEventListener("change", () => {
+      on("#new-dashboard-user", "click", () => openDashboardUserModal());
+      on("#dashboard-user-form", "submit", saveDashboardUser);
+      on("#dashboard-user-role", "change", () => {
         renderDashboardPermissions(
           rolePermissionPreset($("dashboard-user-role").value)
         );
       });
-      $("dashboard-user-reset-permissions").addEventListener(
-        "click",
-        () => renderDashboardPermissions(
-          rolePermissionPreset($("dashboard-user-role").value)
-        )
+      on("#dashboard-user-reset-permissions", "click", () =>
+        renderDashboardPermissions(rolePermissionPreset($("dashboard-user-role").value))
       );
-      LeoAdminDom.all("[data-enterprise-prompt-key]").forEach(button => {
-        button.addEventListener("click", () => {
-          $("enterprise-chat-input").value = t(button.dataset.enterprisePromptKey);
-          sendEnterpriseQuestion(button.dataset.enterpriseAgent || "auto");
-        });
+      jQuery(document).on("click", "[data-enterprise-prompt-key]", function () {
+        $("enterprise-chat-input").value = t(this.dataset.enterprisePromptKey);
+        sendEnterpriseQuestion(this.dataset.enterpriseAgent || "auto");
       });
-      LeoAdminDom.all("[data-user-role-option]").forEach(button => {
-        button.addEventListener("click", () => setRole(button.dataset.userRoleOption));
+      jQuery(document).on("click", "[data-user-role-option]", function () {
+        setRole(this.dataset.userRoleOption);
       });
-      $("sidebar-toggle").addEventListener("click", () => setSidebarOpen(true));
-      $("sidebar-close").addEventListener("click", () => setSidebarOpen(false));
-      $("sidebar-collapse").addEventListener("click", () =>
+      on("#sidebar-toggle", "click", () => setSidebarOpen(true));
+      on("#sidebar-close", "click", () => setSidebarOpen(false));
+      on("#sidebar-collapse", "click", () =>
         setSidebarCompact(!state.sidebarCompact)
       );
-      $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
+      on("#sidebar-backdrop", "click", () => setSidebarOpen(false));
       jQuery("#identity-modal").on("shown.bs.modal", function () {
         jQuery(this).find(".btn-close").trigger("focus");
       });
-      LeoAdminDom.all("[data-nav-toggle]").forEach(button => {
-        button.addEventListener("click", () => {
-          const collapsed = button.getAttribute("aria-expanded") === "true";
-          const children = LeoAdminDom.byId(button.getAttribute("aria-controls"));
-          button.setAttribute("aria-expanded", collapsed ? "false" : "true");
-          children.classList.toggle("is-collapsed", collapsed);
-        });
+      jQuery(document).on("click", "[data-nav-toggle]", function () {
+        const collapsed = this.getAttribute("aria-expanded") === "true";
+        const children = LeoAdminDom.byId(this.getAttribute("aria-controls"));
+        this.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        children.classList.toggle("is-collapsed", collapsed);
       });
-      document.addEventListener("keydown", event => {
+      on(document, "keydown", event => {
         if (event.key === "Escape" && $("sidebar").classList.contains("show")) {
           setSidebarOpen(false);
           $("sidebar-toggle").focus();
         }
       });
-      LeoAdminDom.one(".module-tabs").addEventListener("keydown", event => {
+      on(".module-tabs", "keydown", event => {
         if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
         const tabs = [...LeoAdminDom.all(".module-tabs [role='tab']")];
         const current = tabs.indexOf(document.activeElement);
@@ -4020,13 +4060,22 @@
         tabs[target].focus();
         showView(tabs[target].dataset.view);
       });
-      window.addEventListener("online", () => renderConnectionState(true));
-      window.addEventListener("offline", () => renderConnectionState(false));
+      on(window, "online", () => renderConnectionState(true));
+      on(window, "offline", () => renderConnectionState(false));
       window.LEO_UI_LANGUAGE = state.language;
       applyStaticTranslations();
       applyRoleAccess();
       setSidebarCompact(state.sidebarCompact, false);
-      window.addEventListener("popstate", () => {
+      const sidebar = $("sidebar");
+      if (sidebar && typeof MutationObserver === "function") {
+        new MutationObserver(
+          () => refreshSidebarTooltipElements(t, state.sidebarCompact)
+        ).observe(sidebar, {
+          childList: true,
+          subtree: true
+        });
+      }
+      on(window, "popstate", () => {
         const view = new URLSearchParams(location.search).get("view") || "overview";
         showView(view, {updateHistory: false});
       });

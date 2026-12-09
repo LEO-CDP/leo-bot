@@ -12,7 +12,7 @@
             Upload a document and add its ownership and access details.
           </small>
         </div>
-        <button class="btn-close" type="button" data-bs-dismiss="modal"
+        <button id="knowledge-source-upload-close" class="btn-close" type="button" data-bs-dismiss="modal"
           data-i18n-aria-label="close" aria-label="Close"></button>
       </div>
       <form id="knowledge-source-upload-form" class="data-management-form" novalidate>
@@ -149,7 +149,7 @@
           <div id="knowledge-source-upload-result" class="knowledge-upload-result d-none mt-3 mb-0" role="status"></div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>
+          <button id="knowledge-source-upload-cancel" class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>
           <button id="knowledge-source-upload-submit" class="btn btn-primary" type="submit">
             <i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span data-i18n="uploadAndIngest">Upload and ingest</span>
           </button>

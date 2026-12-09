@@ -12,6 +12,7 @@ import pytest
 
 from leoai import rag_context_manager
 from leoai.ai_core import AIClient
+from leoai.ai_provider import GoogleAIProvider
 from leoai.db_utils import DATABASE_URL
 from leoai.rag_agent import RAGAgent
 from leoai.rag_context_manager import ContextManager
@@ -37,7 +38,9 @@ def test_save_context_drops_orphan_profile_and_normalizes_confidence(monkeypatch
     async def scenario():
         class EmbeddingModel:
             def encode(self, *args, **kwargs):
-                return SimpleNamespace(tolist=lambda: [0.0] * 768)
+                return SimpleNamespace(
+                    tolist=lambda: [1.0] + [0.0] * 767
+                )
 
         class FakeConnection:
             def __init__(self):
@@ -417,6 +420,7 @@ def test_rag_generation_passes_continuity_rules_as_system_instruction():
         client.provider = "google"
         client.model_name = "fake"
         client.client = SimpleNamespace(models=models)
+        client.provider_adapter = GoogleAIProvider(client.client)
         agent = RAGAgent.__new__(RAGAgent)
         agent.client = client
         prompt = AgentOrchestrator().build_prompt(

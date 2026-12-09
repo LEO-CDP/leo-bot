@@ -923,7 +923,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
 
     login_response = client.get("/dashboard")
     assert login_response.status_code == 200
-    assert "Seeded demo accounts" in login_response.text
+    assert 'id="login-form"' in login_response.text
 
     response = client.get("/dashboard?sid=test-session")
 
@@ -934,11 +934,23 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "Approved Sources" not in response.text
     assert "/resources/css/dashboard.css" in response.text
     assert "/resources/js/admin/dashboard/i18n.js" in response.text
+    assert "/resources/js/admin/dashboard/app.utils.js" in response.text
+    assert response.text.index(
+        "/resources/js/admin/dashboard/app.utils.js"
+    ) < response.text.index("/resources/js/admin/dashboard/app.js")
     assert "/resources/js/admin/dashboard/app.js" in response.text
     assert "<style" not in response.text
     assert "<script nonce=" not in response.text
     assert 'id="dashboard-language"' in response.text
     assert 'id="sidebar-collapse"' in response.text
+    sidebar_html = response.text.split('<aside id="sidebar"', 1)[1].split(
+        "</aside>", 1
+    )[0]
+    sidebar_controls = sidebar_html.count("<a ") + sidebar_html.count("<button ")
+    assert sidebar_html.count('data-bs-toggle="tooltip"') == sidebar_controls
+    assert sidebar_html.count('data-bs-placement="right"') == sidebar_controls
+    assert sidebar_html.count('data-tooltip-i18n="') == sidebar_controls
+    assert " title=" not in sidebar_html
     assert 'data-i18n="tenantKnowledgeManagement"' in response.text
     assert 'data-i18n-aria-label="language"' in response.text
     assert 'id="executive-view"' in response.text
@@ -974,27 +986,50 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-agent-type="legal_entities"' in response.text
     assert 'data-agent-type="business_kpis"' in response.text
     assert response.text.count('class="enterprise-agent-group"') == 4
-    assert '${apiBase}/enterprise-chat' in (
-        (
-            Path(__file__).parents[2]
-            / "resources/js/admin/dashboard/app.js"
-        ).read_text()
-    )
-    assert '|| "enterprise-chat"' in (
-        (
-            Path(__file__).parents[2]
-            / "resources/js/admin/dashboard/app.js"
-        ).read_text()
-    )
     dashboard_js = (
         Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
     ).read_text()
+    enterprise_chat_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/enterprise-chat.js"
+    ).read_text()
+    assert '${apiBase}/enterprise-chat' not in dashboard_js
+    assert '${this.apiBase}/enterprise-chat' in enterprise_chat_js
+    assert '"enterprise-chat"' in dashboard_js
     assert "performance-summary-strip" in dashboard_js
     assert "performanceActionAvailability" in dashboard_js
     assert "performance-project-select" in dashboard_js
     assert "performanceProjectId" in dashboard_js
     assert "metricName" in dashboard_js
     assert '"X-Dashboard-Role": state.role' in dashboard_js
+    assert (
+        "function initializeSidebarTooltips(translateText, sidebarCompact = false)"
+        in dashboard_js
+    )
+    assert "const on = (selector, eventName, handler)" in dashboard_js
+    assert "window.LeoDashboardUtils.create" in dashboard_js
+    assert 'placement: "right"' in dashboard_js
+    assert 'trigger: "hover focus"' in dashboard_js
+    assert "show: 300" in dashboard_js
+    assert "hide: 100" in dashboard_js
+    assert 'offset: [0, 10]' in dashboard_js
+    assert 'container: "body"' in dashboard_js
+    assert 'customClass: "sidebar-tooltip"' in dashboard_js
+    assert 'fallbackPlacements: ["right", "bottom", "top"]' in dashboard_js
+    assert "bootstrap.Tooltip.getInstance(element)" in dashboard_js
+    assert "new MutationObserver(" in dashboard_js
+    assert "() => refreshSidebarTooltipElements(t, state.sidebarCompact)" in dashboard_js
+    dashboard_css = (
+        Path(__file__).parents[2] / "resources/css/dashboard.css"
+    ).read_text()
+    assert "--bs-tooltip-bg: #202938" in dashboard_css
+    assert "--bs-tooltip-color: #ffffff" in dashboard_css
+    assert "--bs-tooltip-padding-x: 12px" in dashboard_css
+    assert "--bs-tooltip-padding-y: 7px" in dashboard_css
+    assert "--bs-tooltip-font-size: 12px" in dashboard_css
+    assert "--bs-tooltip-border-radius: 6px" in dashboard_css
+    assert "--bs-tooltip-max-width: 240px" in dashboard_css
+    assert "font-weight: 500" in dashboard_css
     assert "canAccessView" in dashboard_js
     assert "openRecordEditor" in dashboard_js
     assert "openDataImport" in dashboard_js
@@ -1002,7 +1037,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "uploadKnowledgeSource" in dashboard_js
     assert '["CEO", "Director"].includes(state.role)' in dashboard_js
     assert "knowledge-source-summary-grid" in dashboard_js
-    assert 'appendAction("btn-success"' in dashboard_js
+    assert "const appendAction = " in dashboard_js
+    assert 'appendAction(style, icon' in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
     assert "document.querySelector" not in dashboard_js
     assert "/resources/js/admin/core/dom.js" in response.text
@@ -1010,14 +1046,14 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
     assert "/resources/js/admin/dashboard/knowledge-sources.js" in response.text
     assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
-    enterprise_chat_js = (
-        Path(__file__).parents[2]
-        / "resources/js/admin/dashboard/enterprise-chat.js"
-    ).read_text()
     assert "source_ids: this.state.enterpriseKnowledge.items.length" in enterprise_chat_js
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
-    assert '"knowledge-sources": {' in dashboard_js
+    dashboard_config_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/config.js"
+    ).read_text()
+    assert '"knowledge-sources": {' in dashboard_config_js
 
     assert "openRecordDeleteModal" in dashboard_js
     assert "editRecordAction" in dashboard_js

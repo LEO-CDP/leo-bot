@@ -414,6 +414,24 @@ input {
   transition: width 180ms ease, padding 180ms ease;
 }
 
+.sidebar-tooltip {
+  --bs-tooltip-bg: #202938;
+  --bs-tooltip-color: #ffffff;
+  --bs-tooltip-opacity: 1;
+  --bs-tooltip-padding-x: 12px;
+  --bs-tooltip-padding-y: 7px;
+  --bs-tooltip-font-size: 12px;
+  --bs-tooltip-border-radius: 6px;
+  --bs-tooltip-max-width: 240px;
+}
+
+.sidebar-tooltip .tooltip-inner {
+  font-family: inherit;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
 .brand,
 .brand-link {
   display: flex;
@@ -3176,6 +3194,28 @@ button.knowledge-source-metric:focus-visible {
   border: 1px solid #d8e5fa;
   border-radius: 1rem;
   background: linear-gradient(135deg, #eff6ff, #fff);
+}
+
+.knowledge-upload-progress-panel.is-success {
+  border-color: #bbf7d0;
+  background: linear-gradient(135deg, #f0fdf4, #fff);
+}
+
+.knowledge-upload-progress-panel.is-error {
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fef2f2, #fff);
+}
+
+.knowledge-upload-progress-panel.is-success .knowledge-upload-percent,
+.knowledge-upload-progress-panel.is-success .progress-bar {
+  color: #15803d;
+  background-color: #22c55e;
+}
+
+.knowledge-upload-progress-panel.is-error .knowledge-upload-percent,
+.knowledge-upload-progress-panel.is-error .progress-bar {
+  color: #b91c1c;
+  background-color: #ef4444;
 }
 
 .knowledge-upload-progress-heading {

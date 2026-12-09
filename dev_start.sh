@@ -66,6 +66,12 @@ VENV_PATH="env/bin/activate"
 FASTAPI_APP="main_app:leobot"
 FASTAPI_PORT="${FASTAPI_PORT:-8888}"
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
+DAGSTER_WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
+DAGSTER_STARTUP_TIMEOUT="${DAGSTER_STARTUP_TIMEOUT:-60}"
+if [[ ! "$DAGSTER_STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+  echo -e "${RED}❌ DAGSTER_STARTUP_TIMEOUT must be a positive integer.${NC}"
+  exit 1
+fi
 
 # ------------------------------------------------------------------------------
 # Function: wait for PostgreSQL
@@ -134,6 +140,56 @@ wait_for_keycloak() {
 }
 
 # ------------------------------------------------------------------------------
+# Function: ensure Dagster
+# ------------------------------------------------------------------------------
+ensure_dagster() {
+  echo -e "${YELLOW}🔍 Checking Dagster on port ${DAGSTER_WEB_PORT}...${NC}"
+
+  HTTP_STATUS="$(
+    curl --silent --output /dev/null --write-out '%{http_code}' \
+      --connect-timeout 2 --max-time 3 \
+      "http://127.0.0.1:${DAGSTER_WEB_PORT}/" || true
+  )"
+  if [[ "$HTTP_STATUS" =~ ^[1-5][0-9][0-9]$ ]]; then
+    echo -e "${GREEN}✅ Dagster is already running.${NC}"
+    return 0
+  fi
+
+  echo -e "${YELLOW}⚙️  Starting Dagster cluster...${NC}"
+  local pid_dir="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
+  local log_dir="${DAGSTER_LOG_DIR:-$SCRIPT_DIR/logs}"
+  local manager_log="$log_dir/dagster-cluster-manager.log"
+  local manager_pid_file="$pid_dir/dagster-cluster.pid"
+
+  mkdir -p "$pid_dir" "$log_dir"
+  nohup bash "$SCRIPT_DIR/start_dagster.sh" --cluster \
+    </dev/null >>"$manager_log" 2>&1 &
+  local manager_pid=$!
+  printf '%s\n' "$manager_pid" >"$manager_pid_file"
+
+  for ((i=1; i<=DAGSTER_STARTUP_TIMEOUT; i++)); do
+    HTTP_STATUS="$(
+      curl --silent --output /dev/null --write-out '%{http_code}' \
+        --connect-timeout 1 --max-time 2 \
+        "http://127.0.0.1:${DAGSTER_WEB_PORT}/" || true
+    )"
+    if [[ "$HTTP_STATUS" =~ ^[1-5][0-9][0-9]$ ]] \
+        && kill -0 "$manager_pid" 2>/dev/null; then
+      echo -e "${GREEN}✅ Dagster is now running at http://127.0.0.1:${DAGSTER_WEB_PORT}/.${NC}"
+      return 0
+    fi
+    if ! kill -0 "$manager_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+
+  echo -e "${RED}❌ Dagster failed to start within ${DAGSTER_STARTUP_TIMEOUT} seconds.${NC}"
+  tail -n 40 "$manager_log" >&2 || true
+  exit 1
+}
+
+# ------------------------------------------------------------------------------
 # EXECUTION FLOW
 # ------------------------------------------------------------------------------
 
@@ -183,7 +239,10 @@ if [[ "$PYTHON_MINOR" != "3.12" ]]; then
 fi
 echo -e "${GREEN}✅ Using Python ${PYTHON_MINOR}.${NC}"
 
-# 5. Run FastAPI
+# 5. Start Dagster (cluster mode, in the background)
+ensure_dagster
+
+# 6. Run FastAPI
 echo -e "${YELLOW}⚡ Launching FastAPI (port ${FASTAPI_PORT})...${NC}"
 echo -e "${BLUE}🪵 Application log level: ${LOG_LEVEL}${NC}"
 UVICORN_ARGS=(
