@@ -15,6 +15,7 @@ from typing import Any, Dict, Literal, Sequence, overload
 from leoai.ai_data_schema import WEATHER_FORECAST_SCHEMA, GEOLOCATION_SCHEMA
 from leoai.domain.report_utils import generate_pie_chart
 from leoai.domain.weather_utils import build_weather_prompt, enrich_weather_forecast
+from leoai.ai_provider import create_provider_adapter
 
 # Load environment variables from .env file
 load_dotenv(override=True)
@@ -324,6 +325,7 @@ class AIClient:
         self.reasoning_model_name = reasoning_model_name or _default_reasoning_model(self.provider)
         self.api_key = api_key or _provider_api_key(self.provider)
         self.client: Any = _get_api_client(self.provider, self.api_key)
+        self.provider_adapter = create_provider_adapter(self.provider, self.client)
         logger.info("%s AI client initialized with model '%s'", self.provider, self.model_name)
 
     def _generate_response(
@@ -335,73 +337,16 @@ class AIClient:
         max_output_tokens: int | None = None,
         system_instruction: str | None = None,
     ) -> str:
-        if self.provider == "google":
-            config = types.GenerateContentConfig.model_validate({
-                "temperature": temperature,
-                "max_output_tokens": max_output_tokens,
-                "response_mime_type": JSON_TYPE if json_schema is not None else None,
-                "response_schema": _google_response_schema(json_schema),
-                "system_instruction": system_instruction,
-            })
-            contents: str | list[Any] = prompt
-            if image_bytes is not None:
-                contents = [
-                    types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
-                    prompt,
-                ]
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=contents,
-                config=config,
-            )
-            return (response.text or "").strip()
-
-        content: Any = prompt
-        if image_bytes is not None:
-            image_data = base64.b64encode(image_bytes).decode("ascii")
-            content = [
-                {"type": "text", "text": prompt},
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/jpeg;base64,{image_data}"},
-                },
-            ]
-        if json_schema is not None:
-            schema_data = (
-                json_schema.model_dump(mode="json", exclude_none=True)
-                if isinstance(json_schema, Schema)
-                else json_schema
-            )
-            content = (
-                f"{prompt}\n\nReturn a JSON object conforming to this schema:\n"
-                f"{json.dumps(schema_data, ensure_ascii=False)}"
-                if image_bytes is None
-                else [
-                    {
-                        "type": "text",
-                        "text": (
-                            f"{prompt}\n\nReturn a JSON object conforming to this schema:\n"
-                            f"{json.dumps(schema_data, ensure_ascii=False)}"
-                        ),
-                    },
-                    content[1],
-                ]
-            )
-        request: dict[str, Any] = {
-            "model": self.model_name,
-            "messages": [{"role": "user", "content": content}],
-            "temperature": temperature,
-        }
-        if system_instruction:
-            request["messages"].insert(0, {
-                "role": "system", "content": system_instruction,
-            })
-        if json_schema is not None:
-            request["response_format"] = {"type": "json_object"}
-        if max_output_tokens is not None:
-            request["max_tokens"] = max_output_tokens
-        response = self.client.chat.completions.create(**request)
-        return (response.choices[0].message.content or "").strip()
+        """Delegate request formatting and SDK calls to the configured provider."""
+        return self.provider_adapter.generate(
+            model=self.model_name,
+            prompt=prompt,
+            temperature=temperature,
+            json_schema=json_schema,
+            image_bytes=image_bytes,
+            max_output_tokens=max_output_tokens,
+            system_instruction=system_instruction,
+        )
 
     # text to text
     def generate_content(
