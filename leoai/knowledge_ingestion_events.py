@@ -10,7 +10,6 @@ from redis.asyncio.client import PubSub
 from redis.maint_notifications import MaintNotificationsConfig
 
 from leoai.chat_response_cache import CHAT_CACHE_REVISION_KEY
-from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.enterprise_chat_cache import EnterpriseChatCache
 from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 
@@ -65,8 +64,6 @@ def publish_knowledge_ingestion_event(
         with client.pipeline(transaction=True) as transaction:
             transaction.incr(CHAT_CACHE_REVISION_KEY)
             transaction.incr(EnterpriseChatCache.revision_key(tenant_id))
-            if status in TERMINAL_STATUSES:
-                transaction.delete(DashboardOverviewCache.key(tenant_id))
             for key in keys:
                 transaction.set(key, encoded, ex=EVENT_TTL_SECONDS)
                 transaction.publish(key, encoded)

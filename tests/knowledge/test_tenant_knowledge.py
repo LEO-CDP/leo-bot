@@ -598,24 +598,11 @@ async def test_enterprise_chat_cache_is_tenant_scoped_and_revisioned():
 
 @pytest.mark.asyncio
 async def test_dashboard_overview_cache_is_tenant_scoped_and_expires():
-    class Redis:
-        def __init__(self):
-            self.values = {}
-            self.expiry = {}
-
-        def get(self, key):
-            return self.values.get(key)
-
-        def set(self, key, value, ex):
-            self.values[key] = value
-            self.expiry[key] = ex
-            return True
-
-        def delete(self, key):
-            return self.values.pop(key, None) is not None
-
-    redis = Redis()
-    cache = DashboardOverviewCache(redis)
+    now = [100.0]
+    cache = DashboardOverviewCache(
+        ttl_seconds=180,
+        clock=lambda: now[0],
+    )
     overview = {
         "tenant_id": "enterprise-a",
         "tenant_name": "Enterprise A",
@@ -626,7 +613,9 @@ async def test_dashboard_overview_cache_is_tenant_scoped_and_expires():
 
     assert await cache.get("enterprise-a") == overview
     assert await cache.get("enterprise-b") is None
-    assert redis.expiry[cache.key("enterprise-a")] == 180
+    now[0] += 181
+    assert await cache.get("enterprise-a") is None
+    await cache.set("enterprise-a", overview)
     await cache.invalidate_tenant("enterprise-a")
     assert await cache.get("enterprise-a") is None
 
@@ -890,9 +879,22 @@ def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
         "leobot_router.leobot_tenant_knowledge_router.service.overview",
         fake_overview,
     )
-    response = TestClient(make_app()).get("/api/v1/tenant-knowledge/overview")
+    invalidated_tenants = []
+
+    async def invalidate_overview(tenant_id):
+        invalidated_tenants.append(tenant_id)
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.invalidate_overview_cache",
+        invalidate_overview,
+    )
+    client = TestClient(make_app())
+    response = client.get("/api/v1/tenant-knowledge/overview")
+    refreshed = client.get("/api/v1/tenant-knowledge/overview?refresh=true")
 
     assert response.status_code == 200
+    assert refreshed.status_code == 200
+    assert invalidated_tenants == ["enterprise"]
     assert response.json()["counts"]["knowledge_chunks"] == 20
     assert response.json()["counts"]["customer_profiles"] == 24
     assert response.json()["counts"]["surveys"] == 3
@@ -1006,6 +1008,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '"enterprise-chat"' in dashboard_js
     assert "performance-summary-strip" in dashboard_js
     assert "performanceActionAvailability" in dashboard_js
+    assert "knowledgeSourceAnalytics" in dashboard_js
+    assert 'overview-module-${variant}' in dashboard_js
     assert "performance-project-select" in dashboard_js
     assert "performanceProjectId" in dashboard_js
     assert "metricName" in dashboard_js
@@ -1055,7 +1059,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '["CEO", "Director"].includes(state.role)' in dashboard_js
     assert "knowledge-source-summary-grid" in dashboard_js
     assert "const appendAction = " in dashboard_js
-    assert 'appendAction(style, icon' in dashboard_js
+    assert "knowledge-source-footer-actions" in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
     assert "document.querySelector" not in dashboard_js
     assert "/resources/js/admin/core/dom.js" in response.text

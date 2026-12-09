@@ -271,24 +271,16 @@ class TenantKnowledgeService:
 
     async def overview(self, identity: TenantIdentity) -> TenantOverview:
         tenant_id = _tenant(identity)
-        try:
-            cached = await self.overview_cache.get(tenant_id)
-        except (RedisError, ValueError, json.JSONDecodeError) as exc:
-            logger.warning(
-                "Dashboard overview cache lookup failed for tenant %s: %s",
-                tenant_id,
-                exc,
-            )
-        else:
-            if cached is not None:
-                try:
-                    return TenantOverview.model_validate(cached)
-                except ValueError:
-                    logger.warning(
-                        "Invalid dashboard overview cache entry for tenant %s; "
-                        "loading fresh aggregates.",
-                        tenant_id,
-                    )
+        cached = await self.overview_cache.get(tenant_id)
+        if cached is not None:
+            try:
+                return TenantOverview.model_validate(cached)
+            except ValueError:
+                logger.warning(
+                    "Invalid dashboard overview cache entry for tenant %s; "
+                    "loading fresh aggregates.",
+                    tenant_id,
+                )
         rows = await self.repository.overview(tenant_id)
         approval, ingestion, visibility = self._governance_dimensions(
             rows.governance
@@ -316,16 +308,9 @@ class TenantKnowledgeService:
                 AuditEventSummary(**_row_dict(row)) for row in rows.activity
             ],
         )
-        try:
-            await self.overview_cache.set(
-                tenant_id, overview.model_dump(mode="json")
-            )
-        except (RedisError, ValueError) as exc:
-            logger.warning(
-                "Dashboard overview cache write failed for tenant %s: %s",
-                tenant_id,
-                exc,
-            )
+        await self.overview_cache.set(
+            tenant_id, overview.model_dump(mode="json")
+        )
         return overview
 
     async def invalidate_overview_cache(self, tenant_id: str) -> None:

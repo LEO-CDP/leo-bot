@@ -181,12 +181,20 @@
             ["project_id", "project", "relation", true],
             ["block_code", "block", "text"],
             ["floor_number", "floor", "number"],
-            ["unit_type", "type", "text"],
+            ["unit_type", "unitType", "select", false, "", [
+              "apartment", "studio", "serviced_apartment", "duplex",
+              "penthouse", "condotel", "townhouse", "semi_detached_house",
+              "villa", "shophouse", "office", "retail_space", "restaurant",
+              "hotel_room", "warehouse", "factory", "land_plot"
+            ]],
             ["bedroom_count", "bedrooms", "number"],
             ["bathroom_count", "bathrooms", "number"],
             ["net_area_m2", "netArea", "number"],
             ["gross_area_m2", "grossArea", "number"],
-            ["orientation", "orientation", "text"],
+            ["orientation", "orientation", "select", false, "", [
+              "north", "north_east", "east", "south_east",
+              "south", "south_west", "west", "north_west"
+            ]],
             ["view_description", "view", "text"],
             ["list_price", "listPrice", "number"],
             ["currency", "currency", "text", true, "VND"],

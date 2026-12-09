@@ -46,33 +46,60 @@ PID_DIR="${LEOBOT_PID_DIR:-$DAGSTER_PID_DIR}"
 DAGSTER_WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
 DAGSTER_STARTUP_TIMEOUT="${DAGSTER_STARTUP_TIMEOUT:-60}"
 APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"
+LOG_RETENTION_DAYS="${LEOBOT_LOG_RETENTION_DAYS:-14}"
 APP_PID_FILE="$PID_DIR/chatbot.pid"
 DAGSTER_MANAGER_PID_FILE="$PID_DIR/dagster-cluster.pid"
-DAGSTER_MANAGER_LOG="$LOG_DIR/dagster-cluster-manager.log"
-APP_LOG_FILE="$LOG_DIR/${APP_NAME}-$(date '+%Y-%m-%d_%H-%M-%S').log"
 
 mkdir -p "$LOG_DIR" "$PID_DIR" "$DAGSTER_PID_DIR"
+umask 027
+
+RUN_ID="$(date '+%Y-%m-%d_%H-%M-%S')"
+START_LOG_FILE="$LOG_DIR/start-$RUN_ID.log"
+DAGSTER_MANAGER_LOG="$LOG_DIR/dagster-cluster-manager-$RUN_ID.log"
+APP_LOG_FILE="$LOG_DIR/${APP_NAME}-${RUN_ID}.log"
+
+exec > >(tee -a "$START_LOG_FILE") 2>&1
+
+log() {
+  local level="$1"
+  shift
+  printf '[%s] [%s] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$level" "$*"
+}
+
+trap 'status=$?; log ERROR "LeoBot start run failed unexpectedly (exit=$status)."; exit "$status"' ERR
+
+log INFO "Starting LeoBot lifecycle run $RUN_ID."
+log INFO "Lifecycle log: $START_LOG_FILE"
+log INFO "Chatbot log: $APP_LOG_FILE"
+log INFO "Dagster manager log: $DAGSTER_MANAGER_LOG"
+ln -sfn "$START_LOG_FILE" "$LOG_DIR/start.log"
+ln -sfn "$APP_LOG_FILE" "$LOG_DIR/leobot.log"
+
+if [[ ! "$LOG_RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]]; then
+  log ERROR "LEOBOT_LOG_RETENTION_DAYS must be a positive integer."
+  exit 1
+fi
 
 if [[ ! "$DAGSTER_STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
-  echo "DAGSTER_STARTUP_TIMEOUT must be a positive integer." >&2
+  log ERROR "DAGSTER_STARTUP_TIMEOUT must be a positive integer."
   exit 1
 fi
 if [[ ! "$APP_STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
-  echo "LEOBOT_STARTUP_TIMEOUT must be a positive integer." >&2
+  log ERROR "LEOBOT_STARTUP_TIMEOUT must be a positive integer."
   exit 1
 fi
 
 if [[ ! -x "$VENV_PATH/bin/python" ]]; then
-  echo "Python virtual environment not found. Creating Python 3.12 environment at $VENV_PATH."
+  log INFO "Python virtual environment not found. Creating Python 3.12 environment at $VENV_PATH."
   if ! command -v python3.12 >/dev/null 2>&1; then
-    echo "Python 3.12 is required but python3.12 was not found." >&2
+    log ERROR "Python 3.12 is required but python3.12 was not found."
     exit 1
   fi
   python3.12 -m venv "$VENV_PATH"
   "$VENV_PATH/bin/python" -m pip install --upgrade pip
   "$VENV_PATH/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 elif [[ ! -f "$VENV_PATH/bin/activate" ]]; then
-  echo "Python virtual environment is incomplete at $VENV_PATH." >&2
+  log ERROR "Python virtual environment is incomplete at $VENV_PATH."
   exit 1
 fi
 
@@ -81,7 +108,7 @@ source env/bin/activate
 
 PYTHON_MINOR="$("$VENV_PATH/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 if [[ "$PYTHON_MINOR" != "3.12" ]]; then
-  echo "Python 3.12 is required; $VENV_PATH uses Python $PYTHON_MINOR." >&2
+  log ERROR "Python 3.12 is required; $VENV_PATH uses Python $PYTHON_MINOR."
   exit 1
 fi
 DEPENDENCY_READY="$(
@@ -90,30 +117,33 @@ DEPENDENCY_READY="$(
     >/dev/null 2>&1 && echo true || echo false
 )"
 if [[ "$DEPENDENCY_READY" != "true" ]]; then
-  echo "Installing missing SQLAlchemy asyncio/runtime dependencies..."
+  log INFO "Installing missing SQLAlchemy asyncio/runtime dependencies."
   "$VENV_PATH/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 fi
 UVICORN="$VENV_PATH/bin/uvicorn"
 if [[ ! -x "$UVICORN" ]]; then
-  echo "Uvicorn is not installed in $VENV_PATH." >&2
+  log ERROR "Uvicorn is not installed in $VENV_PATH."
   exit 1
 fi
-echo "Using Python $PYTHON_MINOR."
+log INFO "Using Python $PYTHON_MINOR."
 
-echo "Stopping any existing managed chatbot and Dagster cluster."
+log INFO "Stopping any existing managed chatbot and Dagster cluster."
 bash "$SCRIPT_DIR/stop_app.sh"
-find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
+find "$LOG_DIR" -type f -mtime "+$LOG_RETENTION_DAYS" \
+  \( -name 'leobot-*.log' -o -name 'start-*.log' -o -name 'stop-*.log' -o \
+     -name 'restart-*.log' -o -name 'dagster-cluster-manager-*.log' \) \
+  -delete 2>/dev/null || true
 
 PGSQL_ARGS=()
 if [[ "$RESET_DB" == true ]]; then
-  echo "WARNING: --reset-db will delete the existing PostgreSQL data."
+  log WARN " --reset-db will delete the existing PostgreSQL data."
   PGSQL_ARGS+=(--reset-db)
 fi
 # Apply the canonical schema and geo-place search indexes before starting services.
 bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh" "${PGSQL_ARGS[@]}"
 
 if [[ "$SEED_DATA" == true ]]; then
-  echo "Loading sample place data."
+  log INFO "Loading sample place data."
   bash "$SCRIPT_DIR/start-seeding-data.sh"
 fi
 
@@ -127,7 +157,7 @@ process_matches() {
   [[ "$command" == *"$first_fragment"* && "$command" == *"$second_fragment"* ]]
 }
 
-echo "Starting Dagster cluster on port $DAGSTER_WEB_PORT."
+log INFO "Starting Dagster cluster on port $DAGSTER_WEB_PORT."
 nohup bash "$SCRIPT_DIR/start_dagster.sh" --cluster \
   </dev/null >>"$DAGSTER_MANAGER_LOG" 2>&1 &
 DAGSTER_MANAGER_PID=$!
@@ -167,14 +197,14 @@ for ((attempt = 1; attempt <= DAGSTER_STARTUP_TIMEOUT; attempt++)); do
 done
 
 if [[ "$DAGSTER_READY" != true ]]; then
-  echo "Dagster cluster did not become ready within ${DAGSTER_STARTUP_TIMEOUT}s." >&2
+  log ERROR "Dagster cluster did not become ready within ${DAGSTER_STARTUP_TIMEOUT}s."
   tail -n 40 "$DAGSTER_MANAGER_LOG" >&2 || true
   bash "$SCRIPT_DIR/stop_app.sh" || true
   exit 1
 fi
-echo "Dagster cluster is ready at http://127.0.0.1:${DAGSTER_WEB_PORT}/."
+log INFO "Dagster cluster is ready at http://127.0.0.1:${DAGSTER_WEB_PORT}/."
 
-echo "Starting $APP_NAME on ${HOST}:${PORT}."
+log INFO "Starting $APP_NAME on ${HOST}:${PORT}."
 UVICORN_ARGS=(
   "$APP_MODULE"
   --host "$HOST"
@@ -213,12 +243,12 @@ for ((attempt = 1; attempt <= APP_STARTUP_TIMEOUT; attempt++)); do
 done
 
 if [[ "$APP_READY" != true ]]; then
-  echo "$APP_NAME did not become ready within ${APP_STARTUP_TIMEOUT}s." >&2
+  log ERROR "$APP_NAME did not become ready within ${APP_STARTUP_TIMEOUT}s."
   tail -n 40 "$APP_LOG_FILE" >&2 || true
   bash "$SCRIPT_DIR/stop_app.sh" || true
   exit 1
 fi
 
-echo "$APP_NAME is ready at http://127.0.0.1:${PORT}/."
-echo "Chatbot PID: $APP_PID (log: $APP_LOG_FILE)"
-echo "Dagster cluster PID: $DAGSTER_MANAGER_PID (log: $DAGSTER_MANAGER_LOG)"
+log INFO "$APP_NAME is ready at http://127.0.0.1:${PORT}/."
+log INFO "Chatbot PID: $APP_PID (log: $APP_LOG_FILE)"
+log INFO "Dagster cluster PID: $DAGSTER_MANAGER_PID (log: $DAGSTER_MANAGER_LOG)"

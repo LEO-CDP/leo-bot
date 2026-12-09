@@ -152,6 +152,9 @@
         },
         recordDetail: null,
         recordEditorMode: "view",
+        recordEditorImage: null,
+        recordEditorImages: [],
+        projectLookup: new Map(),
         sidebarCompact: (() => {
           try {
             return window.localStorage.getItem(SIDEBAR_COMPACT_KEY) === "true";
@@ -642,22 +645,6 @@
             <span class="overview-stat-meta">${escapeHtml(meta || t("openWorkspace"))}</span>
             <i class="bi bi-arrow-up-right overview-stat-arrow" aria-hidden="true"></i>
           </button>`).join("");
-        const modules = [
-          ["legal-entities","bi-buildings",t("legalEntities"),t("legalEntitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.legal_entities)})],
-          ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
-          ["units","bi-box-seam",t("unitInventory"),t("unitsDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
-          ["opportunities","bi-bullseye",t("investmentOpportunities"),t("opportunitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.investment_opportunities)})],
-          ["metrics","bi-bar-chart",t("kpiCatalog"),t("metricsModuleDescription"),t("sourceDrivenSnapshots")]
-        ].filter(([view]) => canAccessView(view));
-        $("core-data-cards").innerHTML = modules.map(([view,icon,title,desc,meta]) => `
-          <button class="overview-module-card" type="button" data-go-view="${view}">
-            <span class="module-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-            <span class="min-w-0">
-              <span class="overview-module-title">${escapeHtml(title)}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
-              <span class="overview-module-description">${escapeHtml(desc)}</span>
-              <span class="overview-module-meta">${escapeHtml(meta)}</span>
-            </span>
-          </button>`).join("");
         const sourceTotal = data.counts.knowledge_sources || 0;
         const indexed = data.governance.ingestion.active || 0;
         const processing = (data.governance.ingestion.pending || 0)
@@ -666,33 +653,59 @@
         const indexedRate = sourceTotal ? Math.round(indexed / sourceTotal * 100) : 0;
         const processingRate = sourceTotal ? processing / sourceTotal * 100 : 0;
         const failedRate = sourceTotal ? failed / sourceTotal * 100 : 0;
-        $("overview-insight-summary").textContent = t("knowledgeIndexInsight", {
-          indexed: compactNumber(indexed),
-          processing: compactNumber(processing),
-          failed: compactNumber(failed),
-          chunks: compactNumber(data.counts.knowledge_chunks),
-        });
+        const modules = [
+          ["legal-entities","bi-buildings",t("legalEntities"),t("legalEntitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.legal_entities)})],
+          ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
+          ["units","bi-box-seam",t("unitInventory"),t("unitsDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
+          ["opportunities","bi-bullseye",t("investmentOpportunities"),t("opportunitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.investment_opportunities)})],
+          ["metrics","bi-bar-chart",t("kpiCatalog"),t("metricsModuleDescription"),t("sourceDrivenSnapshots")],
+          ["knowledge-sources","bi-graph-up-arrow",t("knowledgeSourceAnalytics"),t("knowledgeSourceAnalyticsDescription"),t("knowledgeSourceAnalyticsSummary", {
+            indexed: compactNumber(indexed),
+            total: compactNumber(sourceTotal),
+            chunks: compactNumber(data.counts.knowledge_chunks),
+          }),"analytics",indexedRate]
+        ].filter(([view]) => canAccessView(view));
+        $("core-data-cards").innerHTML = modules.map(([view,icon,title,desc,meta,variant,rate]) => `
+          <button class="overview-module-card ${variant ? `overview-module-${variant}` : ""}" type="button" data-go-view="${view}">
+            <span class="module-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
+            <span class="overview-module-card-body">
+              <span class="overview-module-title"><span>${escapeHtml(title)}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
+              <span class="overview-module-description">${escapeHtml(desc)}</span>
+              <span class="overview-module-footer">
+                <span class="overview-module-meta">${escapeHtml(meta)}</span>
+                ${variant === "analytics"
+                  ? `<span class="overview-module-rate">${compactNumber(rate)}%</span>`
+                  : `<i class="bi bi-chevron-right" aria-hidden="true"></i>`}
+              </span>
+              ${variant === "analytics" ? `<span class="overview-module-progress" aria-label="${escapeHtml(t("indexedSourceRate", {rate}))}"><span style="width:${rate}%"></span></span>` : ""}
+            </span>
+          </button>`).join("");
         $("governance-health").innerHTML = `
-          <div class="governance-health-copy">
-            <span>${escapeHtml(t("searchIndexHealth"))}</span>
-            <strong>${indexedRate}%</strong>
+          <div class="governance-health-heading">
+            <span class="governance-health-score">
+              <i class="bi bi-search-heart" aria-hidden="true"></i>
+              <span>
+                <small>${escapeHtml(t("searchIndexHealth"))}</small>
+                <strong>${indexedRate}%</strong>
+              </span>
+            </span>
+            <span class="governance-health-status ${indexedRate === 100 ? "is-complete" : failed ? "is-attention" : "is-progress"}">
+              ${escapeHtml(t(indexedRate === 100 ? "indexHealthy" : failed ? "indexNeedsAttention" : "indexUpdating"))}
+            </span>
           </div>
-          <div class="governance-health-track" aria-label="${escapeHtml(t("indexedSourceRate", {rate: indexedRate}))}">
+          <div class="governance-health-track ${indexedRate === 100 ? "is-complete" : ""}" aria-label="${escapeHtml(t("indexedSourceRate", {rate: indexedRate}))}" role="img">
             <span class="governance-health-ready" style="width:${indexedRate}%"></span>
             <span class="governance-health-processing" style="width:${processingRate}%"></span>
             <span class="governance-health-failed" style="width:${failedRate}%"></span>
           </div>
           <div class="governance-health-legend">
-            <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i>${escapeHtml(t("indexedSources"))} ${compactNumber(indexed)}</span>
-            <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i>${escapeHtml(t("indexingInProgress"))} ${compactNumber(processing)}</span>
-            <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i>${escapeHtml(t("needsAttention"))} ${compactNumber(failed)}</span>
+            <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i><span>${escapeHtml(t("indexedSources"))}</span><strong>${compactNumber(indexed)}</strong></span>
+            <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i><span>${escapeHtml(t("indexingInProgress"))}</span><strong>${compactNumber(processing)}</strong></span>
+            <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i><span>${escapeHtml(t("needsAttention"))}</span><strong>${compactNumber(failed)}</strong></span>
           </div>`;
         $("governance-totals").innerHTML = [
           [t("sources"),data.counts.knowledge_sources,"blue","bi-book"],
-          [t("chunks"),data.counts.knowledge_chunks,"blue","bi-collection"],
-          [t("indexedSources"),indexed,"green","bi-database-check"],
-          [t("indexingInProgress"),processing,"amber","bi-arrow-repeat"],
-          [t("needsAttention"),failed,"red","bi-exclamation-circle"]
+          [t("chunks"),data.counts.knowledge_chunks,"blue","bi-collection"]
         ].map(([label,value,tone,icon]) => `<div class="governance-summary-card" data-tone="${tone}">
           <i class="bi ${icon}" aria-hidden="true"></i><strong>${compactNumber(value)}</strong><small>${escapeHtml(label)}</small>
         </div>`).join("");
@@ -728,9 +741,13 @@
         LeoAdminDom.one(".hero + #page-error")?.scrollIntoView?.({block:"nearest"});
       }
 
-      async function loadOverview() {
+      async function loadOverview({refresh = false} = {}) {
         clearError();
-        try { renderOverview(await api(`${apiBase}/overview`)); }
+        try {
+          renderOverview(await api(
+            `${apiBase}/overview${refresh ? "?refresh=true" : ""}`
+          ));
+        }
         catch (error) {
           showError(t("unableOverview", {message: error.message}));
           $("overview-loading").innerHTML = `<div class="alert alert-warning m-4">${escapeHtml(t("noTenantData", {message: error.message}))}</div>`;
@@ -909,11 +926,15 @@
           value = record.work_type === "knowledge_ingestion"
             ? (record.source_name || record.source_file_name || processingOperationName(record))
             : processingOperationName(record);
+        } else if (state.view === "units") {
+          secondary = unitProjectLabel(record);
         }
         return `
           <button class="record-identity" type="button" data-record-index="${index}"
             aria-label="${escapeHtml(t("viewRecord", {record: value || t("record")}))}">
-            <span class="record-avatar"><i class="bi ${config.icon || "bi-file-earmark-text"}" aria-hidden="true"></i></span>
+            ${recordImage(record)
+              ? `<span class="record-avatar record-avatar-image"><img src="${escapeHtml(recordImage(record))}" alt="" loading="lazy"></span>`
+              : `<span class="record-avatar"><i class="bi ${config.icon || "bi-file-earmark-text"}" aria-hidden="true"></i></span>`}
             <span class="min-w-0">
               <strong>${escapeHtml(value == null || value === "" ? "—" : value)}</strong>
               <small>${escapeHtml(secondary == null || secondary === "" ? moduleTitle(config) : secondary)}</small>
@@ -931,6 +952,65 @@
           return `<span class="badge text-bg-light border"><i class="bi bi-layout-text-window-reverse me-1" aria-hidden="true"></i>${compactNumber(count)} ${escapeHtml(t("fields"))}</span>`;
         }
         return escapeHtml(value == null || value === "" ? "—" : value);
+      }
+      function unitProjectLabel(record) {
+        const project = state.projectLookup.get(String(record.project_id));
+        return project?.project_code
+          ? `${project.project_code} · ${project.name || ""}`.trim()
+          : project?.name || record.project_name || t("unknownProject");
+      }
+      function unitChoiceLabel(key, value) {
+        if (value == null || value === "") return t("missingValue");
+        const translationKey = `${key}Option_${value}`;
+        const translated = t(translationKey);
+        return translated === translationKey ? humanize(value) : translated;
+      }
+      function unitInventoryStatusChip(value) {
+        const labels = {
+          draft: ["unitStatus_draft", "bi-pencil"],
+          available: ["unitStatus_available", "bi-circle-fill"],
+          hold: ["unitStatus_hold", "bi-pause-circle-fill"],
+          reserved: ["unitStatus_reserved", "bi-bookmark-check-fill"],
+          booking: ["unitStatus_booking", "bi-calendar-check-fill"],
+          contracted: ["unitStatus_contracted", "bi-file-earmark-check-fill"],
+          sold: ["unitStatus_sold", "bi-circle-fill"],
+          blocked: ["unitStatus_blocked", "bi-slash-circle-fill"],
+          withdrawn: ["unitStatus_withdrawn", "bi-arrow-counterclockwise"],
+        };
+        const [labelKey, icon] = labels[value] || [value, "bi-circle"];
+        return `<span class="unit-status-chip unit-status-${escapeHtml(value || "draft")}"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(t(labelKey))}</span>`;
+      }
+      function unitCellValue(key, value, record) {
+        if (key === "project_id") {
+          return `<span class="unit-project-name">${escapeHtml(unitProjectLabel(record))}</span>`;
+        }
+        if (key === "unit_type") {
+          return `<span class="unit-type-label">${escapeHtml(unitChoiceLabel("unit_type", value))}</span>`;
+        }
+        if (key === "inventory_status") return unitInventoryStatusChip(value);
+        if (key === "list_price") {
+          return `<span class="unit-price">${escapeHtml(formatMoney(value, record.currency || "VND"))}</span>`;
+        }
+        if (key === "status_as_of") {
+          return `<span class="unit-status-date"><i class="bi bi-calendar3" aria-hidden="true"></i>${escapeHtml(formatDate(value))}</span>`;
+        }
+        if (key === "version") {
+          return `<span class="unit-version"><i class="bi bi-layers" aria-hidden="true"></i>${escapeHtml(value ?? 1)}</span>`;
+        }
+        if (key === "block_code") {
+          return `<span class="unit-block-code">${escapeHtml(value || "—")}</span>`;
+        }
+        return cellValue(key, value);
+      }
+      async function loadProjectLookup(signal) {
+        if (state.projectLookup.size) return state.projectLookup;
+        const response = await api(`${apiBase}/resources/projects?page=1&page_size=100`, {
+          signal,
+        });
+        state.projectLookup = new Map(
+          response.items.map(project => [String(project.id), project])
+        );
+        return state.projectLookup;
       }
       function syncManagementControls() {
         const manageable = Boolean(managementConfig[state.view] && canManageCurrentView());
@@ -957,6 +1037,26 @@
         if (value == null) return "";
         if (typeof value === "object") return JSON.stringify(value, null, 2);
         return String(value);
+      }
+      function recordImage(record) {
+        return recordImages(record)[0] || "";
+      }
+      function recordImages(record) {
+        const attributes = record?.attributes;
+        const candidates = attributes && typeof attributes === "object"
+          ? [...(Array.isArray(attributes.image_gallery) ? attributes.image_gallery : []), attributes.image_data_url]
+          : [];
+        return [...new Set(candidates.filter(value =>
+          typeof value === "string"
+          && /^data:image\/(?:png|jpeg|webp);base64,/i.test(value)
+        ))].slice(0, 8);
+      }
+      function attributesWithoutImage(attributes) {
+        if (!attributes || typeof attributes !== "object") return attributes || {};
+        const value = {...attributes};
+        delete value.image_data_url;
+        delete value.image_gallery;
+        return value;
       }
       function formDateTimeValue(value) {
         if (!value) return "";
@@ -1044,11 +1144,32 @@
         }
         let control;
         if (type === "select") {
+          const hasLegacyValue = current != null
+            && current !== ""
+            && !choices.includes(String(current));
+          const optionLabel = choice => {
+            const translationKey = `${key}Option_${choice}`;
+            const translated = t(translationKey);
+            return translated === translationKey ? humanize(choice) : translated;
+          };
+          const renderChoice = choice =>
+            `<option value="${escapeHtml(choice)}" ${String(current ?? "") === choice ? "selected" : ""}>${escapeHtml(optionLabel(choice))}</option>`;
+          const options = key === "unit_type"
+            ? [
+                ["residentialUnits", ["apartment", "studio", "serviced_apartment", "duplex", "penthouse", "condotel", "townhouse", "semi_detached_house", "villa", "shophouse"]],
+                ["commercialUnits", ["office", "retail_space", "restaurant"]],
+                ["hospitalityIndustrialUnits", ["hotel_room", "warehouse", "factory"]],
+                ["landUnits", ["land_plot"]],
+              ].map(([groupKey, groupChoices]) =>
+                `<optgroup label="${escapeHtml(t(groupKey))}">${groupChoices.filter(choice => choices.includes(choice)).map(renderChoice).join("")}</optgroup>`
+              ).join("")
+            : choices.map(renderChoice).join("");
           control = `<select id="${id}" class="form-select" name="${key}" ${requiredAttribute}>
             ${required ? "" : `<option value="">${escapeHtml(t("notSet"))}</option>`}
-            ${choices.map(choice =>
-              `<option value="${escapeHtml(choice)}" ${String(current ?? "") === choice ? "selected" : ""}>${escapeHtml(humanize(choice))}</option>`
-            ).join("")}
+            ${hasLegacyValue
+              ? `<option value="${escapeHtml(current)}" selected>${escapeHtml(optionLabel(current))} (${escapeHtml(t("existingValue"))})</option>`
+              : ""}
+            ${options}
           </select>`;
         } else if (type === "relation") {
           control = Array.isArray(relationOptions[key])
@@ -1084,7 +1205,216 @@
         return `<div class="${fullWidth ? "col-12" : "col-md-6"}">
           <label class="form-label" for="${id}">${escapeHtml(label)}${required ? ' <span class="text-danger">*</span>' : ""}</label>
           ${control}
+          ${key === "unit_type" ? `<div class="form-text">${escapeHtml(t("unitTypeHint"))}</div>` : ""}
+          ${key === "orientation" ? `<div class="form-text">${escapeHtml(t("orientationHint"))}</div>` : ""}
         </div>`;
+      }
+      function recordEditorSections(view, fields) {
+        const definitions = view === "projects"
+          ? [
+              ["projectBasics", "bi-building", ["project_code", "name", "legal_entity_code", "project_type"]],
+              ["projectLifecycle", "bi-signpost-split", ["status", "sales_approval_status", "published_at"]],
+              ["locationDetails", "bi-geo-alt", ["address", "district", "city", "region_id", "latitude", "longitude"]],
+              ["projectStory", "bi-card-text", ["description"]],
+              ["integrationDetails", "bi-diagram-3", ["source_system", "source_record_id", "source_updated_at"], true],
+              ["advancedMetadata", "bi-braces-asterisk", ["attributes"], true],
+            ]
+          : [
+              ["unitBasics", "bi-box-seam", ["unit_code", "project_id", "block_code", "floor_number", "unit_type"]],
+              ["propertyDetails", "bi-house-check", ["bedroom_count", "bathroom_count", "net_area_m2", "gross_area_m2", "orientation", "view_description"]],
+              ["pricingAvailability", "bi-cash-coin", ["list_price", "currency", "price_version", "inventory_status", "status_as_of", "is_public"]],
+              ["integrationDetails", "bi-diagram-3", ["source_system", "source_record_id", "source_updated_at"], true],
+              ["advancedMetadata", "bi-braces-asterisk", ["attributes"], true],
+            ];
+        return definitions.map(([titleKey, icon, names, collapsible]) => {
+          const sectionFields = names
+            .map(name => fields.find(field => field[0] === name))
+            .filter(Boolean);
+          return {titleKey, icon, fields: sectionFields, collapsible: Boolean(collapsible)};
+        }).filter(section => section.fields.length);
+      }
+      function renderRecordEditorSections(view, fields, record, relationOptions) {
+        if (!["projects", "units"].includes(view)) {
+          return `<div class="row g-3">${fields.map(field =>
+            renderRecordFormField(view, field, record?.[field[0]], relationOptions)
+          ).join("")}</div>`;
+        }
+        return `<div class="record-form-sections">
+          ${recordEditorSections(view, fields).map(section => {
+            const body = `<div class="row g-3">${section.fields.map(field => {
+              const value = field[0] === "attributes"
+                ? attributesWithoutImage(record?.attributes)
+                : record?.[field[0]];
+              return renderRecordFormField(view, field, value, relationOptions);
+            }).join("")}</div>`;
+            return section.collapsible
+              ? `<details class="record-form-section record-form-section-collapsible">
+                  <summary><span><i class="bi ${section.icon}" aria-hidden="true"></i>${escapeHtml(t(section.titleKey))}</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+                  <div class="record-form-section-body">${body}</div>
+                </details>`
+              : `<section class="record-form-section">
+                  <div class="record-form-section-heading"><i class="bi ${section.icon}" aria-hidden="true"></i><h4>${escapeHtml(t(section.titleKey))}</h4></div>
+                  <div class="record-form-section-body">${body}</div>
+                </section>`;
+          }).join("")}
+        </div>`;
+      }
+      function renderRecordImageUploader(view, record) {
+        if (!["projects", "units"].includes(view)) return "";
+        const multiple = view === "units";
+        const image = recordImage(record);
+        const images = recordImages(record);
+        state.recordEditorImage = image;
+        state.recordEditorImages = images;
+        return `<section class="record-image-editor ${multiple ? "record-gallery-editor" : ""}" aria-labelledby="record-image-title">
+          <div class="record-image-editor-copy">
+            <span class="record-image-kicker">${escapeHtml(t("optionalMedia"))}</span>
+            <h4 id="record-image-title">${escapeHtml(t(multiple ? "unitImageGallery" : "projectCoverImage"))}</h4>
+            <p>${escapeHtml(t(multiple ? "unitImageGalleryHint" : "recordImageHint"))}</p>
+            <div class="record-image-actions">
+              <button class="btn btn-sm btn-primary" id="record-image-choose" type="button"><i class="bi bi-upload me-1" aria-hidden="true"></i>${escapeHtml(t(multiple ? "addImages" : "chooseImage"))}</button>
+              <button class="btn btn-sm btn-outline-secondary ${images.length ? "" : "d-none"}" id="record-image-remove-all" type="button"><i class="bi bi-trash3 me-1" aria-hidden="true"></i>${escapeHtml(t(multiple ? "removeAllImages" : "removeImage"))}</button>
+            </div>
+            ${multiple ? `<small class="record-image-count">${escapeHtml(t("imageGalleryLimit", {count: images.length, max: 8}))}</small>` : ""}
+            <input id="record-image-input" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" ${multiple ? "multiple" : ""}>
+          </div>
+          <div class="record-image-upload-area">
+          <button class="record-image-preview ${images.length ? "has-image" : ""}" id="record-image-dropzone" type="button" aria-label="${escapeHtml(t(multiple ? "addImages" : "chooseImage"))}">
+            ${images[0]
+              ? `<img src="${escapeHtml(images[0])}" alt="${escapeHtml(recordName(record) || t("recordImage"))}">${multiple ? `<span class="record-image-cover-badge"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>${escapeHtml(t("coverImage"))}</span>` : ""}`
+              : `<i class="bi bi-images" aria-hidden="true"></i><strong>${escapeHtml(t(multiple ? "dropImagesHere" : "dropImageHere"))}</strong><small>${escapeHtml(t("imageFormatsHint"))}</small>`}
+          </button>
+          ${multiple ? `<div id="record-image-gallery" class="record-image-gallery">${recordGalleryItems(images)}</div>` : ""}
+          </div>
+        </section>`;
+      }
+      function recordGalleryItems(images) {
+        return images.map((image, index) => `
+          <article class="record-gallery-item ${index === 0 ? "is-cover" : ""}">
+            <img src="${escapeHtml(image)}" alt="${escapeHtml(t("unitImageNumber", {number: index + 1}))}">
+            <div class="record-gallery-item-actions">
+              ${index > 0 ? `<button type="button" data-record-image-cover="${index}" title="${escapeHtml(t("setCoverImage"))}" aria-label="${escapeHtml(t("setCoverImage"))}"><i class="bi bi-star" aria-hidden="true"></i></button>` : ""}
+              <button type="button" data-record-image-remove="${index}" title="${escapeHtml(t("removeImage"))}" aria-label="${escapeHtml(t("removeImage"))}"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+            </div>
+            ${index === 0 ? `<span class="record-gallery-cover"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>${escapeHtml(t("cover"))}</span>` : ""}
+          </article>`).join("");
+      }
+      async function prepareRecordImage(file) {
+        if (!file) return;
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+          throw new Error(t("invalidImageType"));
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          throw new Error(t("imageTooLarge"));
+        }
+        const source = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error(t("imageReadError")));
+          reader.readAsDataURL(file);
+        });
+        const image = await new Promise((resolve, reject) => {
+          const preview = new Image();
+          preview.onload = () => resolve(preview);
+          preview.onerror = () => reject(new Error(t("invalidImage")));
+          preview.src = source;
+        });
+        const scale = Math.min(1, 1400 / image.naturalWidth, 1050 / image.naturalHeight);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error(t("imageReadError"));
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const result = canvas.toDataURL("image/jpeg", 0.74);
+        if (result.length > 1100000) throw new Error(t("imageTooLargeAfterProcessing"));
+        return result;
+      }
+      async function bindRecordImageUploader(view) {
+        const input = $("record-image-input");
+        if (!input) return;
+        const multiple = view === "units";
+        const choose = () => input.click();
+        $("record-image-choose").addEventListener("click", choose);
+        $("record-image-dropzone").addEventListener("click", choose);
+        const render = () => {
+          const images = multiple ? state.recordEditorImages : state.recordEditorImage ? [state.recordEditorImage] : [];
+          const image = images[0] || "";
+          const dropzone = $("record-image-dropzone");
+          dropzone.classList.toggle("has-image", Boolean(image));
+          dropzone.innerHTML = image
+            ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(t("recordImage"))}">${multiple ? `<span class="record-image-cover-badge"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>${escapeHtml(t("coverImage"))}</span>` : ""}`
+            : `<i class="bi bi-images" aria-hidden="true"></i><strong>${escapeHtml(t(multiple ? "dropImagesHere" : "dropImageHere"))}</strong><small>${escapeHtml(t("imageFormatsHint"))}</small>`;
+          $("record-image-remove-all").classList.toggle("d-none", !images.length);
+          if (multiple) {
+            const gallery = $("record-image-gallery");
+            gallery.innerHTML = recordGalleryItems(images);
+            gallery.querySelectorAll("[data-record-image-remove]").forEach(button => {
+              button.addEventListener("click", () => {
+                state.recordEditorImages.splice(Number(button.dataset.recordImageRemove), 1);
+                state.recordEditorImage = state.recordEditorImages[0] || null;
+                render();
+              });
+            });
+            gallery.querySelectorAll("[data-record-image-cover]").forEach(button => {
+              button.addEventListener("click", () => {
+                const [selected] = state.recordEditorImages.splice(Number(button.dataset.recordImageCover), 1);
+                state.recordEditorImages.unshift(selected);
+                state.recordEditorImage = selected;
+                render();
+              });
+            });
+            LeoAdminDom.one(".record-image-count", $("record-editor-form")).textContent =
+              t("imageGalleryLimit", {count: images.length, max: 8});
+          }
+        };
+        const selectFiles = async files => {
+          const selected = [...(files || [])];
+          if (!selected.length) return;
+          if (multiple && state.recordEditorImages.length + selected.length > 8) {
+            toast(t("tooManyImages", {max: 8}), "danger");
+            return;
+          }
+          const saveButton = $("record-editor-save");
+          saveButton.disabled = true;
+          try {
+            const prepared = await Promise.all(selected.map(prepareRecordImage));
+            if (multiple) {
+              state.recordEditorImages.push(...prepared);
+              state.recordEditorImage = state.recordEditorImages[0] || null;
+            } else {
+              state.recordEditorImage = prepared[0] || null;
+            }
+            render();
+            toast(t(multiple ? "imagesReady" : "imageReady"));
+          } catch (error) {
+            toast(error.message, "danger");
+          } finally {
+            saveButton.disabled = false;
+          }
+        };
+        input.addEventListener("change", () => {
+          selectFiles(input.files);
+          input.value = "";
+        });
+        $("record-image-remove-all").addEventListener("click", () => {
+          state.recordEditorImage = null;
+          state.recordEditorImages = [];
+          render();
+        });
+        const dropzone = $("record-image-dropzone");
+        ["dragenter", "dragover"].forEach(eventName => dropzone.addEventListener(eventName, event => {
+          event.preventDefault();
+          dropzone.classList.add("is-dragging");
+        }));
+        ["dragleave", "drop"].forEach(eventName => dropzone.addEventListener(eventName, event => {
+          event.preventDefault();
+          dropzone.classList.remove("is-dragging");
+        }));
+        dropzone.addEventListener("drop", event => selectFiles(event.dataTransfer?.files));
+        render();
       }
       function collectRecordFormPayload(form, fields) {
         const payload = {};
@@ -1129,6 +1459,7 @@
         const view = state.view;
         const config = managementConfig[view];
         if (!config || !canManageCurrentView()) return;
+        $("record-modal").classList.toggle("unit-inventory-modal", view === "units");
         state.recordDetail = record;
         state.recordEditorMode = record ? "edit" : "create";
         const title = record
@@ -1156,11 +1487,8 @@
                 <span class="data-management-avatar"><i class="bi ${moduleConfig[view].icon}" aria-hidden="true"></i></span>
                 <div><h3 class="h5 mb-1">${escapeHtml(title)}</h3><p class="text-secondary mb-0">${escapeHtml(t("requiredFieldsHint"))}</p></div>
               </div>
-              <div class="row g-3">
-                ${config.fields.map(field =>
-                  renderRecordFormField(view, field, record?.[field[0]], relationOptions)
-                ).join("")}
-              </div>
+              ${renderRecordImageUploader(view, record)}
+              ${renderRecordEditorSections(view, config.fields, record, relationOptions)}
               ${view === "units" && record
                 ? `<input type="hidden" id="record-version" name="version" value="${escapeHtml(record.version ?? 1)}">`
                 : ""}
@@ -1173,6 +1501,7 @@
               <i class="bi bi-check2 me-1" aria-hidden="true"></i>${escapeHtml(record ? t("saveChanges") : t("createRecord"))}
             </button>`;
           $("record-editor-form").addEventListener("submit", saveRecordEditor);
+          await bindRecordImageUploader(view);
           $("record-editor-cancel").addEventListener("click", () => {
             if (record) openRecord(record);
             else bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
@@ -1196,6 +1525,24 @@
           `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("saving"))}`;
         try {
           const payload = collectRecordFormPayload(form, config.fields);
+          if (["projects", "units"].includes(view)) {
+            payload.attributes = {
+              ...(payload.attributes && typeof payload.attributes === "object" ? payload.attributes : {}),
+            };
+            if (view === "units") {
+              if (state.recordEditorImages.length) {
+                payload.attributes.image_gallery = state.recordEditorImages;
+                payload.attributes.image_data_url = state.recordEditorImages[0];
+              } else {
+                delete payload.attributes.image_gallery;
+                delete payload.attributes.image_data_url;
+              }
+            } else if (state.recordEditorImage) {
+              payload.attributes.image_data_url = state.recordEditorImage;
+            } else {
+              delete payload.attributes.image_data_url;
+            }
+          }
           if (view === "units" && record) {
             payload.version = Number($("record-version").value);
           }
@@ -1768,17 +2115,30 @@
           const result = await api(`${apiBase}/resources/${config.resource}?${params}`, {
             signal: requestController.signal
           });
+          if (state.view === "units") {
+            await loadProjectLookup(requestController.signal).catch(error => {
+              if (error.name !== "AbortError") {
+                console.warn("Unable to load unit project labels.", error);
+              } else {
+                throw error;
+              }
+            });
+          }
           state.result = result;
+          $("list-table-wrap").classList.toggle("unit-inventory-list", state.view === "units");
           $("list-head").innerHTML = `<tr>${config.columns.map(([key,labelKey]) => `<th scope="col"><i class="bi ${columnIcon(key)} me-1" aria-hidden="true"></i><span>${escapeHtml(t(labelKey))}</span></th>`).join("")}<th class="text-end">${state.view === "knowledge-sources" ? escapeHtml(t("actions")) : `<span class="visually-hidden">${escapeHtml(t("open"))}</span>`}</th></tr>`;
           $("list-body").innerHTML = result.items.length ? result.items.map((record,index) => `
-            <tr>
+            <tr class="${state.view === "units" ? "unit-inventory-row" : ""}">
               ${config.columns.map(([key],columnIndex) => {
                 let displayValue = record[key];
                 if (state.view === "work-runs" && key === "source_file_name") {
                   displayValue = record.source_file_name
                     || (record.work_type === "knowledge_ingestion" ? "—" : humanize(record.work_type));
                 }
-                return `<td class="truncate-cell ${columnIndex === 0 ? "record-identity-cell" : ""}" title="${escapeHtml(displayValue)}">${columnIndex === 0 ? recordIdentity(config, record, displayValue, index) : cellValue(key,displayValue)}</td>`;
+                const cell = state.view === "units"
+                  ? unitCellValue(key, displayValue, record)
+                  : cellValue(key, displayValue);
+                return `<td class="truncate-cell unit-column-${key.replaceAll("_", "-")} ${columnIndex === 0 ? "record-identity-cell" : ""}" title="${escapeHtml(displayValue)}">${columnIndex === 0 ? recordIdentity(config, record, displayValue, index) : cell}</td>`;
               }).join("")}
               <td class="text-end"><button class="btn btn-sm btn-outline-primary record-open-button" type="button" data-record-index="${index}" aria-label="${escapeHtml(t("viewRecord", {record: record.name || record.legal_name || record.metric_code || t("record")}))}"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="${config.columns.length+1}"><div class="py-5 text-center text-secondary"><i class="bi bi-inbox d-block fs-2 mb-2" aria-hidden="true"></i>${escapeHtml(t("noRecords"))}</div></td></tr>`;
@@ -2284,6 +2644,102 @@
           <span class="detail-item-label"><i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}</span>
           <div class="detail-item-value">${escapeHtml(value ?? "—")}</div>
         </div>`;
+      }
+
+      function renderKnowledgeMetadata(metadata) {
+        if (!metadata || typeof metadata !== "object" || !Object.keys(metadata).length) {
+          return `<div class="knowledge-metadata-empty"><i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i><span>${escapeHtml(t("noMetadata"))}</span></div>`;
+        }
+
+        const documentMetadata = metadata.document;
+        const embeddingMetadata = metadata.embedding && typeof metadata.embedding === "object"
+          ? metadata.embedding
+          : {
+              provider: metadata.embedding_provider,
+              model: metadata.embedding_model,
+              dimensions: metadata.embedding_dimensions,
+            };
+        const hasEmbeddingMetadata = Boolean(
+          embeddingMetadata.provider
+          || embeddingMetadata.model
+          || embeddingMetadata.dimensions != null
+        );
+        const additionalMetadata = Object.fromEntries(
+          Object.entries(metadata).filter(([key]) => ![
+            "document",
+            "embedding",
+            "embedding_provider",
+            "embedding_model",
+            "embedding_dimensions",
+          ].includes(key))
+        );
+        const documentCard = documentMetadata && typeof documentMetadata === "object"
+          ? `
+            <section class="knowledge-metadata-card">
+              <header class="knowledge-metadata-card-header">
+                <span class="knowledge-metadata-card-icon"><i class="bi bi-file-earmark-text" aria-hidden="true"></i></span>
+                <div><small>${escapeHtml(t("documentMetadata"))}</small><strong>${escapeHtml(t("documentMetadataSummary"))}</strong></div>
+              </header>
+              <div class="knowledge-metadata-fields">
+                ${detailItem(t("fileName"), documentMetadata.file_name, "bi-file-earmark-arrow-down")}
+                ${detailItem(t("size"), documentMetadata.byte_size != null ? compactFileSize(Number(documentMetadata.byte_size)) : "—", "bi-device-hdd")}
+                ${detailItem(t("fileType"), documentMetadata.file_extension ? String(documentMetadata.file_extension).toUpperCase() : "—", "bi-file-earmark")}
+                ${detailItem(t("mimeType"), documentMetadata.mime_type, "bi-code-square")}
+                ${detailItem(t("extractedCharacters"), documentMetadata.extracted_characters != null ? compactNumber(documentMetadata.extracted_characters) : "—", "bi-textarea-t")}
+                ${detailItem(t("knowledgeSections"), documentMetadata.chunk_count != null ? compactNumber(documentMetadata.chunk_count) : "—", "bi-columns-gap")}
+              </div>
+              ${renderKnowledgeMetadataTechnical("checksum", documentMetadata.checksum_sha256, "fingerprint")}
+              ${renderKnowledgeMetadataTechnical("stagedPath", documentMetadata.staged_path, "folder2")}
+            </section>`
+          : "";
+
+        const embeddingCard = hasEmbeddingMetadata
+          ? `
+            <section class="knowledge-metadata-card">
+              <header class="knowledge-metadata-card-header">
+                <span class="knowledge-metadata-card-icon embedding"><i class="bi bi-stars" aria-hidden="true"></i></span>
+                <div><small>${escapeHtml(t("embeddingConfiguration"))}</small><strong>${escapeHtml(t("embeddingMetadataSummary"))}</strong></div>
+              </header>
+              <div class="knowledge-metadata-fields">
+                ${detailItem(t("embeddingProvider"), embeddingMetadata.provider, "bi-cloud")}
+                ${detailItem(t("embeddingModel"), embeddingMetadata.model, "bi-diagram-3")}
+                ${detailItem(t("embeddingDimensions"), embeddingMetadata.dimensions != null ? compactNumber(embeddingMetadata.dimensions) : "—", "bi-rulers")}
+              </div>
+            </section>`
+          : "";
+
+        const additionalCard = Object.keys(additionalMetadata).length
+          ? `
+            <section class="knowledge-metadata-card knowledge-metadata-card-wide">
+              <header class="knowledge-metadata-card-header">
+                <span class="knowledge-metadata-card-icon neutral"><i class="bi bi-braces" aria-hidden="true"></i></span>
+                <div><small>${escapeHtml(t("additionalMetadata"))}</small><strong>${compactNumber(Object.keys(additionalMetadata).length)} ${escapeHtml(t("fields"))}</strong></div>
+              </header>
+              ${renderStructuredData(additionalMetadata)}
+            </section>`
+          : "";
+
+        return documentCard || embeddingCard || additionalCard
+          ? `<div class="knowledge-metadata-layout">${documentCard}${embeddingCard}${additionalCard}</div>`
+          : `<div class="knowledge-metadata-empty"><i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i><span>${escapeHtml(t("noMetadata"))}</span></div>`;
+      }
+
+      function renderKnowledgeMetadataTechnical(key, value, icon) {
+        if (!value) return "";
+        const displayValue = key === "stagedPath"
+          ? String(value).split(/[\\\\/]/).filter(Boolean).pop() || String(value)
+          : String(value).length > 32
+            ? `${String(value).slice(0, 16)}…${String(value).slice(-12)}`
+            : String(value);
+        const labelKey = key === "checksum" ? "checksum" : "stagedPath";
+        return `
+          <div class="knowledge-metadata-technical">
+            <span><i class="bi bi-${icon} me-1" aria-hidden="true"></i>${escapeHtml(t(labelKey))}</span>
+            <code title="${escapeHtml(String(value))}">${escapeHtml(displayValue)}</code>
+            <button class="knowledge-metadata-copy" type="button" data-copy-value="${escapeHtml(String(value))}" aria-label="${escapeHtml(t("copyValue"))}" title="${escapeHtml(t("copyValue"))}">
+              <i class="bi bi-copy" aria-hidden="true"></i>
+            </button>
+          </div>`;
       }
 
       function detailSection(title, icon, content, columns = "") {
@@ -3057,7 +3513,9 @@
       }
 
       function detailHero(record, icon, title, subtitle, badges = []) {
-        return `<div class="detail-hero mb-4">
+        const image = recordImage(record);
+        return `<div class="detail-hero mb-4 ${image ? "detail-hero-with-image" : ""}">
+          ${image ? `<img class="detail-hero-image" src="${escapeHtml(image)}" alt="${escapeHtml(title)}">` : ""}
           <div class="d-flex align-items-start gap-3">
             <span class="detail-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
             <div class="min-w-0 flex-grow-1">
@@ -3082,6 +3540,35 @@
         <div class="tab-content">
           ${tabs.map((tab, index) => `<div id="${tabId}-${index}" class="tab-pane fade ${index === 0 ? "show active" : ""}" role="tabpanel">${tab.content}</div>`).join("")}
         </div>`;
+      }
+
+      async function copyMetadataValue(button) {
+        const value = button.dataset.copyValue || "";
+        if (!value) return;
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch {
+          const textarea = document.createElement("textarea");
+          textarea.value = value;
+          textarea.setAttribute("readonly", "");
+          textarea.style.position = "fixed";
+          textarea.style.opacity = "0";
+          document.body.append(textarea);
+          textarea.select();
+          document.execCommand("copy");
+          textarea.remove();
+        }
+        button.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i>';
+        toast(t("copied"));
+        window.setTimeout(() => {
+          button.innerHTML = '<i class="bi bi-copy" aria-hidden="true"></i>';
+        }, 1600);
+      }
+
+      function bindKnowledgeMetadataCopyActions() {
+        LeoAdminDom.all("[data-copy-value]", $("record-modal")).forEach(button => {
+          button.addEventListener("click", () => copyMetadataValue(button));
+        });
       }
 
       function renderLegalEntityDetail(record) {
@@ -3124,6 +3611,41 @@
             </div>`
           }
         ]);
+      }
+
+      function renderUnitImageGallery(record) {
+        const images = recordImages(record);
+        if (!images.length) return "";
+        return `<section class="unit-image-gallery" aria-label="${escapeHtml(t("unitImageGallery"))}">
+          <div class="unit-image-gallery-heading">
+            <div><span>${escapeHtml(t("propertyVisuals"))}</span><h3>${escapeHtml(t("unitImageGallery"))}</h3></div>
+            <span class="badge text-bg-light border">${escapeHtml(t("imageCount", {count: images.length}))}</span>
+          </div>
+          <div class="unit-image-gallery-layout">
+            <div class="unit-image-gallery-main">
+              <img data-unit-gallery-main src="${escapeHtml(images[0])}" alt="${escapeHtml(recordName(record))}">
+              <span>${escapeHtml(t("coverImage"))}</span>
+            </div>
+            <div class="unit-image-gallery-thumbnails">
+              ${images.map((image, index) => `<button class="${index === 0 ? "active" : ""}" type="button" data-unit-gallery-image="${escapeHtml(image)}" aria-label="${escapeHtml(t("viewUnitImage", {number: index + 1}))}">
+                <img src="${escapeHtml(image)}" alt="${escapeHtml(t("unitImageNumber", {number: index + 1}))}" loading="lazy">
+              </button>`).join("")}
+            </div>
+          </div>
+        </section>`;
+      }
+
+      function bindUnitGallery() {
+        const main = LeoAdminDom.one("[data-unit-gallery-main]", $("record-modal"));
+        if (!main) return;
+        LeoAdminDom.all("[data-unit-gallery-image]", $("record-modal")).forEach(button => {
+          button.addEventListener("click", () => {
+            main.src = button.dataset.unitGalleryImage;
+            LeoAdminDom.all("[data-unit-gallery-image]", $("record-modal")).forEach(item =>
+              item.classList.toggle("active", item === button)
+            );
+          });
+        });
       }
 
       function renderLegalEntityRelationships(data) {
@@ -3223,7 +3745,7 @@
           {
             label: t("attributes"),
             icon: "bi-sliders",
-            content: renderStructuredData(record.attributes)
+            content: renderStructuredData(attributesWithoutImage(record.attributes))
           },
           {
             label: t("sourceLineage"),
@@ -3275,7 +3797,6 @@
       }
 
       function renderKnowledgeSourceDetail(record) {
-        const uploadedFileName = record.metadata?.document?.file_name;
         const approvalIcon = record.approval_status === "approved"
           ? "bi-patch-check-fill"
           : record.approval_status === "pending_review"
@@ -3333,17 +3854,24 @@
             </div>`
           },
           {
-            label: t("contentDetails"),
+            label: t("sourceDetails"),
             icon: "bi-file-text",
-            content: `<div class="detail-grid">
-              ${detailItem(t("uploadedFileName"), uploadedFileName || "—", "bi-file-earmark-arrow-down")}
-              ${detailItem(t("sourceType"), humanize(record.source_type), "bi-file-earmark")}
-              ${detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history")}
-              ${detailItem(t("chunks"), compactNumber(record.chunk_count), "bi-columns-gap")}
-              ${detailItem(t("uploader"), record.user_id, "bi-person")}
-              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-lock")}
-              ${detailItem(t("checksum"), record.checksum_sha256 ? `${record.checksum_sha256.slice(0, 12)}…` : "—", "bi-fingerprint")}
-            </div>`
+            content: `<div class="knowledge-source-details-intro">
+                <div class="knowledge-source-details-intro-icon"><i class="bi bi-file-check" aria-hidden="true"></i></div>
+                <div>
+                  <strong>${escapeHtml(t("sourceDetailsOverview"))}</strong>
+                  <span>${escapeHtml(t("sourceDetailsOverviewHint"))}</span>
+                </div>
+              </div>
+              <div class="knowledge-source-core-details">
+                ${detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history")}
+                ${detailItem(t("uploader"), record.user_id, "bi-person")}
+                ${detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus")}
+                ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
+                ${record.source_record_id ? detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-lock") : ""}
+              </div>`
+              + `<div class="knowledge-metadata-section-heading"><i class="bi bi-braces-asterisk" aria-hidden="true"></i><h3>${escapeHtml(t("technicalMetadata"))}</h3></div>`
+              + renderKnowledgeMetadata(record.metadata)
           },
           {
             label: t("relationships"),
@@ -3353,11 +3881,6 @@
               ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-building")}
               ${detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye")}
             </div>`
-          },
-          {
-            label: t("metadata"),
-            icon: "bi-layout-text-window-reverse",
-            content: renderStructuredData(record.metadata)
           }
         ]);
       }
@@ -3391,7 +3914,8 @@
                 <span><i class="bi ${icon}" aria-hidden="true"></i></span>
                 <div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value ?? "—")}</strong></div>
               </div>`).join("")}
-          </div>` + detailTabs([
+          </div>
+          ${renderUnitImageGallery(record)}` + detailTabs([
           {
             label: t("overview"),
             icon: "bi-grid",
@@ -3431,7 +3955,7 @@
           {
             label: t("metadata"),
             icon: "bi-layout-text-window-reverse",
-            content: renderStructuredData(record.metadata || {})
+            content: renderStructuredData(attributesWithoutImage(record.attributes))
           }
         ]);
       }
@@ -3506,6 +4030,7 @@
 
       async function openRecord(record) {
         const config = moduleConfig[state.view];
+        $("record-modal").classList.toggle("unit-inventory-modal", state.view === "units");
         state.recordEditorMode = "view";
         const renderers = {
           "legal-entities": renderLegalEntityDetail,
@@ -3550,9 +4075,11 @@
         }
         $("record-modal-body").innerHTML = (renderers[state.view] || renderGenericDetail)(record);
         bindLegalRelationshipActions();
+        bindKnowledgeMetadataCopyActions();
+        bindUnitGallery();
         const actions = $("record-modal-actions");
         window.jQuery(actions).empty();
-        const appendAction = (className, icon, label, handler, options = {}) => {
+        const appendAction = (className, icon, label, handler, options = {}, container = actions) => {
           const button = window.jQuery("<button>", {
             type: "button",
             class: `btn ${className}`,
@@ -3563,9 +4090,16 @@
             `<i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}`
           );
           button.on("click", handler);
-          window.jQuery(actions).append(button);
+          window.jQuery(container).append(button);
         };
+        let knowledgeFooter = null;
         if (state.view === "knowledge-sources" && canApproveKnowledge()) {
+          knowledgeFooter = window.jQuery("<div>", {
+            class: "knowledge-source-footer-actions",
+          }).appendTo(actions);
+          const governanceActions = window.jQuery("<div>", {
+            class: "knowledge-source-governance-actions",
+          }).appendTo(knowledgeFooter);
           const approval = record.approval_status;
           const governanceButtons = [
             ["withdraw","withdraw","btn-outline-secondary","bi-arrow-counterclockwise",["draft","pending_review","approved"].includes(approval)],
@@ -3574,9 +4108,14 @@
             ["submit_review","submitReview","btn-outline-primary","bi-send",["draft","rejected"].includes(approval)],
             ["expire","expire","btn-outline-warning","bi-calendar-x",approval === "approved"],
           ].filter(([, , , , enabled]) => enabled);
-          governanceButtons.forEach(([action,labelKey,style,icon]) => {
-            appendAction(style, icon, t(labelKey), () =>
-              governanceAction(record, action)
+          governanceButtons.forEach(([action, labelKey, style, icon]) => {
+            appendAction(
+              style,
+              icon,
+              t(labelKey),
+              () => governanceAction(record, action),
+              {},
+              governanceActions
             );
           });
           if (record.status === "failed") {
@@ -3584,20 +4123,30 @@
               "btn-outline-primary",
               "bi-arrow-clockwise",
               t("retryIngestion"),
-              () => retryIngestion(record)
+              () => retryIngestion(record),
+              {},
+              governanceActions
             );
           }
           if (record.approval_status === "approved") {
+            const audienceControl = window.jQuery("<div>", {
+              class: "knowledge-source-audience-control",
+            });
+            audienceControl.append(window.jQuery("<label>", {
+              text: t("knowledgeVisibility"),
+              class: "knowledge-source-audience-label",
+            }));
             const visibility = window.jQuery("<select>", {
-              class: "form-select w-auto",
+              class: "form-select form-select-sm",
               "aria-label": t("knowledgeVisibility"),
             });
             visibility.html(["internal","partner","public"].map(value =>
               `<option value="${value}" ${record.visibility_scope === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
             ).join(""));
-            window.jQuery(actions).append(visibility);
+            audienceControl.append(visibility);
+            knowledgeFooter.append(audienceControl);
             appendAction(
-              "btn-outline-primary",
+              "btn-primary",
               "bi-eye",
               t("setVisibility"),
               async () => {
@@ -3615,7 +4164,9 @@
                 loadList();
                 state.overview = null;
               } catch (error) { toast(error.message, "danger"); }
-              }
+              },
+              {},
+              audienceControl
             );
           }
         }
@@ -3625,32 +4176,37 @@
             : null;
           const governedSource = state.view === "knowledge-sources"
             && ["pending_review", "approved", "withdrawn", "expired"].includes(approval);
-          appendAction(
-            "btn-outline-danger",
-            "bi-trash3",
-            t("deleteRecord"),
-            openRecordDeleteModal,
-            {
-              disabled: governedSource,
-              title: governedSource ? t("approvalWorkflow") : "",
-            }
-          );
-          appendAction(
-            "btn-outline-primary",
-            "bi-pencil-square",
-            t("editRecordAction"),
-            () => openRecordEditor(record),
-            {
-              disabled: governedSource,
-              title: governedSource ? t("approvalWorkflow") : "",
-            }
-          );
+          if (!governedSource) {
+            const recordActions = knowledgeFooter
+              ? window.jQuery("<div>", {
+                  class: "knowledge-source-record-actions",
+                }).appendTo(knowledgeFooter)
+              : actions;
+            appendAction(
+              "btn-outline-danger",
+              "bi-trash3",
+              t("deleteRecord"),
+              openRecordDeleteModal,
+              {},
+              recordActions
+            );
+            appendAction(
+              "btn-primary",
+              "bi-pencil-square",
+              t("editRecordAction"),
+              () => openRecordEditor(record),
+              {},
+              recordActions
+            );
+          }
         }
         appendAction(
           "btn-light border",
           "bi-x-lg",
           t("close"),
-          () => bootstrap.Modal.getOrCreateInstance($("record-modal")).hide()
+          () => bootstrap.Modal.getOrCreateInstance($("record-modal")).hide(),
+          {},
+          actions
         );
         bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
       }

@@ -53,6 +53,12 @@ def test_prepare_ingestion_extracts_and_chunks_without_retaining_embeddings(
     embed_model.encode.assert_not_called()
     assert prepared.chunks == ["Approved document"]
     assert prepared.metadata["document"]["chunk_count"] == 1
+    assert prepared.metadata["document"]["extracted_characters"] == len(
+        "Approved document content"
+    )
+    assert prepared.metadata["embedding_provider"] == "test"
+    assert prepared.metadata["embedding_model"] == "test-embed"
+    assert prepared.metadata["embedding_dimensions"] == 768
     assert prepared.model_metadata == {
         "provider": "test",
         "model": "test-embed",

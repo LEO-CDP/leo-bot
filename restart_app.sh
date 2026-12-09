@@ -11,26 +11,40 @@ CRON_LOG_FILE="$CRON_LOG_DIR/restart.log"
 
 mkdir -p "$CRON_LOG_DIR"
 
-if [[ ! -f "$STOP_SCRIPT" || ! -f "$START_SCRIPT" ]]; then
-  echo "Service lifecycle scripts are missing from $SCRIPT_DIR." >&2
-  exit 1
-fi
+log() {
+  printf '[%s] [%s] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" "$2"
+}
 
-if ! id "$APP_USER" >/dev/null 2>&1; then
-  echo "Service account '$APP_USER' does not exist." >&2
-  exit 1
-fi
-if ! command -v sudo >/dev/null 2>&1; then
-  echo "sudo is required to restart services as '$APP_USER'." >&2
-  exit 1
-fi
+trap 'status=$?; log ERROR "Restart failed unexpectedly (exit=$status)."; exit "$status"' ERR
 
 {
-  echo "------------------------------------------------------------"
-  echo "Restart triggered at: $(date '+%Y-%m-%d %H:%M:%S')"
-  echo "Stopping chatbot and Dagster cluster as $APP_USER."
-  sudo -u "$APP_USER" bash "$STOP_SCRIPT"
-  echo "Starting chatbot and Dagster cluster as $APP_USER."
-  sudo -u "$APP_USER" bash "$START_SCRIPT" "$@"
-  echo "Restart completed at: $(date '+%Y-%m-%d %H:%M:%S')"
+  log INFO "------------------------------------------------------------"
+  log INFO "Restart triggered as $USER; service account: $APP_USER."
+
+  if [[ ! -f "$STOP_SCRIPT" || ! -f "$START_SCRIPT" ]]; then
+    log ERROR "Service lifecycle scripts are missing from $SCRIPT_DIR."
+    exit 1
+  fi
+  if ! id "$APP_USER" >/dev/null 2>&1; then
+    log ERROR "Service account '$APP_USER' does not exist."
+    exit 1
+  fi
+  if ! command -v sudo >/dev/null 2>&1; then
+    log ERROR "sudo is required to restart services as '$APP_USER'."
+    exit 1
+  fi
+
+  log INFO "Stopping chatbot and Dagster cluster."
+  if ! sudo -u "$APP_USER" bash "$STOP_SCRIPT"; then
+    log ERROR "Stop phase failed."
+    exit 1
+  fi
+
+  log INFO "Starting chatbot and Dagster cluster."
+  if ! sudo -u "$APP_USER" bash "$START_SCRIPT" "$@"; then
+    log ERROR "Start phase failed."
+    exit 1
+  fi
+
+  log INFO "Restart completed successfully."
 } >>"$CRON_LOG_FILE" 2>&1

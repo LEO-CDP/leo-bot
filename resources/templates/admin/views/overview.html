@@ -6,14 +6,6 @@
             </div>
           </div>
           <div id="overview-content" class="d-none">
-            <section class="overview-insights" aria-labelledby="overview-snapshot-title">
-              <div>
-                <span class="overview-section-eyebrow"><i class="bi bi-graph-up-arrow me-1" aria-hidden="true"></i>Executive snapshot</span>
-                <h2 id="overview-snapshot-title">Portfolio &amp; governance analytics</h2>
-                <p id="overview-insight-summary" class="mb-0 text-secondary"></p>
-              </div>
-              <span class="overview-cache-badge"><i class="bi bi-lightning-charge-fill me-1" aria-hidden="true"></i>Redis · 3 min refresh</span>
-            </section>
             <div id="stat-cards" class="overview-stat-grid mb-4"></div>
             <div class="row g-4 mb-4">
               <div class="col-12 col-xl-6">
@@ -26,7 +18,9 @@
                         <small class="text-secondary" data-i18n="coreDataDescription">Manage the verified business data that supports decisions across the real estate group.</small>
                       </div>
                     </div>
-                    <button class="btn btn-sm btn-link" type="button" data-go-view="projects" data-i18n="manageMasterData">Manage portfolio</button>
+                    <button class="btn btn-sm btn-link overview-section-action" type="button" data-go-view="projects">
+                      <span data-i18n="manageMasterData">Manage portfolio</span><i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                    </button>
                   </div>
                   <div id="core-data-cards" class="panel-body overview-module-grid"></div>
                 </section>
@@ -41,7 +35,9 @@
                         <small class="text-secondary" data-i18n="governanceDescription">Track indexing, searchable content and access controls for LEO chat and document search.</small>
                       </div>
                     </div>
-                    <button class="btn btn-sm btn-link" type="button" data-go-view="knowledge-sources" data-i18n="manageGovernance">Manage knowledge sources</button>
+                    <button class="btn btn-sm btn-link overview-section-action" type="button" data-go-view="knowledge-sources">
+                      <span data-i18n="manageGovernance">Manage knowledge sources</span><i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                    </button>
                   </div>
                   <div class="panel-body">
                     <div id="governance-health" class="governance-health mb-3"></div>
@@ -62,7 +58,9 @@
                         <small class="text-secondary" data-i18n="recentActivityDescription">Latest authorized portfolio and governance actions.</small>
                       </div>
                     </div>
-                    <button class="btn btn-sm btn-link" type="button" data-go-view="audit-events" data-i18n="viewAll">View all</button>
+                    <button class="btn btn-sm btn-link overview-section-action" type="button" data-go-view="audit-events">
+                      <span data-i18n="viewAll">View all</span><i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+                    </button>
                   </div>
                   <div id="recent-activity" class="panel-body activity-list"></div>
                 </section>

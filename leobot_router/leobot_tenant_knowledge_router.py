@@ -145,16 +145,21 @@ async def _invalidate_mutation_caches(identity: TenantIdentity) -> None:
         )
     try:
         await service.invalidate_overview_cache(identity.tenant_id)
-    except RedisError:
+    except ValueError:
         logger.exception(
             "Dashboard overview cache invalidation failed after data mutation."
         )
 
 
 @router.get("/overview", response_model=TenantOverview)
-async def get_overview(identity: TenantIdentity = Depends(_identity)):
+async def get_overview(
+    refresh: bool = Query(default=False),
+    identity: TenantIdentity = Depends(_identity),
+):
     role = _require_view_access(identity, "overview")
     try:
+        if refresh:
+            await service.invalidate_overview_cache(identity.tenant_id)
         overview = TenantOverview.model_validate(
             await service.overview(identity)
         )
