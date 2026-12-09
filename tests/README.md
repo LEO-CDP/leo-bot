@@ -15,6 +15,10 @@ Python tests are grouped by feature domain:
 - `webhooks/`: channel webhook processing
 - `browser/`: Node browser/mobile tests
 - `load/`: k6 load-test scripts and reports
+- `poc/`: Manual proof-of-concept scripts for external integrations.
+  These scripts are intentionally excluded from pytest collection and must not
+  be removed or merged into the maintained suite without an explicit feature
+  change and a stable regression contract.
 
 # Dagster pipeline definitions and dependency graph:
 env/bin/python -m pytest -q tests/pipelines/test_dagster_pipelines.py

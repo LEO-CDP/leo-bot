@@ -5,6 +5,10 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+# POC scripts are manual external integration experiments. They are intentionally
+# excluded from automated pytest discovery.
+collect_ignore = ["poc"]
+
 # add repo root to python import path
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
