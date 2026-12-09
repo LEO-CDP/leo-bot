@@ -119,8 +119,8 @@ Code: [`leocdp/profile_queue.py`](../../leocdp/profile_queue.py),
 # Kiểm chứng
 
 ```bash
-pytest tests/test_dagster_pipelines.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/pipelines/test_dagster_pipelines.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Checklist:
@@ -181,8 +181,8 @@ Chat không chờ toàn bộ web search và enrichment hoàn tất.
 # Verify: chạy lại có an toàn không?
 
 ```bash
-pytest tests/test_dagster_pipelines.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/pipelines/test_dagster_pipelines.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 So sánh trước/sau khi retry:

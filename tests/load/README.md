@@ -139,7 +139,7 @@ export default function () {
 Execute:
 
 ```bash
-k6 run leobot_load_test.js
+k6 run tests/load/simple_load_test.js
 ```
 
 You’ll see live output:

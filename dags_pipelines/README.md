@@ -282,11 +282,6 @@ process requires the database, Brave, and AI settings listed below.
 
 Manual validation and execution:
 
-```bash
-env/bin/python -m test_poc.test_trigger_geo_places_tasks --dry-run
-env/bin/python -m test_poc.test_trigger_geo_places_tasks
-```
-
 The proof-of-concept CLI runs this same four-asset pipeline for up to five
 places (its example search term is church) and polls for completion; chat
 requests do not poll.
@@ -364,5 +359,5 @@ weekly schedule. To check the code location and tests:
 
 ```bash
 dagster definitions validate -m dags_pipelines
-env/bin/python -m pytest -q tests/test_dagster_pipelines.py
+env/bin/python -m pytest -q tests/pipelines/test_dagster_pipelines.py
 ```

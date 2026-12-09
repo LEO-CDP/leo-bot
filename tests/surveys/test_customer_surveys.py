@@ -130,7 +130,7 @@ def test_parse_survey_supports_fields_options_and_profile_mapping():
 
 def test_parse_existing_leobot_survey_definition():
     markdown = (
-        Path(__file__).parents[1]
+        Path(__file__).parents[2]
         / "resources/markdown/leobot-survey.md"
     ).read_text()
 
@@ -207,7 +207,7 @@ def test_answer_normalization_validates_required_fields_and_options():
 
 def test_schema_contains_tenant_scoped_versioned_survey_tables():
     schema = (
-        Path(__file__).parents[1] / "sql_scripts/leo360_schema.sql"
+        Path(__file__).parents[2] / "sql_scripts/leo360_schema.sql"
     ).read_text()
 
     assert "CREATE TABLE IF NOT EXISTS customer_surveys" in schema

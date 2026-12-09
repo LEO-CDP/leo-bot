@@ -117,9 +117,8 @@ Code: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py),
 # Kiểm chứng
 
 ```bash
-pytest tests/test_conversation_context.py
-pytest tests/test_document_chat.py
-pytest tests/test_recommendation.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Đọc test như policy:
@@ -195,9 +194,8 @@ việc request có `cdp_profile_id`.
 # Verify: recommendation có evidence không?
 
 ```bash
-pytest tests/test_conversation_context.py
-pytest tests/test_document_chat.py
-pytest tests/test_recommendation.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Review output theo bốn câu:

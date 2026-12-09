@@ -129,9 +129,9 @@ Các invariant này nằm trong node/router, không nên chỉ kiểm tra bằng
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Học viên ghi lại cho mỗi test:
@@ -194,9 +194,9 @@ cuối cùng vẫn do application kiểm soát.
 # Verify: state, route và evidence
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Với mỗi case, ghi lại:
@@ -212,7 +212,7 @@ Với mỗi case, ghi lại:
 
 - Graph builder: [`leoai/rag_agent.py`](../../leoai/rag_agent.py)
 - Prompt/routing contract: [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py)
-- Regression examples: [`tests/test_document_chat.py`](../../tests/test_document_chat.py)
+- Regression examples: [`tests/ai/test_document_chat.py`](../../tests/ai/test_document_chat.py)
 
 **Bài tập:** thêm một test cho failure path của một route hiện có; chưa cần
 thêm node mới.

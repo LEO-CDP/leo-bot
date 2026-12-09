@@ -113,10 +113,10 @@ Nộp cùng feature:
 # Kiểm chứng thực hành
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Chọn selector nhỏ đúng feature trước; chỉ chạy full suite khi targeted tests
@@ -195,10 +195,10 @@ Feature chỉ “hoạt động” khi behavior có thể tái lập và bàn gi
 # Verify: review evidence package
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Reviewer cần giữ lại:

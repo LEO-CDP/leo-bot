@@ -450,8 +450,6 @@ that the provider will find results or that enrichment will succeed.
 Dagster must be running with the updated `dags_pipelines` code location and
 database/Brave/AI credentials. See
 [`dags_pipelines/README.md`](../dags_pipelines/README.md) for setup. The
-[`test_poc/test_trigger_geo_places_tasks.py`](../test_poc/test_trigger_geo_places_tasks.py)
-CLI reuses the shared trigger and retains polling only for manual testing.
 
 # Export with Pandoc
 

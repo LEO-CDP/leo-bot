@@ -128,8 +128,8 @@ Frontend client tham khảo:
 # Kiểm chứng & bài tập
 
 ```bash
-pytest tests/test_geo_places_pipeline.py
-pytest tests/test_document_chat.py
+pytest tests/places/test_geo_places_pipeline.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Code anchors:
@@ -183,8 +183,8 @@ Không nên giả định `/ask` đang stream token khi contract hiện tại tr
 # Verify: event và cancellation
 
 ```bash
-pytest tests/test_geo_places_pipeline.py
-pytest tests/test_document_chat.py
+pytest tests/places/test_geo_places_pipeline.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Kiểm tra bằng browser/client:

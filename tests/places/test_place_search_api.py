@@ -1,67 +1,10 @@
 import asyncio
-import json
 from unittest.mock import Mock
 
 import httpx
 import pytest
 
-from test_poc import test_place_search_api as place_search_poc
 from dags_pipelines.agent_search_client import BraveAgentSearch, BravePlaceSearchClient
-
-
-def test_poc_main_uses_requested_church_search(monkeypatch, capsys):
-    client = Mock()
-    client.search.return_value = {
-        "type": "locations",
-        "results": [
-            {
-                "title": "Far Church",
-                "coordinates": {"latitude": 10.77, "longitude": 106.628},
-            },
-            {"title": "Church without coordinates"},
-            {
-                "title": "Near Church",
-                "url": "https://example.com",
-                "provider_url": "https://provider.example",
-                "description": "Description",
-                "coordinates": {"latitude": 10.754, "longitude": 106.629},
-                "thumbnail": {"src": "thumbnail.jpg"},
-                "postal_address": {"city": "Ho Chi Minh City"},
-                "opening_hours": {"sunday": "08:00"},
-                "categories": ["church"],
-            }
-        ],
-    }
-    monkeypatch.setattr(place_search_poc, "BravePlaceSearchClient", lambda: client)
-
-    place_search_poc.main()
-
-    client.search.assert_called_once_with(
-        "church",
-        latitude=10.7536097,
-        longitude=106.6284595,
-        radius=5000,
-        count=2,
-    )
-    assert json.loads(capsys.readouterr().out) == [
-        {
-            "title": "Near Church",
-            "url": "https://example.com",
-            "provider_url": "https://provider.example",
-            "description": "Description",
-            "coordinates": {"latitude": 10.754, "longitude": 106.629},
-            "thumbnail": {"src": "thumbnail.jpg"},
-            "postal_address": {"city": "Ho Chi Minh City"},
-            "opening_hours": {"sunday": "08:00"},
-            "categories": ["church"],
-        },
-        {
-            "title": "Far Church",
-            "coordinates": {"latitude": 10.77, "longitude": 106.628},
-        },
-        {"title": "Church without coordinates"},
-    ]
-
 
 def test_search_sends_auth_location_and_returns_decoded_response():
     payload = {"type": "locations", "results": [{"title": "Coffee shop"}]}

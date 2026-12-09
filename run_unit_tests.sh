@@ -2,7 +2,7 @@
 # Runs all tests in ./tests: Python via pytest and JavaScript via node --test.
 # Extra arguments are forwarded to pytest, e.g.:
 #   ./run_unit_tests.sh -k nearby -x
-#   ./run_unit_tests.sh tests/test_nearby_places.py   (runs only that path)
+#   ./run_unit_tests.sh tests/places/test_nearby_places.py   (runs only that path)
 set -uo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,7 +36,9 @@ PY_STATUS=$?
 
 JS_STATUS=0
 shopt -s nullglob
-JS_TESTS=(tests/*.test.cjs tests/*.test.js tests/*.test.mjs)
+mapfile -d '' JS_TESTS < <(
+  find tests -type f \( -name '*.test.cjs' -o -name '*.test.js' -o -name '*.test.mjs' \) -print0
+)
 shopt -u nullglob
 if [[ ${#JS_TESTS[@]} -gt 0 ]]; then
   if command -v node >/dev/null 2>&1; then

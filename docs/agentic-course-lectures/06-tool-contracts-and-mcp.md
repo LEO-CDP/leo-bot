@@ -115,9 +115,9 @@ Code anchors:
 # Kiểm chứng tool contract
 
 ```bash
-pytest tests/test_knowledge_creator.py
-pytest tests/test_geo_places_pipeline.py
-pytest tests/test_nearby_places.py
+pytest tests/knowledge/test_knowledge_creator.py
+pytest tests/places/test_geo_places_pipeline.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Case tối thiểu:
@@ -175,9 +175,9 @@ boundary, không được giao cho prompt.
 # Verify: contract và failure evidence
 
 ```bash
-pytest tests/test_knowledge_creator.py
-pytest tests/test_geo_places_pipeline.py
-pytest tests/test_nearby_places.py
+pytest tests/knowledge/test_knowledge_creator.py
+pytest tests/places/test_geo_places_pipeline.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Mỗi test cần trả lời: ai được phép gọi, input nào hợp lệ, side effect nào

@@ -106,10 +106,10 @@ Code:
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
-pytest tests/test_knowledge_creator.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
+pytest tests/knowledge/test_knowledge_creator.py
 ```
 
 **Expected:** test mô tả invariant và failure path; không dựa vào một output
@@ -174,9 +174,9 @@ Một lớp bị bypass không được phép biến thành quyền thực thi h
 # Verify: security bằng behavior
 
 ```bash
-pytest tests/test_knowledge_creator.py
-pytest tests/test_document_chat.py
-pytest tests/test_nearby_places.py
+pytest tests/knowledge/test_knowledge_creator.py
+pytest tests/ai/test_document_chat.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Với mỗi negative case, thu thập:

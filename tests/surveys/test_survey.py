@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from leobot_router.leobot_assets_router import router
 
 
-RESOURCES_DIR = Path(__file__).parents[1] / "resources"
+RESOURCES_DIR = Path(__file__).parents[2] / "resources"
 
 
 def make_client() -> TestClient:

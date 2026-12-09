@@ -148,7 +148,7 @@ Dagster nếu muốn nó tự chạy.
 
 Có thể xem các ví dụ kiểm thử cho việc chuẩn hóa địa điểm, loại kết quả không
 liên quan, cấu hình và xử lý enrichment trong
-[`test_geo_places_pipeline.py`](../tests/test_geo_places_pipeline.py).
+[`test_geo_places_pipeline.py`](../../tests/places/test_geo_places_pipeline.py).
 
 ## Những điều cần nhớ khi học
 

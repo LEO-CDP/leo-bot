@@ -309,8 +309,8 @@ async def handle_chat(msg: Message):
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_nearby_places.py
+pytest tests/ai/test_document_chat.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Đọc assertion để trả lời:
@@ -328,7 +328,7 @@ pytest tests/test_nearby_places.py
 - Entry point hiện tại: [`main_app.py`](../../main_app.py)
 - Chat router: [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py)
 - Orchestrator: [`leoai/rag_agent.py`](../../leoai/rag_agent.py)
-- Test bắt đầu từ: [`tests/test_document_chat.py`](../../tests/test_document_chat.py)
+- Test bắt đầu từ: [`tests/ai/test_document_chat.py`](../../tests/ai/test_document_chat.py)
 
 **Bài tập:** chọn một endpoint khác, viết source map gồm input, node xử lý,
 dependency, persistence và test.

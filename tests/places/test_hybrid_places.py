@@ -173,7 +173,7 @@ def test_real_hybrid_search_filters_radius_tenants_duplicates_and_irrelevant_vec
                 );
             """)
             indexes = (
-                Path(__file__).resolve().parents[1]
+                Path(__file__).resolve().parents[2]
                 / "sql_scripts" / "geo_places_search_indexes.sql"
             ).read_text()
             # Validate the same index expressions inside the rollback-only schema.

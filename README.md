@@ -857,8 +857,8 @@ PDFs/binary sources are not supported by this endpoint. The download limit is
 No database migration or additional Python dependencies are needed.
 
 ```bash
-env/bin/python -m pytest -q tests/test_knowledge_creator.py
-RUN_KNOWLEDGE_DB_TESTS=1 env/bin/python -m pytest -q tests/test_knowledge_creator.py
+env/bin/python -m pytest -q tests/knowledge/test_knowledge_creator.py
+RUN_KNOWLEDGE_DB_TESTS=1 env/bin/python -m pytest -q tests/knowledge/test_knowledge_creator.py
 ```
 
 ### Nearby-place questions
@@ -925,23 +925,23 @@ Offline tests:
 
 ```bash
 env/bin/python -m pytest -q \
-  tests/test_nearby_places.py \
-  tests/test_place_selection.py \
-  tests/test_geo_places_enrichment.py
-env/bin/python -m pytest -q tests/test_conversation_context.py tests/test_ai_core.py
-env/bin/python -m pytest -q tests/test_document_chat.py
-node --test tests/leocdp.chatbot.test.cjs
+  tests/places/test_nearby_places.py \
+  tests/places/test_place_selection.py \
+  tests/places/test_geo_places_enrichment.py
+env/bin/python -m pytest -q tests/ai/test_conversation_context.py tests/ai/test_ai_core.py
+env/bin/python -m pytest -q tests/ai/test_document_chat.py
+node --test tests/browser/leocdp.chatbot.test.cjs
 ```
 
 Response-cache, hybrid-search, readiness-event, and startup SQL checks:
 
 ```bash
 env/bin/python -m pytest -q \
-  tests/test_chat_response_cache.py \
-  tests/test_hybrid_places.py \
-  tests/test_geo_place_events.py \
-  tests/test_startup_sql.py
-node --test tests/leocdp.chatbot.test.cjs
+  tests/chat/test_chat_response_cache.py \
+  tests/places/test_hybrid_places.py \
+  tests/places/test_geo_place_events.py \
+  tests/infrastructure/test_startup_sql.py
+node --test tests/browser/leocdp.chatbot.test.cjs
 ```
 
 Opt-in integration checks use rollback-only schemas and isolated Redis keys:
@@ -949,28 +949,28 @@ Opt-in integration checks use rollback-only schemas and isolated Redis keys:
 ```bash
 RUN_NEARBY_DB_TESTS=1 RUN_REDIS_EVENT_TESTS=1 \
   env/bin/python -m pytest -q \
-  tests/test_chat_response_cache.py \
-  tests/test_hybrid_places.py \
-  tests/test_geo_place_events.py
+  tests/chat/test_chat_response_cache.py \
+  tests/places/test_hybrid_places.py \
+  tests/places/test_geo_place_events.py
 ```
 
 Optional PostGIS validation uses a temporary schema that is rolled back:
 
 ```bash
-RUN_NEARBY_DB_TESTS=1 env/bin/python -m pytest -q tests/test_nearby_places.py
+RUN_NEARBY_DB_TESTS=1 env/bin/python -m pytest -q tests/places/test_nearby_places.py
 ```
 
 Selection persistence can also be tested against PostgreSQL with fake embeddings
 in a rollback-only schema:
 
 ```bash
-RUN_CONVERSATION_DB_TESTS=1 env/bin/python -m pytest -q tests/test_conversation_context.py
+RUN_CONVERSATION_DB_TESTS=1 env/bin/python -m pytest -q tests/ai/test_conversation_context.py
 ```
 
 Document retrieval has a separate rollback-only database check:
 
 ```bash
-RUN_DOCUMENT_DB_TESTS=1 env/bin/python -m pytest -q tests/test_document_chat.py
+RUN_DOCUMENT_DB_TESTS=1 env/bin/python -m pytest -q tests/ai/test_document_chat.py
 ```
 
 ---

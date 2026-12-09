@@ -121,8 +121,8 @@ Quan sát retrieved chunks, source URI và câu trả lời cuối.
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_rag.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_rag_prompt_builder.py
 ```
 
 Expected:
@@ -180,8 +180,8 @@ Một câu trả lời “nghe đúng” nhưng không có chunk hỗ trợ vẫ
 # Verify: từ chunk đến claim
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_rag.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_rag_prompt_builder.py
 ```
 
 Tạo một bảng kiểm:

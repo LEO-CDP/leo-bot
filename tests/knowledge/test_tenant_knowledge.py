@@ -976,18 +976,18 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert response.text.count('class="enterprise-agent-group"') == 4
     assert '${apiBase}/enterprise-chat' in (
         (
-            Path(__file__).parents[1]
+            Path(__file__).parents[2]
             / "resources/js/admin/dashboard/app.js"
         ).read_text()
     )
     assert '|| "enterprise-chat"' in (
         (
-            Path(__file__).parents[1]
+            Path(__file__).parents[2]
             / "resources/js/admin/dashboard/app.js"
         ).read_text()
     )
     dashboard_js = (
-        Path(__file__).parents[1] / "resources/js/admin/dashboard/app.js"
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
     ).read_text()
     assert "performance-summary-strip" in dashboard_js
     assert "performanceActionAvailability" in dashboard_js
@@ -1011,7 +1011,7 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "/resources/js/admin/dashboard/knowledge-sources.js" in response.text
     assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
     enterprise_chat_js = (
-        Path(__file__).parents[1]
+        Path(__file__).parents[2]
         / "resources/js/admin/dashboard/enterprise-chat.js"
     ).read_text()
     assert "source_ids: this.state.enterpriseKnowledge.items.length" in enterprise_chat_js
@@ -1036,22 +1036,22 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
 
 def test_survey_management_is_wired_to_dashboard_i18n():
     templates_dir = (
-        Path(__file__).parents[1] / "resources/templates/admin/views"
+        Path(__file__).parents[2] / "resources/templates/admin/views"
     )
     surveys_html = (templates_dir / "surveys.html").read_text()
     survey_modal_html = (
         templates_dir / "modals/survey-response.html"
     ).read_text()
     dashboard_js = (
-        Path(__file__).parents[1]
+        Path(__file__).parents[2]
         / "resources/js/admin/dashboard/app.js"
     ).read_text()
     survey_js = (
-        Path(__file__).parents[1]
+        Path(__file__).parents[2]
         / "resources/js/admin/survey/management.js"
     ).read_text()
     vietnamese_texts = (
-        Path(__file__).parents[1]
+        Path(__file__).parents[2]
         / "resources/js/admin/dashboard/i18n-texts-vi.js"
     ).read_text()
 

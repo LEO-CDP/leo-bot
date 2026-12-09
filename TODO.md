@@ -229,7 +229,7 @@ Recommended order: P0 security and data integrity → P1 correctness/reliability
 
 # 14. Testing & Quality Engineering
 
-**Scope:** `tests/**`, `test_poc/**`, `tests_with_k6/**`, test scripts and CI.
+**Scope:** `tests/**` (feature-domain folders and `tests/load/`), test scripts and CI.
 
 - [ ] **P0** Add regression tests for CORS, hard-coded credential removal, tenant authorization, and RLS isolation.
 - [ ] **P1** Separate fast unit tests, service integration tests, database/RLS tests, browser tests, contract tests, and load tests.
@@ -238,7 +238,6 @@ Recommended order: P0 security and data integrity → P1 correctness/reliability
 - [ ] **P1** Add tests for failure paths: timeout, cancellation, malformed response, retry exhaustion, partial DB failure, duplicate event, and worker restart.
 - [ ] **P1** Add end-to-end tenant isolation tests covering chat history, knowledge retrieval, enterprise records, surveys, cache, and background ingestion.
 - [ ] **P1** Set minimum coverage gates for critical modules; prioritize security and domain behavior over raw line coverage.
-- [ ] **P2** Classify `test_poc/**` as maintained tests, migration candidates, or archived experiments. Do not run ad-hoc scripts as production test suites.
 - [ ] **P2** Expand K6 scenarios to include sustained load, spikes, soak, tenant fairness, provider latency, and failure injection.
 - [ ] **P2** Make test fixtures own and clean up their DB/Redis resources; ensure parallel test execution is safe.
 
@@ -322,7 +321,7 @@ The backlog is intended to cover the repository's maintained code families:
 - Frontend: `resources/js/**`, `resources/css/**`, `resources/templates/**`.
 - Database: `sql_scripts/**`, `dockers/pgsql/**`.
 - Operations: root shell scripts, Keycloak assets/configuration, environment examples.
-- Quality: `tests/**`, `tests_with_k6/**`, `test_poc/**`.
+- Quality: `tests/**`.
 
 Binary assets, generated/demo seed data, screenshots, and course/reference documents are not treated as application logic; they still need ownership, retention, and repository hygiene review where appropriate.
 
@@ -362,7 +361,7 @@ The same three-role contract is enforced in multiple code locations:
 - Local user role codes: CEO = 900, Director = 700, Sales = 600 in `leoai/dashboard_auth.py`.
 - User create/update request schemas accept only those three values in `leobot_router/leobot_admin_router.py`.
 - Dashboard role switcher and presets are defined in `resources/js/admin/dashboard/config.js` and `resources/js/admin/dashboard/app.js`.
-- Tests assert the same role set in `tests/test_admin_auth.py`.
+- Tests assert the same role set in `tests/auth/test_admin_auth.py`.
 
 **Do not document HR, IT/Security, or PR-Marketing as active dashboard roles.** They are business personas/target roles in the product concept, but the current role type, local role-code mapping, backend authorization matrix, user-management schema, and dashboard presets do not implement them.
 

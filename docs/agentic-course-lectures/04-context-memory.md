@@ -100,8 +100,8 @@ Code: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py).
 # Kiểm chứng
 
 ```bash
-pytest tests/test_conversation_context.py
-pytest tests/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Các assertion quan trọng:
@@ -160,8 +160,8 @@ await context.build_context_summary(
 # Verify: context trước khi prompt
 
 ```bash
-pytest tests/test_conversation_context.py
-pytest tests/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/ai/test_document_chat.py
 ```
 
 In hoặc assert ba artifact:
@@ -179,7 +179,7 @@ bị phá vỡ dù câu trả lời nghe hợp lý.
 
 - Memory owner: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py)
 - Persistence owner: [`leoai/rag_db_manager.py`](../../leoai/rag_db_manager.py)
-- Test: [`tests/test_conversation_context.py`](../../tests/test_conversation_context.py)
+- Test: [`tests/ai/test_conversation_context.py`](../../tests/ai/test_conversation_context.py)
 
 **Bài tập:** viết một context policy cho use case mới: nguồn nào được phép
 dùng, TTL bao nhiêu, thiếu evidence thì trả lời thế nào.

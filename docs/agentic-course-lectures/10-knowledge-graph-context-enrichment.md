@@ -96,9 +96,9 @@ Code anchors:
 # Kiểm chứng trade-off
 
 ```bash
-pytest tests/test_nearby_places.py
-pytest tests/test_geo_places_enrichment.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/places/test_nearby_places.py
+pytest tests/places/test_geo_places_enrichment.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Câu hỏi review:
@@ -168,9 +168,9 @@ Chỉ dùng graph DB khi query nhiều-hop và path/provenance thực sự cần
 # Verify: relationship đến prompt
 
 ```bash
-pytest tests/test_nearby_places.py
-pytest tests/test_geo_places_enrichment.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/places/test_nearby_places.py
+pytest tests/places/test_geo_places_enrichment.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Trace một place:
