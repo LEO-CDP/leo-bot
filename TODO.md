@@ -336,3 +336,103 @@ Binary assets, generated/demo seed data, screenshots, and course/reference docum
 - [ ] Metrics, structured redacted logs, traces, alerts, and SLOs are operational.
 - [ ] Load, soak, overload, backup/restore, and failure-recovery exercises meet documented targets.
 - [ ] Deployment, rollback, incident response, and recovery runbooks are tested.
+
+---
+
+# 18. Business Roles & Permission Alignment
+
+**Source of product requirements:** `docs/enterprise-ai-agents/product-concept-flow.md`.
+
+**Implementation evidence reviewed:** `leoai/tenant_knowledge_models.py`, `leoai/dashboard_auth.py`, `leoai/dashboard_user_service.py`, `leobot_router/leobot_admin_router.py`, `leobot_router/leobot_tenant_knowledge_router.py`, `resources/js/admin/dashboard/config.js`, and role/authentication tests.
+
+## 18.1 Current code contract — implemented roles only
+
+The current dashboard authorization implementation supports exactly these executive roles:
+
+| Role | Code status | Current capability summary | Implementation source |
+|---|---|---|---|
+| CEO | Implemented | Broadest dashboard access; legal entities, projects, units, opportunities, metrics, knowledge sources, customer profiles, surveys, audit events, work runs, executive views, user management. Manage permissions are still entity/action-specific. | `ExecutiveRole`, `EXECUTIVE_VIEW_ROLES`, `default_executive_permissions()`; `DashboardConfig.roleCapabilities.CEO` |
+| Director | Implemented | Scoped operating views for projects, units, opportunities, metrics, knowledge, customer profiles, surveys, work runs, executive brief/pipeline/performance; no legal-entity administration or user management by default. | `EXECUTIVE_VIEW_ROLES`; `DashboardConfig.roleCapabilities.Director` |
+| Sales | Implemented | Project performance, projects, units, metrics, knowledge sources, customer profiles, surveys, enterprise chat and work runs; no investment pipeline, legal-entity administration, audit events or user management by default. | `EXECUTIVE_VIEW_ROLES`; `DashboardConfig.roleCapabilities.Sales` |
+
+The same three-role contract is enforced in multiple code locations:
+
+- Python type: `ExecutiveRole = Literal["CEO", "Director", "Sales"]`.
+- Role normalization: `normalize_executive_role()` accepts CEO, Director and Sales only.
+- Local user role codes: CEO = 900, Director = 700, Sales = 600 in `leoai/dashboard_auth.py`.
+- User create/update request schemas accept only those three values in `leobot_router/leobot_admin_router.py`.
+- Dashboard role switcher and presets are defined in `resources/js/admin/dashboard/config.js` and `resources/js/admin/dashboard/app.js`.
+- Tests assert the same role set in `tests/test_admin_auth.py`.
+
+**Do not document HR, IT/Security, or PR-Marketing as active dashboard roles.** They are business personas/target roles in the product concept, but the current role type, local role-code mapping, backend authorization matrix, user-management schema, and dashboard presets do not implement them.
+
+## 18.2 Product roles — target operating model vs implementation
+
+The product concept describes CEO, Director, Sales, HR/Admin and IT/Security. Add PR-Marketing as a proposed business persona because the concept includes digital marketing lead sources, campaign attribution context, project performance and social-media knowledge sources.
+
+| Role | Product responsibility | Current implementation status | Safe initial access boundary |
+|---|---|---|---|
+| CEO | Group-level performance, ROI, risk, policy and user governance | Implemented | Existing CEO permission matrix; tenant and data scope still apply |
+| Director | Entity/business-unit/project performance and operating governance | Implemented | Existing Director permission matrix plus assigned entity/project scope |
+| Sales | Lead/customer follow-up, project and inventory operations | Implemented | Existing Sales permission matrix plus owner/project scope |
+| PR-Marketing | Brand/PR content, campaign-source analysis, digital lead attribution and marketing performance | **Not implemented — proposed role** | Read-only access to approved marketing/brand knowledge, relevant project/marketing metrics and lead-source summaries; no broad customer PII export or transaction authority |
+| HR/Admin | Onboarding/offboarding, employee lifecycle, SOP and training | **Target role only** | HRIS/identity lifecycle and employee knowledge scope; no automatic access to sales/customer/investment data |
+| IT/Security | SSO/IAM, tenant configuration, infrastructure, secrets, RLS, backup, monitoring and audit | **Target role only** | Technical administration and security evidence; no automatic business-data approval or unrestricted customer-content access |
+
+The product concept explicitly distinguishes current demo roles from target HR/IT capabilities. PR-Marketing is an additional proposed role; it is not currently defined by the linked product concept or application code. Treat its capabilities below as a design proposal requiring product-owner approval.
+
+## 18.3 PR-Marketing — proposed least-privilege profile
+
+Use the existing permission model as the first implementation target. Do not invent a marketing campaign module or API that is not present in the current repository.
+
+| Existing permission entity / data | Proposed PR-Marketing access | Rationale and guardrail |
+|---|---|---|
+| `enterprise-chat` | View | Ask questions about approved marketing/brand material and permitted marketing performance data; retrieval must enforce the same tenant and source scopes. |
+| `knowledge-sources` | View | Read approved brand guidelines, PR releases, approved social-media material and campaign reference documents. No upload, approval, visibility change or revoke by default. |
+| `projects` | View, scope-limited | Link marketing activity to approved projects; no project master-data changes. |
+| `metrics` | View, scope-limited | Read existing metrics only where their definitions and data are explicitly marketing-relevant. Do not imply a marketing KPI catalog exists unless configured in the database. |
+| `customer-profiles` | No access by default; aggregate-only access requires a separate approved capability | Avoid exposing customer PII or contact details to a marketing persona without a documented purpose, consent basis and field-level policy. |
+| `surveys` | View only if the survey is assigned to a marketing/brand feedback workflow | Existing survey permissions are coarse view/manage flags; they do not currently provide per-survey or per-field scope. |
+| `units`, `opportunities`, `investment-pipeline`, `legal-entities` | No access by default | Not required for PR/marketing duties. |
+| `audit-events`, `user-management`, `work-runs` | No access by default | Security/admin and internal processing details are not part of the marketing persona. |
+
+Additional PR-Marketing requirements:
+
+- [ ] **P1** Confirm the business definition and accountable owner for PR-Marketing: whether it is one role combining public relations and marketing, or two distinct roles. Do not encode an ambiguous role name in IAM.
+- [ ] **P1** Define permitted tenant, legal-entity and project scopes for this role. A role alone must never grant group-wide access.
+- [ ] **P1** Define approved knowledge categories and visibility rules for brand guidelines, press releases, social-media posts and campaign documents. The existing `social_media_post` source type is a knowledge-source classification, not a campaign-management feature.
+- [ ] **P1** Decide whether marketing users may see lead-source aggregates, lead records, or identifiable customer profiles. Default to aggregate-only and deny direct PII until explicitly approved.
+- [ ] **P1** Add backend authorization tests proving PR-Marketing cannot access investment opportunities, user management, audit events, restricted knowledge, or customer PII outside its approved scope.
+- [ ] **P2** If campaign reporting is required, define its source system and data contract first (for example CRM/marketing platform integration); do not add a fake `campaigns` permission entity before a real table/API/UI exists.
+- [ ] **P2** Add a marketing dashboard only after the underlying source data, metric definitions, freshness, attribution rules and ownership are available.
+- [ ] **P2** Add role-specific agent access only by mapping to existing specialist agents and approved data scopes. Do not create a new agent type solely by naming it in the UI.
+- [ ] **P2** Add bilingual labels and role descriptions in the dashboard once backend role support is merged.
+
+## 18.4 Role implementation backlog — keep all layers synchronized
+
+Adding a role is a cross-layer change. Updating only the frontend selector is not authorization.
+
+- [ ] **P0** Keep server-side authorization as the source of truth. Never trust a role supplied only by `x-dashboard-role`, browser local storage, request body or prompt; it must be intersected with authenticated identity claims and persisted permissions.
+- [ ] **P1** Extend `ExecutiveRole` and `normalize_executive_role()` in `leoai/tenant_knowledge_models.py` only after the role definition and access matrix are approved.
+- [ ] **P1** Add explicit per-view access in `EXECUTIVE_VIEW_ROLES` and explicit per-entity `view/manage` defaults in `default_executive_permissions()`. Default every unlisted capability to deny.
+- [ ] **P1** Update `leoai/dashboard_auth.py` role-code mapping with a unique, migration-safe code. Check existing `system_users.role` values and historical data before choosing a code.
+- [ ] **P1** Update `DashboardUserCreateRequest` and `DashboardUserUpdateRequest`, dashboard user service validation/serialization, and any Keycloak role mapping consistently.
+- [ ] **P1** Update `_dashboard_executive_roles()`, `_active_executive_role()`, `require_ceo_admin()` and related admin dependencies. Preserve CEO-only user-management controls unless a separate approved delegation model is implemented.
+- [ ] **P1** Update `resources/js/admin/dashboard/config.js` role capabilities and `resources/js/admin/dashboard/app.js` role preset logic only to mirror the server's approved matrix. UI visibility is not authorization.
+- [ ] **P1** Add tests for role normalization, role code round-trip, user create/update/list, default permissions, custom permissions, denied views, denied mutations, and cross-tenant access.
+- [ ] **P1** Add API-level tests for every newly granted route and negative tests for every explicitly denied route.
+- [ ] **P1** Add a compatibility migration/rollout plan for existing local users, Keycloak realm roles, persisted custom permission JSON and frontend role preferences.
+- [ ] **P2** Move the duplicated role/view/action matrix into a documented policy contract or generated artifact to reduce drift between Python and JavaScript. Keep backend enforcement authoritative.
+- [ ] **P2** Add a CI consistency test that compares the supported role list, role codes, permission entities, dashboard presets and role tests.
+- [ ] **P2** Add audit events for role assignment, permission changes, scope changes and role revocation.
+- [ ] **P2** Define offboarding and immediate session/token revocation for HR-managed identities before enabling HR/Admin role workflows.
+
+## 18.5 Role alignment acceptance criteria
+
+- [ ] The docs distinguish implemented roles (CEO, Director, Sales) from target/proposed roles (PR-Marketing, HR/Admin, IT/Security).
+- [ ] PR-Marketing has an approved job definition, tenant/entity/project scope and least-privilege access matrix before code changes begin.
+- [ ] Backend type, normalizer, role-code mapping, user schemas, permission defaults, route checks and frontend presets agree on exactly the supported roles.
+- [ ] No frontend-only role switch can grant permissions that the authenticated backend principal does not possess.
+- [ ] Existing CEO, Director and Sales behavior remains backward-compatible and covered by tests.
+- [ ] Negative authorization tests prove the new role cannot read or mutate data outside its approved scope.
+- [ ] Product documentation does not claim marketing campaign management, marketing automation or campaign analytics until corresponding source data, APIs and UI exist.
