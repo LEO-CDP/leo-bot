@@ -1,0 +1,1048 @@
+{% raw %}
+<template id="dashboard-template-user-management-rows">
+  {{#each users}}
+    <tr>
+      <td>
+        <div class="user-management-person">
+          <span class="user-management-avatar" aria-hidden="true">{{initials}}</span>
+          <div class="min-w-0">
+            <strong>{{displayName}}</strong>
+            <div class="small text-secondary text-truncate">{{email}}</div>
+          </div>
+        </div>
+      </td>
+      <td><span class="user-management-username"><i class="bi bi-at" aria-hidden="true"></i>{{username}}</span></td>
+      <td><span class="badge user-management-role"><i class="bi bi-person-badge me-1" aria-hidden="true"></i>{{role}}</span></td>
+      <td>
+        <span class="badge {{statusClass}}">
+          <i class="bi {{statusIcon}} me-1" aria-hidden="true"></i>{{statusLabel}}
+        </span>
+      </td>
+      <td class="text-end">
+        <button class="btn btn-sm btn-outline-secondary user-management-edit" type="button"
+          data-edit-dashboard-user="{{id}}" title="{{editLabel}}">
+          <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>{{editLabel}}
+        </button>
+      </td>
+    </tr>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-permission-rows">
+  {{#each permissions}}
+    <tr>
+      <td>
+        <div class="permission-entity">
+          <span class="permission-entity-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+          <span>{{label}}</span>
+        </div>
+      </td>
+      <td class="text-center">
+        <div class="form-check form-switch permission-switch">
+          <input class="form-check-input" type="checkbox" role="switch"
+            data-permission-view="{{entity}}" {{#if view}}checked{{/if}}
+            aria-label="{{viewLabel}}">
+        </div>
+      </td>
+      <td class="text-center">
+        <div class="form-check form-switch permission-switch">
+          <input class="form-check-input" type="checkbox" role="switch"
+            data-permission-manage="{{entity}}" {{#if manage}}checked{{/if}}
+            {{#unless manageSupported}}disabled{{/unless}}
+            aria-label="{{manageLabel}}">
+        </div>
+      </td>
+    </tr>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-status-chip">
+  <span class="badge rounded-pill {{tone}} border fw-normal status-icon"><i class="bi {{icon}}" aria-hidden="true"></i>{{label}}</span>
+</template>
+
+<template id="dashboard-template-overview-stats">
+  {{#each stats}}
+    <button class="overview-stat-card overview-stat-{{tone}}" type="button" data-go-view="{{view}}">
+      <span class="overview-stat-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <span class="overview-stat-value">{{value}}</span>
+      <span class="overview-stat-label">{{label}}</span>
+      <span class="overview-stat-meta">{{meta}}</span>
+      <i class="bi bi-arrow-up-right overview-stat-arrow" aria-hidden="true"></i>
+    </button>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-overview-modules">
+  {{#each modules}}
+    <button class="overview-module-card {{variantClass}}" type="button" data-go-view="{{view}}">
+      <span class="module-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <span class="overview-module-card-body">
+        <span class="overview-module-title"><span>{{title}}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
+        <span class="overview-module-description">{{description}}</span>
+        <span class="overview-module-footer">
+          <span class="overview-module-meta">{{meta}}</span>
+          {{#if analytics}}<span class="overview-module-rate">{{rateLabel}}</span>{{else}}<i class="bi bi-chevron-right" aria-hidden="true"></i>{{/if}}
+        </span>
+        {{#if analytics}}<span class="overview-module-progress" aria-label="{{rateAria}}"><span class="{{widthClass}}"></span></span>{{/if}}
+      </span>
+    </button>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-governance-health">
+  <div class="governance-health-heading">
+    <span class="governance-health-score">
+      <i class="bi bi-search-heart" aria-hidden="true"></i>
+      <span><small>{{heading}}</small><strong>{{indexedRate}}%</strong></span>
+    </span>
+    <span class="governance-health-status {{statusClass}}">{{statusLabel}}</span>
+  </div>
+  <div class="governance-health-track {{trackClass}}" aria-label="{{indexedAria}}" role="img">
+    <span class="governance-health-ready {{indexedWidthClass}}"></span>
+    <span class="governance-health-processing {{processingWidthClass}}"></span>
+    <span class="governance-health-failed {{failedWidthClass}}"></span>
+  </div>
+  <div class="governance-health-legend">
+    <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i><span>{{indexedLabel}}</span><strong>{{indexed}}</strong></span>
+    <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i><span>{{processingLabel}}</span><strong>{{processing}}</strong></span>
+    <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i><span>{{failedLabel}}</span><strong>{{failed}}</strong></span>
+  </div>
+</template>
+
+<template id="dashboard-template-governance-totals">
+  {{#each totals}}
+    <div class="governance-summary-card" data-tone="{{tone}}">
+      <i class="bi {{icon}}" aria-hidden="true"></i><strong>{{value}}</strong><small>{{label}}</small>
+    </div>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-governance-row">
+  <div class="governance-row">
+    <div class="governance-label fw-semibold small"><i class="bi {{icon}} me-1 text-secondary" aria-hidden="true"></i>{{label}}</div>
+    <div class="d-flex flex-wrap gap-1">
+      {{#each values}}
+        <button class="status-chip" data-go-filter="{{filter}}" data-tone="{{tone}}" type="button">
+          <i class="bi {{icon}}" aria-hidden="true"></i>{{label}} <strong>{{count}}</strong>
+        </button>
+      {{/each}}
+    </div>
+    <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+  </div>
+</template>
+
+<template id="dashboard-template-recent-activity">
+  {{#each items}}
+    <div class="activity-item d-flex gap-3 align-items-start">
+      <i class="bi bi-check-circle-fill text-success mt-1" aria-hidden="true"></i>
+      <div class="min-w-0">
+        <div class="small"><strong>{{actor}}</strong> · {{action}}</div>
+        <div class="small text-secondary text-truncate">{{entityType}} · {{date}}</div>
+      </div>
+    </div>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-empty-icon">
+  <div class="{{className}}"><i class="bi {{icon}}" aria-hidden="true"></i>{{text}}</div>
+</template>
+
+<template id="dashboard-template-alert">
+  <div class="alert {{className}}" role="alert"><i class="bi {{icon}}" aria-hidden="true"></i>{{message}}</div>
+</template>
+
+<template id="dashboard-template-loading">
+  <div class="spinner-border {{className}}" aria-hidden="true"></div><div class="{{textClass}}">{{message}}</div>
+</template>
+
+<template id="dashboard-template-filter-controls">
+  {{#each filters}}
+    <div class="record-list-filter">
+      <i class="bi {{icon}}" aria-hidden="true"></i>
+      <label class="visually-hidden" for="filter-{{key}}">{{label}}</label>
+      <select id="filter-{{key}}" class="form-select" name="{{key}}" aria-label="{{label}}">
+        <option value="">{{allLabel}}</option>
+        {{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+      </select>
+    </div>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-knowledge-source-metrics">
+  {{#each metrics}}
+    {{#if button}}
+      <button class="knowledge-source-metric" data-tone="{{tone}}" type="button"
+        data-knowledge-status="{{status}}" aria-label="{{ariaLabel}}">
+        <span class="knowledge-source-metric-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+        <span class="knowledge-source-metric-copy"><strong>{{value}}</strong><small>{{label}}</small></span>
+        <i class="bi bi-arrow-up-right knowledge-source-metric-arrow" aria-hidden="true"></i>
+      </button>
+    {{else}}
+      <div class="knowledge-source-metric" data-tone="{{tone}}">
+        <span class="knowledge-source-metric-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+        <span class="knowledge-source-metric-copy"><strong>{{value}}</strong><small>{{label}}</small></span>
+      </div>
+    {{/if}}
+  {{/each}}
+</template>
+
+<template id="dashboard-template-processing-job-metrics">
+  {{#each metrics}}
+    <button class="processing-job-metric" data-tone="{{tone}}" type="button"
+      data-processing-status="{{status}}" aria-label="{{ariaLabel}}">
+      <span class="processing-job-metric-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <span class="processing-job-metric-copy"><strong>{{value}}</strong><small>{{label}}</small></span>
+    </button>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-record-identity">
+  <button class="record-identity" type="button" data-record-index="{{index}}" aria-label="{{ariaLabel}}">
+    {{#if image}}
+      <span class="record-avatar record-avatar-image"><img src="{{image}}" alt="" loading="lazy"></span>
+    {{else}}
+      <span class="record-avatar"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+    {{/if}}
+    <span class="min-w-0"><strong>{{primary}}</strong><small>{{secondary}}</small></span>
+  </button>
+</template>
+
+<template id="dashboard-template-count-badge">
+  <span class="badge text-bg-light border"><i class="bi {{icon}}" aria-hidden="true"></i>{{count}} {{label}}</span>
+</template>
+
+<template id="dashboard-template-unit-status-chip">
+  <span class="unit-status-chip unit-status-{{status}}"><i class="bi {{icon}}" aria-hidden="true"></i>{{label}}</span>
+</template>
+
+<template id="dashboard-template-unit-value">
+  <span class="{{className}}">{{#if icon}}<i class="bi {{icon}}" aria-hidden="true"></i>{{/if}}{{value}}</span>
+</template>
+
+<template id="dashboard-template-form-boolean-field">
+  <div class="col-md-6">
+    <div class="data-form-check form-check form-switch">
+      <input id="{{id}}" class="form-check-input" name="{{name}}" type="checkbox"
+        role="switch" {{#if checked}}checked{{/if}}>
+      <label class="form-check-label" for="{{id}}">{{label}}</label>
+    </div>
+  </div>
+</template>
+
+<template id="dashboard-template-select-options">
+  {{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+</template>
+
+<template id="dashboard-template-select-optgroups">
+  {{#each groups}}<optgroup label="{{label}}">{{{options}}}</optgroup>{{/each}}
+</template>
+
+<template id="dashboard-template-form-select">
+  <select id="{{id}}" class="form-select" name="{{name}}" {{#if required}}required{{/if}}>
+    {{#if showEmpty}}<option value="">{{notSetLabel}}</option>{{else}}{{#unless required}}<option value="">{{notSetLabel}}</option>{{/unless}}{{/if}}
+    {{#if legacy}}<option value="{{legacyValue}}" selected>{{legacyLabel}}</option>{{/if}}
+    {{{options}}}
+  </select>
+</template>
+
+<template id="dashboard-template-form-input">
+  <input id="{{id}}" class="form-control" name="{{name}}" type="{{type}}"
+    value="{{value}}" {{#if required}}required{{/if}} {{#if step}}step="any"{{/if}}
+    {{#if age}}min="0" max="130"{{/if}} {{#if placeholder}}placeholder="{{placeholder}}"{{/if}}
+    maxlength="{{maxlength}}">
+</template>
+
+<template id="dashboard-template-form-textarea">
+  <textarea id="{{id}}" class="form-control {{className}}" name="{{name}}" rows="{{rows}}"
+    {{#if required}}required{{/if}} {{#if json}}spellcheck="false"{{/if}}>{{value}}</textarea>
+</template>
+
+<template id="dashboard-template-form-field">
+  <div class="{{columnClass}}">
+    <label class="form-label" for="{{id}}">{{label}}{{#if required}} <span class="text-danger">*</span>{{/if}}</label>
+    {{{control}}}
+    {{#if hint}}<div class="form-text">{{hint}}</div>{{/if}}
+  </div>
+</template>
+
+<template id="dashboard-template-record-field-row">
+  <div class="row g-3">{{{fields}}}</div>
+</template>
+
+<template id="dashboard-template-record-editor-sections">
+  <div class="record-form-sections">
+    {{#each sections}}
+      {{#if collapsible}}
+        <details class="record-form-section record-form-section-collapsible">
+          <summary><span><i class="bi {{icon}}" aria-hidden="true"></i>{{title}}</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+          <div class="record-form-section-body">{{{body}}}</div>
+        </details>
+      {{else}}
+        <section class="record-form-section">
+          <div class="record-form-section-heading"><i class="bi {{icon}}" aria-hidden="true"></i><h4>{{title}}</h4></div>
+          <div class="record-form-section-body">{{{body}}}</div>
+        </section>
+      {{/if}}
+    {{/each}}
+  </div>
+</template>
+
+<template id="dashboard-template-record-image-cover">
+  {{#if image}}
+    <img src="{{image}}" alt="{{alt}}">
+    {{#if multiple}}<span class="record-image-cover-badge"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>{{coverLabel}}</span>{{/if}}
+  {{else}}
+    <i class="bi bi-images" aria-hidden="true"></i><strong>{{emptyLabel}}</strong><small>{{formatsLabel}}</small>
+  {{/if}}
+</template>
+
+<template id="dashboard-template-record-image-uploader">
+  <section class="record-image-editor {{galleryClass}}" aria-labelledby="record-image-title">
+    <div class="record-image-editor-copy">
+      <span class="record-image-kicker">{{optionalMedia}}</span>
+      <h4 id="record-image-title">{{title}}</h4>
+      <p>{{hint}}</p>
+      <div class="record-image-actions">
+        <button class="btn btn-sm btn-primary" id="record-image-choose" type="button"><i class="bi bi-upload me-1" aria-hidden="true"></i>{{chooseLabel}}</button>
+        <button class="btn btn-sm btn-outline-secondary {{removeClass}}" id="record-image-remove-all" type="button"><i class="bi bi-trash3 me-1" aria-hidden="true"></i>{{removeLabel}}</button>
+      </div>
+      {{#if multiple}}<small class="record-image-count">{{countLabel}}</small>{{/if}}
+      <input id="record-image-input" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" {{#if multiple}}multiple{{/if}}>
+    </div>
+    <div class="record-image-upload-area">
+      <button class="record-image-preview {{previewClass}}" id="record-image-dropzone" type="button" aria-label="{{chooseLabel}}">
+        {{{cover}}}
+      </button>
+      {{#if multiple}}<div id="record-image-gallery" class="record-image-gallery">{{{gallery}}}</div>{{/if}}
+    </div>
+  </section>
+</template>
+
+<template id="dashboard-template-record-gallery-items">
+  {{#each images}}
+    <article class="record-gallery-item {{coverClass}}">
+      <img src="{{image}}" alt="{{alt}}">
+      <div class="record-gallery-item-actions">
+        {{#unless cover}}
+          <button type="button" data-record-image-cover="{{index}}" title="{{setCoverLabel}}" aria-label="{{setCoverLabel}}"><i class="bi bi-star" aria-hidden="true"></i></button>
+        {{/unless}}
+        <button type="button" data-record-image-remove="{{index}}" title="{{removeLabel}}" aria-label="{{removeLabel}}"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+      </div>
+      {{#if cover}}<span class="record-gallery-cover"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>{{coverLabel}}</span>{{/if}}
+    </article>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-loading-state">
+  <div class="py-5 text-center text-secondary">
+    <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+    <div>{{message}}</div>
+  </div>
+</template>
+
+<template id="dashboard-template-modal-close-button">
+  <button class="btn btn-light border" type="button" data-bs-dismiss="modal">{{label}}</button>
+</template>
+
+<template id="dashboard-template-record-editor-form">
+  <form id="record-editor-form" class="data-management-form" novalidate>
+    <div class="customer-profile-edit-heading">
+      <span class="data-management-avatar"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <div><h3 class="h5 mb-1">{{title}}</h3><p class="text-secondary mb-0">{{hint}}</p></div>
+    </div>
+    {{{imageUploader}}}
+    {{{sections}}}
+    {{#if version}}<input type="hidden" id="record-version" name="version" value="{{version}}">{{/if}}
+  </form>
+</template>
+
+<template id="dashboard-template-record-editor-actions">
+  <button class="btn btn-outline-secondary" id="record-editor-cancel" type="button">{{cancelLabel}}</button>
+  <button class="btn btn-primary" id="record-editor-save" type="submit" form="record-editor-form">
+    <i class="bi bi-check2 me-1" aria-hidden="true"></i>{{saveLabel}}
+  </button>
+</template>
+
+<template id="dashboard-template-button-content">
+  {{#if spinner}}<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{/if}}
+  {{#if icon}}<i class="bi {{icon}} me-1" aria-hidden="true"></i>{{/if}}
+  {{#if span}}<span>{{label}}</span>{{else}}{{label}}{{/if}}
+</template>
+
+<template id="dashboard-template-option-list">
+  <option value="">{{placeholder}}</option>
+  {{#each options}}<option value="{{value}}">{{label}}</option>{{/each}}
+</template>
+
+<template id="dashboard-template-inline-warning">
+  <small class="text-warning">{{message}}</small>
+</template>
+
+<template id="dashboard-template-danger-inline">
+  <div class="alert alert-danger m-0">{{message}}</div>
+</template>
+
+<template id="dashboard-template-list-head">
+  <tr>
+    {{#each columns}}
+      <th scope="col"><i class="bi {{icon}} me-1" aria-hidden="true"></i><span>{{label}}</span></th>
+    {{/each}}
+    <th class="text-end">{{#if actionLabel}}{{actionLabel}}{{else}}<span class="visually-hidden">{{openLabel}}</span>{{/if}}</th>
+  </tr>
+</template>
+
+<template id="dashboard-template-list-body">
+  {{#each records}}
+    <tr class="{{rowClass}}">
+      {{#each cells}}
+        <td class="{{className}}" title="{{title}}">{{{content}}}</td>
+      {{/each}}
+      <td class="text-end">
+        <button class="btn btn-sm btn-outline-primary record-open-button" type="button"
+          data-record-index="{{index}}" aria-label="{{ariaLabel}}">
+          <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+        </button>
+      </td>
+    </tr>
+  {{else}}
+    <tr><td colspan="{{columnCount}}"><div class="py-5 text-center text-secondary"><i class="bi bi-inbox d-block fs-2 mb-2" aria-hidden="true"></i>{{emptyLabel}}</div></td></tr>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-customer-profile-rows">
+  {{#each profiles}}
+    <tr>
+      <td>
+        <button class="customer-profile-identity" type="button" data-customer-profile-id="{{id}}">
+          <span class="customer-profile-avatar">{{initials}}</span>
+          <span class="min-w-0"><strong>{{name}}</strong><small>{{id}}</small></span>
+        </button>
+      </td>
+      <td><span class="profile-kind-badge profile-kind-{{kind}}"><i class="bi {{kindIcon}} me-1" aria-hidden="true"></i>{{kindLabel}}</span></td>
+      <td><div class="customer-profile-contact"><span>{{email}}</span><small>{{phone}}</small></div></td>
+      <td><span class="customer-profile-project">{{project}}</span></td>
+      <td><div class="customer-profile-activity-summary"><strong>{{lastActivity}}</strong><small>{{surveyCount}} {{surveysLabel}} · {{questionCount}} {{questionsLabel}}</small></div></td>
+      <td>{{{statusChip}}}</td>
+      <td>
+        <button class="btn btn-sm btn-outline-primary" type="button" data-customer-profile-id="{{id}}" aria-label="{{ariaLabel}}">
+          <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+        </button>
+      </td>
+    </tr>
+  {{else}}
+    <tr><td colspan="7"><div class="customer-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>{{emptyLabel}}</span></div></td></tr>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-customer-profile-detail">
+  <div class="customer-profile-detail-hero">
+    <span class="customer-profile-detail-avatar">{{initials}}</span>
+    <div class="min-w-0">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <h3 class="h4 mb-0">{{name}}</h3>
+        {{{statusChip}}}
+        <span class="profile-kind-badge profile-kind-{{kind}}"><i class="bi {{kindIcon}} me-1" aria-hidden="true"></i>{{kindLabel}}</span>
+      </div>
+      <p class="text-secondary mb-0 mt-1">{{project}}</p>
+    </div>
+  </div>
+  <div class="customer-profile-detail-layout">
+    <section class="customer-profile-detail-section">
+      <div class="customer-profile-detail-heading"><i class="bi bi-person-lines-fill" aria-hidden="true"></i><h3>{{basicInformationLabel}}</h3></div>
+      <div class="detail-grid">{{{basicInformation}}}</div>
+      <div class="customer-profile-meta"><h4>{{profileContextLabel}}</h4>{{{metadata}}}</div>
+    </section>
+    <section class="customer-profile-detail-section customer-profile-timeline-section">
+      <div class="customer-profile-detail-heading">
+        <i class="bi bi-clock-history" aria-hidden="true"></i><h3>{{recentActivityLabel}}</h3>
+        <span class="badge text-bg-light border ms-auto">{{activityCount}}</span>
+      </div>
+      <div class="customer-profile-timeline">
+        {{#each activities}}
+          <article class="customer-profile-activity customer-profile-activity-{{eventType}}">
+            <span class="customer-profile-activity-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+            <div class="min-w-0">
+              <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{label}}</strong><time datetime="{{occurredAt}}">{{date}}</time></div>
+              <p>{{title}}</p>
+              {{#if description}}<small>{{description}}</small>{{/if}}
+              {{#if surveyLink}}
+                <a class="customer-profile-activity-link" href="#survey-response-modal"
+                  data-survey-id="{{surveyId}}" data-survey-response="{{responseId}}">
+                  {{viewSurveyResponseLabel}}<i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                </a>
+              {{/if}}
+            </div>
+          </article>
+        {{else}}
+          <div class="customer-profile-no-activity"><i class="bi bi-clock" aria-hidden="true"></i><span>{{noActivityLabel}}</span></div>
+        {{/each}}
+      </div>
+    </section>
+  </div>
+</template>
+
+<template id="dashboard-template-customer-profile-edit-form">
+  <form id="customer-profile-edit-form" class="customer-profile-edit-form" novalidate>
+    <div class="customer-profile-edit-heading">
+      <span class="customer-profile-detail-avatar">{{initials}}</span>
+      <div><h3 class="h5 mb-1">{{title}}</h3><p class="text-secondary mb-0">{{subtitle}}</p></div>
+    </div>
+    <div class="row g-3">{{{fields}}}</div>
+  </form>
+</template>
+
+<template id="dashboard-template-text-secondary">
+  <span class="text-secondary">{{text}}</span>
+</template>
+
+<template id="dashboard-template-insight-list">
+  <ul class="insight-list">
+    {{#each items}}
+      <li><i class="bi bi-dot text-primary fs-4" aria-hidden="true"></i><div>{{{content}}}</div></li>
+    {{/each}}
+  </ul>
+</template>
+
+<template id="dashboard-template-structured-data">
+  <div class="structured-grid">
+    {{#each items}}
+      <div class="structured-item">
+        <div class="structured-item-label"><i class="bi {{icon}}" aria-hidden="true"></i>{{label}}</div>
+        <div class="structured-item-value">{{value}}</div>
+      </div>
+    {{/each}}
+  </div>
+</template>
+
+<template id="dashboard-template-detail-item">
+  <div class="detail-item">
+    <span class="detail-item-label"><i class="bi {{icon}} me-1" aria-hidden="true"></i>{{label}}</span>
+    <div class="detail-item-value">{{value}}</div>
+  </div>
+</template>
+
+<template id="dashboard-template-metadata-empty">
+  <div class="knowledge-metadata-empty"><i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i><span>{{message}}</span></div>
+</template>
+
+<template id="dashboard-template-knowledge-metadata-card">
+  <section class="knowledge-metadata-card {{wideClass}}">
+    <header class="knowledge-metadata-card-header">
+      <span class="knowledge-metadata-card-icon {{iconClass}}"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <div><small>{{kicker}}</small><strong>{{title}}</strong></div>
+    </header>
+    {{#if fields}}<div class="knowledge-metadata-fields">{{{fields}}}</div>{{/if}}
+    {{{technical}}}
+    {{{body}}}
+  </section>
+</template>
+
+<template id="dashboard-template-knowledge-metadata-layout">
+  <div class="knowledge-metadata-layout">{{{cards}}}</div>
+</template>
+
+<template id="dashboard-template-knowledge-metadata-technical">
+  <div class="knowledge-metadata-technical">
+    <span><i class="bi {{icon}} me-1" aria-hidden="true"></i>{{label}}</span>
+    <code title="{{value}}">{{displayValue}}</code>
+    <button class="knowledge-metadata-copy" type="button" data-copy-value="{{value}}" aria-label="{{copyLabel}}" title="{{copyLabel}}">
+      <i class="bi bi-copy" aria-hidden="true"></i>
+    </button>
+  </div>
+</template>
+
+<template id="dashboard-template-detail-section">
+  <section class="detail-section {{columns}}">
+    <div class="detail-section-header"><i class="bi {{icon}} text-primary" aria-hidden="true"></i><h3 class="h6 mb-0">{{title}}</h3></div>
+    <div class="detail-section-body">{{{content}}}</div>
+  </section>
+</template>
+
+<template id="dashboard-template-executive-empty">
+  <div class="panel p-5 text-center"><i class="bi {{icon}} fs-1 text-primary" aria-hidden="true"></i>
+    {{#if title}}<h2 class="h4 mt-3">{{title}}</h2>{{/if}}
+    <p class="text-secondary {{#unless title}}mt-3{{/unless}}">{{message}}</p>
+  </div>
+</template>
+
+<template id="dashboard-template-executive-actions">
+  {{#each actions}}
+    <div class="executive-action d-flex flex-wrap align-items-start gap-3 py-3 border-bottom">
+      <span class="stat-icon flex-shrink-0"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
+      <div class="flex-grow-1">
+        <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{title}}</strong>{{{statusChip}}}</div>
+        <p class="small text-secondary mb-2">{{description}}</p>
+        <div class="small text-secondary">{{ownerLabel}}: {{owner}} · {{priorityLabel}}: {{priority}} · {{dueLabel}}: {{due}}</div>
+      </div>
+    </div>
+  {{else}}
+    <div class="py-4 text-secondary text-center">{{noActionsLabel}}</div>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-executive-insight-list">
+  <ul class="insight-list">
+    {{#each items}}<li><i class="bi bi-check2-circle text-primary mt-1" aria-hidden="true"></i><span>{{text}}</span></li>{{/each}}
+  </ul>
+</template>
+
+<template id="dashboard-template-executive-insight-cards">
+  <div class="d-flex flex-column gap-2">
+    {{#each items}}
+      <div class="insight-card">
+        <div class="d-flex align-items-start gap-2">
+          <span class="insight-card-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+          <div class="min-w-0">
+            <strong class="d-block">{{title}}</strong>
+            {{#if risk}}
+              <div class="mt-1">{{{severityChip}}}</div>
+              <div class="small text-secondary mt-2">{{ownerLabel}}: {{owner}}</div>
+            {{else}}
+              <div class="d-flex flex-wrap gap-2 mt-2">
+                <span class="badge text-bg-light border">{{actualLabel}}: {{actual}}</span>
+                <span class="badge text-bg-light border">{{targetLabel}}: {{target}}</span>
+                <span class="badge {{varianceClass}}">{{variancePrefix}}{{variance}}</span>
+              </div>
+            {{/if}}
+          </div>
+        </div>
+      </div>
+    {{/each}}
+  </div>
+</template>
+
+<template id="dashboard-template-executive-brief">
+  <div class="row g-4">
+    <div class="col-12">
+      <section class="panel executive-hero-card">
+        <div class="panel-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div>
+              <div class="text-uppercase small fw-bold text-primary mb-1">{{latestLabel}}</div>
+              <h2 class="h3 mb-2">{{title}}</h2>
+              <p class="text-secondary mb-0">{{asOfLabel}} {{date}}</p>
+            </div>
+            {{{statusChip}}}
+          </div>
+          {{#if headline}}<div class="alert alert-primary border-0 mt-4 mb-0"><i class="bi bi-stars me-2" aria-hidden="true"></i>{{headline}}</div>{{/if}}
+        </div>
+      </section>
+    </div>
+    {{#each insightSections}}
+      <div class="col-12 col-xl-4">
+        <section class="panel h-100">
+          <div class="panel-header d-flex align-items-center gap-2">
+            <i class="bi {{icon}} text-primary fs-5" aria-hidden="true"></i><h3 class="h6 mb-0">{{title}}</h3>
+          </div>
+          <div class="panel-body executive-json-list">{{{content}}}</div>
+        </section>
+      </div>
+    {{/each}}
+    <div class="col-12">
+      <section class="panel">
+        <div class="panel-header d-flex align-items-center gap-2">
+          <i class="bi bi-clipboard-check text-primary fs-5" aria-hidden="true"></i><h3 class="h6 mb-0">{{actionsLabel}}</h3>
+        </div>
+        <div class="panel-body py-0">{{{actions}}}</div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<template id="dashboard-template-investment-pipeline">
+  <section class="panel">
+    <div class="panel-header"><h2 class="h5 mb-1">{{title}}</h2><p class="small text-secondary mb-0">{{description}}</p></div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 workspace-table">
+        <thead class="table-light"><tr>
+          <th>{{opportunityLabel}}</th><th>{{legalEntityLabel}}</th><th>{{lifecycleLabel}}</th>
+          <th>{{verificationLabel}}</th><th>{{askingPriceLabel}}</th><th>{{ownerUnitLabel}}</th>
+          <th>{{scenariosLabel}}/{{reportsLabel}}</th><th><span class="visually-hidden">{{openLabel}}</span></th>
+        </tr></thead>
+        <tbody>
+          {{#each opportunities}}
+            <tr>
+              <td><strong class="d-block">{{name}}</strong><small class="text-secondary">{{code}}</small></td>
+              <td>{{legalEntity}}</td><td>{{{statusChip}}}</td><td>{{{verificationChip}}}</td>
+              <td>{{askingPrice}}</td><td>{{ownerUnit}}</td>
+              <td><span class="badge text-bg-light border me-1">{{scenarioCount}}</span><span class="badge text-bg-light border">{{reportCount}}</span></td>
+              <td><button class="btn btn-sm btn-outline-primary" type="button" data-opportunity-id="{{id}}" aria-label="{{viewAnalysisLabel}}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
+            </tr>
+          {{/each}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</template>
+
+<template id="dashboard-template-opportunity-detail">
+  <div class="row g-4">
+    <div class="col-12">
+      <div class="d-flex flex-wrap gap-2">{{{statusChips}}}</div>
+      <p class="text-secondary mt-3 mb-0">{{address}}</p>
+      <div class="detail-grid mt-3">{{{details}}}</div>
+    </div>
+    <div class="col-12">
+      <ul class="nav nav-pills gap-2 mb-3" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" type="button" role="tab" data-bs-toggle="tab"
+            data-bs-target="#opportunity-scenarios" aria-selected="true">{{scenariosLabel}} <span class="badge text-bg-light ms-1">{{scenarioCount}}</span></button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" type="button" role="tab" data-bs-toggle="tab"
+            data-bs-target="#opportunity-reports" aria-selected="false">{{reportsLabel}} <span class="badge text-bg-light ms-1">{{reportCount}}</span></button>
+        </li>
+      </ul>
+      <div class="tab-content">
+        <div id="opportunity-scenarios" class="tab-pane fade show active" role="tabpanel">
+          {{#each scenarios}}
+            <div class="card mb-3 border">
+              <div class="card-body">
+                <div class="d-flex justify-content-between gap-2"><strong>{{code}} · v{{version}}</strong>{{{statusChip}}}</div>
+                <div class="small text-secondary mb-3">{{calculationLabel}}: {{calculationVersion}} · {{currencyLabel}}: {{currency}} · {{calculatedLabel}}: {{calculatedAt}}</div>
+                <div class="row g-3">
+                  <div class="col-md-6"><h4 class="small fw-semibold">{{assumptionsLabel}}</h4>{{{assumptions}}}</div>
+                  <div class="col-md-6"><h4 class="small fw-semibold">{{resultsLabel}}</h4>{{{results}}}</div>
+                </div>
+              </div>
+            </div>
+          {{else}}<p class="text-secondary">{{noScenariosLabel}}</p>{{/each}}
+        </div>
+        <div id="opportunity-reports" class="tab-pane fade" role="tabpanel">
+          {{#each reports}}
+            <div class="card mb-3 border">
+              <div class="card-body">
+                <div class="d-flex justify-content-between gap-2"><strong>{{title}} · v{{version}}</strong>{{{statusChip}}}</div>
+                <div class="small text-secondary my-2">{{calculatedLabel}}: {{generatedAt}} · {{reviewerLabel}}: {{reviewer}}</div>
+                <h4 class="small fw-semibold">{{qualitySummaryLabel}}</h4><div class="executive-json-list mb-3">{{{qualitySummary}}}</div>
+                <h4 class="small fw-semibold">{{sourceSnapshotLabel}}</h4><div class="executive-json-list mb-3">{{{sourceSnapshot}}}</div>
+                <h4 class="small fw-semibold">{{citationsLabel}}</h4>
+                <div class="d-grid gap-2">
+                  {{#each citations}}
+                    <div class="citation-card">
+                      <i class="bi bi-link-45deg text-primary mt-1" aria-hidden="true"></i>
+                      <div><strong class="small d-block">{{sourceEvidenceLabel}} {{number}}</strong><span class="small text-secondary">{{value}}</span></div>
+                    </div>
+                  {{else}}<span class="small text-secondary">—</span>{{/each}}
+                </div>
+              </div>
+            </div>
+          {{else}}<p class="text-secondary">{{noReportsLabel}}</p>{{/each}}
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="dashboard-template-project-performance">
+  <div class="performance-workspace">
+    <div class="performance-summary-strip">
+      {{#each summary}}
+        <div class="performance-summary-item">
+          <span class="performance-summary-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+          <div><strong>{{value}}</strong><span>{{label}}</span></div>
+        </div>
+      {{/each}}
+    </div>
+    <div class="performance-layout">
+      <section class="panel performance-main-card">
+        <div class="performance-project-header">
+          <div>
+            <span class="performance-eyebrow"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{city}}</span>
+            <h2 class="h4 mb-1">{{projectName}}</h2>
+            <p class="text-secondary small mb-0">{{projectCode}} · {{snapshot}}</p>
+          </div>
+          <div class="performance-project-controls">
+            {{{statusChip}}}
+            <button class="btn btn-sm btn-primary performance-view-profiles" type="button" data-performance-project-profiles="{{projectId}}">
+              <i class="bi bi-people me-1" aria-hidden="true"></i>{{viewProfilesLabel}}
+              <span class="badge text-bg-light ms-1">{{profileCount}}</span>
+            </button>
+            <label class="visually-hidden" for="performance-project-select">{{selectProjectLabel}}</label>
+            <select id="performance-project-select" class="form-select form-select-sm">
+              {{#each projectOptions}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}
+            </select>
+          </div>
+        </div>
+        <div class="performance-project-body">
+          <div class="performance-inventory-hero">
+            <div class="performance-inventory-ring" data-ring-progress="{{sellThroughRaw}}">
+              <div><strong>{{sellThrough}}</strong><span>{{soldUnitsLabel}}</span></div>
+            </div>
+            <div class="performance-inventory-copy">
+              <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
+                <div><span class="text-secondary small">{{inventoryPositionLabel}}</span><h3 class="h2 mb-0">{{totalUnits}} <small>{{unitsLabel}}</small></h3></div>
+                <span class="badge {{commitmentClass}}">{{commitmentRate}} {{committedLabel}}</span>
+              </div>
+              <div class="performance-inventory-bar" aria-label="{{inventorySummaryLabel}}">
+                {{#each inventorySegments}}<span class="inventory-segment inventory-{{status}}" data-width-progress="{{width}}" title="{{title}}"></span>{{/each}}
+              </div>
+              <div class="performance-inventory-legend">
+                {{#each inventoryLegend}}<span><i class="inventory-dot inventory-{{status}}" aria-hidden="true"></i>{{label}} <strong>{{count}}</strong></span>{{/each}}
+              </div>
+            </div>
+          </div>
+          <div class="performance-metric-grid">
+            {{#each metrics}}
+              <article class="performance-metric-card performance-{{tone}}">
+                <div class="performance-metric-top"><span title="{{name}}">{{name}}</span>{{{qualityChip}}}</div>
+                <div class="performance-metric-value">{{value}}</div>
+                <div class="performance-metric-comparison">
+                  <span>{{targetLabel}}: <strong>{{target}}</strong></span>
+                  {{#if hasVariance}}<span class="performance-variance"><i class="bi {{varianceIcon}}" aria-hidden="true"></i>{{variance}}</span>{{/if}}
+                </div>
+                <div class="performance-metric-meta">
+                  <i class="bi bi-clock me-1" aria-hidden="true"></i>{{date}}<span aria-hidden="true">·</span>
+                  <i class="bi bi-database me-1" aria-hidden="true"></i>{{source}}
+                </div>
+              </article>
+            {{else}}
+              <div class="performance-empty-metrics"><i class="bi bi-clipboard-data" aria-hidden="true"></i>{{noMetricsLabel}}</div>
+            {{/each}}
+          </div>
+        </div>
+      </section>
+      <aside class="performance-side-stack">
+        <section class="panel performance-action-card">
+          <div class="panel-header">
+            <div><span class="performance-eyebrow">{{salesFocusLabel}}</span><h3 class="h6 mb-0">{{priorityActionsLabel}}</h3></div>
+            <i class="bi bi-lightbulb text-warning fs-4" aria-hidden="true"></i>
+          </div>
+          <div class="panel-body">
+            {{#each actions}}<div class="performance-action-item"><i class="bi bi-arrow-up-right-circle" aria-hidden="true"></i><span>{{text}}</span></div>{{else}}<div class="performance-all-clear"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>{{noActionsLabel}}</span></div>{{/each}}
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><h3 class="h6 mb-0">{{salesFunnelLabel}}</h3></div>
+          <div class="panel-body performance-funnel">
+            {{#each funnel}}
+              <div class="performance-funnel-row">
+                <span class="performance-funnel-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+                <div><span>{{label}}</span><strong>{{count}}</strong></div><small>{{percentage}}%</small>
+                {{#unless last}}<i class="bi bi-chevron-down performance-funnel-chevron" aria-hidden="true"></i>{{/unless}}
+              </div>
+            {{/each}}
+          </div>
+        </section>
+      </aside>
+    </div>
+    <section class="panel performance-ranking-card">
+      <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+        <div><h3 class="h6 mb-1">{{rankingLabel}}</h3><small class="text-secondary">{{rankingHint}}</small></div>
+        <span class="badge text-bg-light border">{{projectCount}} {{projectsLabel}}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table performance-ranking-table align-middle mb-0">
+          <thead><tr><th>{{projectLabel}}</th><th>{{totalUnitsLabel}}</th><th>{{availableLabel}}</th><th>{{pipelineLabel}}</th><th>{{sellThroughRateLabel}}</th><th>{{inventoryStatusLabel}}</th></tr></thead>
+          <tbody>
+            {{#each ranking}}
+              <tr class="{{rowClass}}">
+                <td><button class="performance-project-row" type="button" data-performance-project-profiles="{{id}}"><strong>{{name}}</strong><span>{{city}} · {{profileCount}} {{customerProfilesLabel}}</span></button></td>
+                <td>{{total}}</td><td>{{available}}</td><td>{{committed}}</td>
+                <td><div class="performance-rate"><strong>{{sellThrough}}</strong><span><i data-width-progress="{{width}}"></i></span></div></td>
+                <td>{{{statusChip}}}</td>
+              </tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</template>
+
+<template id="dashboard-template-project-profile-cards">
+  {{#each profiles}}
+    <article class="project-profile-card project-profile-{{kind}}">
+      <div class="project-profile-card-top">
+        <span class="project-profile-avatar">{{initials}}</span>
+        <div class="min-w-0">
+          <strong class="d-block text-truncate">{{name}}</strong>
+          <span class="project-profile-kind"><i class="bi {{kindIcon}}" aria-hidden="true"></i>{{kindLabel}}</span>
+        </div>
+        {{{statusChip}}}
+      </div>
+      <dl class="project-profile-details">
+        <div><dt><i class="bi bi-envelope" aria-hidden="true"></i><span class="visually-hidden">{{emailLabel}}</span></dt><dd>{{email}}</dd></div>
+        <div><dt><i class="bi bi-telephone" aria-hidden="true"></i><span class="visually-hidden">{{phoneLabel}}</span></dt><dd>{{phone}}</dd></div>
+        <div><dt><i class="bi bi-cash-stack" aria-hidden="true"></i><span class="visually-hidden">{{budgetLabel}}</span></dt><dd>{{budget}}</dd></div>
+        <div><dt><i class="bi bi-house-door" aria-hidden="true"></i><span class="visually-hidden">{{bedroomLabel}}</span></dt><dd>{{bedrooms}}</dd></div>
+        <div><dt><i class="bi {{transactionIcon}}" aria-hidden="true"></i><span class="visually-hidden">{{transactionLabel}}</span></dt><dd>{{transaction}}</dd></div>
+      </dl>
+      <div class="project-profile-footer">
+        <span><i class="bi {{footerIcon}} me-1" aria-hidden="true"></i>{{footer}}</span><span>{{lastContact}}</span>
+      </div>
+    </article>
+  {{else}}
+    <div class="project-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>{{emptyLabel}}</span></div>
+  {{/each}}
+</template>
+
+<template id="dashboard-template-detail-hero">
+  <div class="detail-hero mb-4 {{imageClass}}">
+    {{#if image}}<img class="detail-hero-image" src="{{image}}" alt="{{title}}">{{/if}}
+    <div class="d-flex align-items-start gap-3">
+      <span class="detail-summary-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <div class="min-w-0 flex-grow-1">
+        <h2 class="h4 mb-1">{{title}}</h2><p class="text-secondary mb-2">{{subtitle}}</p>
+        <div class="d-flex flex-wrap gap-2">{{{badges}}}</div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="dashboard-template-detail-tabs">
+  <ul class="nav nav-pills record-nav-tabs flex-wrap gap-2 mb-3" role="tablist">
+    {{#each tabs}}
+      <li class="nav-item" role="presentation">
+        <button class="nav-link {{activeClass}}" type="button" role="tab" data-bs-toggle="tab"
+          data-bs-target="#{{target}}" aria-selected="{{selected}}">
+          <i class="bi {{icon}}" aria-hidden="true"></i>{{label}}
+        </button>
+      </li>
+    {{/each}}
+  </ul>
+  <div class="tab-content">
+    {{#each tabs}}<div id="{{target}}" class="tab-pane fade {{paneClass}}" role="tabpanel">{{{content}}}</div>{{/each}}
+  </div>
+</template>
+
+<template id="dashboard-template-detail-grid">
+  <div class="detail-grid {{className}}">{{{items}}}</div>
+</template>
+
+<template id="dashboard-template-unit-image-gallery">
+  <section class="unit-image-gallery" aria-label="{{galleryLabel}}">
+    <div class="unit-image-gallery-heading">
+      <div><span>{{visualsLabel}}</span><h3>{{galleryLabel}}</h3></div>
+      <span class="badge text-bg-light border">{{countLabel}}</span>
+    </div>
+    <div class="unit-image-gallery-layout">
+      <div class="unit-image-gallery-main"><img data-unit-gallery-main src="{{mainImage}}" alt="{{mainAlt}}"><span>{{coverLabel}}</span></div>
+      <div class="unit-image-gallery-thumbnails">
+        {{#each images}}
+          <button class="{{activeClass}}" type="button" data-unit-gallery-image="{{image}}" aria-label="{{ariaLabel}}">
+            <img src="{{image}}" alt="{{alt}}" loading="lazy">
+          </button>
+        {{/each}}
+      </div>
+    </div>
+  </section>
+</template>
+
+<template id="dashboard-template-icon-content">
+  {{#if spinner}}<div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>{{/if}}
+  {{#if icon}}<i class="bi {{icon}}" aria-hidden="true"></i>{{/if}}
+  <span>{{text}}</span>
+</template>
+
+<template id="dashboard-template-legal-relationship-loading">
+  <div class="legal-relationship-loading">
+    <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div><span>{{message}}</span>
+  </div>
+</template>
+
+<template id="dashboard-template-legal-relationships">
+  <div class="legal-relationship-overview">
+    <div class="legal-relationship-lineage">
+      {{#if parent}}
+        <button class="lineage-node lineage-parent" type="button" data-related-entity="{{parent.id}}">
+          <i class="bi bi-building-up" aria-hidden="true"></i><span><small>{{parentEntityLabel}}</small><strong>{{parent.name}}</strong></span>
+        </button><i class="bi bi-arrow-down" aria-hidden="true"></i>
+      {{/if}}
+      <div class="lineage-node lineage-current"><i class="bi bi-buildings" aria-hidden="true"></i><span><small>{{selectedEntityLabel}}</small><strong>{{entityName}}</strong></span></div>
+      {{#if subsidiaries.length}}
+        <i class="bi bi-arrow-down" aria-hidden="true"></i>
+        <div class="lineage-children">
+          {{#each subsidiaries}}<button class="lineage-child" type="button" data-related-entity="{{id}}"><i class="bi bi-building" aria-hidden="true"></i>{{name}}</button>{{/each}}
+        </div>
+      {{/if}}
+    </div>
+    <div class="legal-relationship-metrics">
+      {{#each metrics}}<div><i class="bi {{icon}}" aria-hidden="true"></i><strong>{{value}}</strong><span>{{label}}</span></div>{{/each}}
+    </div>
+    <div class="legal-relationship-grid">
+      <section>
+        <div class="legal-relationship-section-title"><span><i class="bi bi-buildings me-1" aria-hidden="true"></i>{{projectsLabel}}</span><span class="badge text-bg-light border">{{projectCount}}</span></div>
+        <div class="legal-relationship-list">
+          {{#each projects}}
+            <button class="legal-relationship-item" type="button" data-related-project="{{id}}">
+              <span class="legal-relationship-item-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+              <span class="min-w-0"><strong>{{name}}</strong><small>{{code}} · {{city}}</small></span>
+              <span class="legal-relationship-item-meta">{{inventory}}<small>{{availableInventoryLabel}}</small></span>
+              <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+            </button>
+          {{else}}<div class="legal-relationship-empty">{{noProjectsLabel}}</div>{{/each}}
+        </div>
+      </section>
+      <section>
+        <div class="legal-relationship-section-title"><span><i class="bi bi-bullseye me-1" aria-hidden="true"></i>{{opportunitiesLabel}}</span><span class="badge text-bg-light border">{{opportunityCount}}</span></div>
+        <div class="legal-relationship-list">
+          {{#each opportunities}}
+            <button class="legal-relationship-item" type="button" data-related-opportunity="{{id}}">
+              <span class="legal-relationship-item-icon opportunity"><i class="bi bi-bullseye" aria-hidden="true"></i></span>
+              <span class="min-w-0"><strong>{{name}}</strong><small>{{code}} · {{verification}}</small></span>
+              <span class="legal-relationship-item-meta">{{askingPrice}}<small>{{status}}</small></span>
+              <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
+            </button>
+          {{else}}<div class="legal-relationship-empty">{{noOpportunitiesLabel}}</div>{{/each}}
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<template id="dashboard-template-project-overview">
+  <div class="row g-3">
+    <div class="col-lg-7">{{{location}}}</div>
+    <div class="col-lg-5">{{{ownership}}}</div>
+    <div class="col-12">{{{description}}}</div>
+  </div>
+</template>
+
+<template id="dashboard-template-paragraph">
+  <p class="{{className}}">{{text}}</p>
+</template>
+
+<template id="dashboard-template-knowledge-source-summary">
+  <div class="knowledge-source-summary-grid" aria-label="{{label}}">
+    {{#each cards}}
+      <article class="knowledge-source-summary-card">
+        <span class="knowledge-source-summary-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+        <div><small>{{label}}</small><strong>{{value}}</strong></div>
+      </article>
+    {{/each}}
+  </div>
+</template>
+
+<template id="dashboard-template-knowledge-source-details">
+  <div class="knowledge-source-details-intro">
+    <div class="knowledge-source-details-intro-icon"><i class="bi bi-file-check" aria-hidden="true"></i></div>
+    <div><strong>{{overview}}</strong><span>{{hint}}</span></div>
+  </div>
+  <div class="knowledge-source-core-details">{{{items}}}</div>
+  <div class="knowledge-metadata-section-heading"><i class="bi bi-braces-asterisk" aria-hidden="true"></i><h3>{{metadataLabel}}</h3></div>
+  {{{metadata}}}
+</template>
+
+<template id="dashboard-template-unit-detail-summary">
+  <div class="unit-detail-summary">
+    {{#each fields}}
+      <div class="unit-detail-stat">
+        <span><i class="bi {{icon}}" aria-hidden="true"></i></span>
+        <div><small>{{label}}</small><strong>{{value}}</strong></div>
+      </div>
+    {{/each}}
+  </div>
+  {{{gallery}}}
+</template>
+
+<template id="dashboard-template-work-run-overview">
+  {{{grid}}}
+  {{#if failed}}
+    <div class="alert alert-danger mt-3 mb-0">
+      <i class="bi bi-exclamation-circle me-2" aria-hidden="true"></i><strong>{{errorTitle}}</strong>
+      {{#if errorDetail}}<div class="small mt-1">{{errorDetail}}</div>{{/if}}
+    </div>
+  {{/if}}
+</template>
+{% endraw %}

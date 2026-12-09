@@ -1,0 +1,228 @@
+{% raw %}
+<template id="survey-template-status-badge">
+  <span class="badge rounded-pill text-bg-{{statusClass}}">{{statusText}}</span>
+</template>
+
+<template id="survey-template-rows">
+  {{#each surveys}}
+    <tr>
+      <td>
+        <div class="fw-semibold">{{name}}</div>
+        <small class="text-secondary">{{description}}</small>
+      </td>
+      <td><code>{{code}}</code></td>
+      <td><span class="badge text-bg-light border">{{surveyType}}</span></td>
+      <td>{{> surveyStatusBadge}}</td>
+      <td>{{submittedCount}}</td>
+      <td>
+        {{#if hasCompletionRate}}
+          <div class="d-flex align-items-center gap-2">
+            <progress class="survey-progress flex-grow-1" value="{{completionRate}}" max="100"
+              aria-label="{{completionRateLabel}}"></progress>
+            <small>{{completionRateLabel}}</small>
+          </div>
+        {{else}}
+          —
+        {{/if}}
+      </td>
+      <td class="text-nowrap">{{updatedAt}}</td>
+      <td class="survey-row-actions text-end">
+        <div class="dropdown survey-actions-dropdown">
+          <button class="btn btn-sm btn-light survey-actions-trigger dropdown-toggle" type="button"
+            data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
+            aria-expanded="false" aria-label="{{actionsLabel}}: {{name}}">
+            <i class="bi bi-three-dots" aria-hidden="true"></i><span>{{actionsLabel}}</span>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end survey-actions-menu">
+            <li><h6 class="dropdown-header">{{name}}</h6></li>
+            <li>
+              <button class="dropdown-item" type="button" data-survey-action="view" data-survey-id="{{id}}">
+                <span class="survey-action-icon survey-action-view"><i class="bi bi-eye" aria-hidden="true"></i></span><span>{{viewDetailsLabel}}</span>
+              </button>
+            </li>
+            <li data-survey-manage>
+              <button class="dropdown-item" type="button" data-survey-action="edit" data-survey-id="{{id}}">
+                <span class="survey-action-icon survey-action-edit"><i class="bi bi-pencil-square" aria-hidden="true"></i></span><span>{{editSurveyLabel}}</span>
+              </button>
+            </li>
+            {{#if canCopy}}
+              <li>
+                <button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="{{code}}">
+                  <span class="survey-action-icon survey-action-share"><i class="bi bi-link-45deg" aria-hidden="true"></i></span><span>{{copyPublicUrlLabel}}</span>
+                </button>
+              </li>
+            {{/if}}
+            {{#if canPublish}}
+              <li data-survey-manage>
+                <button class="dropdown-item" type="button" data-survey-action="publish" data-survey-id="{{id}}">
+                  <span class="survey-action-icon survey-action-publish"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span><span>{{publishLabel}}</span>
+                </button>
+              </li>
+            {{/if}}
+            <li data-survey-manage>
+              <button class="dropdown-item" type="button" data-survey-action="duplicate" data-survey-id="{{id}}">
+                <span class="survey-action-icon survey-action-copy"><i class="bi bi-copy" aria-hidden="true"></i></span><span>{{duplicateLabel}}</span>
+              </button>
+            </li>
+            <li>
+              <button class="dropdown-item" type="button" data-survey-action="raw" data-survey-id="{{id}}">
+                <span class="survey-action-icon survey-action-source"><i class="bi bi-filetype-md" aria-hidden="true"></i></span><span>{{viewMarkdownLabel}}</span>
+              </button>
+            </li>
+            {{#if showArchiveDivider}}<li data-survey-manage><hr class="dropdown-divider"></li>{{/if}}
+            {{#if canArchive}}
+              <li data-survey-manage>
+                <button class="dropdown-item survey-action-archive" type="button" data-survey-action="archive" data-survey-id="{{id}}">
+                  <span class="survey-action-icon"><i class="bi bi-archive" aria-hidden="true"></i></span><span>{{archiveSurveyLabel}}</span>
+                </button>
+              </li>
+            {{/if}}
+            {{#if canDelete}}
+              <li data-survey-manage>
+                <button class="dropdown-item survey-action-delete" type="button" data-survey-action="delete" data-survey-id="{{id}}">
+                  <span class="survey-action-icon"><i class="bi bi-trash3" aria-hidden="true"></i></span><span>{{deleteDraftLabel}}</span>
+                </button>
+              </li>
+            {{/if}}
+          </ul>
+        </div>
+      </td>
+    </tr>
+  {{/each}}
+</template>
+
+<template id="survey-template-picker-options">
+  <option value="">{{selectSurveyLabel}}</option>
+  {{#each surveys}}<option value="{{id}}">{{name}} ({{code}})</option>{{/each}}
+</template>
+
+<template id="survey-template-editor-unsaved-status">
+  <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>{{text}}
+</template>
+
+<template id="survey-template-message">
+  <div class="{{className}}">{{message}}</div>
+</template>
+
+<template id="survey-template-preview-question">
+  <div class="mb-3">
+    <label class="form-label fw-semibold">{{label}} {{#if required}}<span class="text-danger">*</span>{{/if}}</label>
+    {{#if isTextarea}}
+      <textarea class="form-control" rows="3" placeholder="{{placeholder}}" disabled></textarea>
+    {{/if}}
+    {{#if isChoice}}
+      {{#each options}}
+        <div class="form-check">
+          <input class="form-check-input" type="{{../type}}" disabled>
+          <label class="form-check-label">{{this}}</label>
+        </div>
+      {{/each}}
+    {{/if}}
+    {{#if isSelect}}
+      <select class="form-select" disabled>
+        <option>{{selectOptionLabel}}</option>
+        {{#each options}}<option>{{this}}</option>{{/each}}
+      </select>
+    {{/if}}
+    {{#if isInput}}
+      <input class="form-control" type="{{inputType}}" placeholder="{{placeholder}}" disabled>
+    {{/if}}
+    {{#if helpText}}<div class="form-text">{{helpText}}</div>{{/if}}
+  </div>
+</template>
+
+<template id="survey-template-editor-preview">
+  <div class="card border-0 survey-preview-card">
+    <div class="card-body">
+      <h3 class="h4">{{title}}</h3>
+      <p class="text-secondary">{{description}}</p>
+      {{#each sections}}
+        <section class="mb-4">
+          <h4 class="h6 border-bottom pb-2">{{title}}</h4>
+          {{#each questions}}{{> surveyPreviewQuestion}}{{/each}}
+        </section>
+      {{/each}}
+    </div>
+  </div>
+</template>
+
+<template id="survey-template-raw">
+  <pre class="survey-raw-view">{{content}}</pre>
+</template>
+
+<template id="survey-template-response-rows">
+  {{#each responses}}
+    <tr>
+      <td><code>{{responseCode}}</code></td>
+      <td>{{respondentName}}</td>
+      <td>{{respondentEmail}}</td>
+      <td>{{> surveyStatusBadge}}</td>
+      <td>{{startedAt}}</td>
+      <td>{{submittedAt}}</td>
+      <td>{{duration}}</td>
+      <td><button class="btn btn-sm btn-outline-primary" data-response-id="{{id}}" type="button">{{viewRawLabel}}</button></td>
+    </tr>
+  {{/each}}
+</template>
+
+<template id="survey-template-response-detail">
+  <div class="d-flex flex-wrap gap-3 mb-3">
+    <span>{{> surveyStatusBadge}}</span>
+    <span class="text-secondary">{{versionLabel}} {{surveyVersion}}</span>
+    <span class="text-secondary">{{responseCode}}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>{{questionLabel}}</th><th>{{answerLabel}}</th></tr></thead>
+      <tbody>
+        {{#each questions}}
+          <tr>
+            <td><div class="fw-semibold">{{label}}</div><small class="text-secondary">{{section}}</small></td>
+            <td>{{answer}}</td>
+          </tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+</template>
+
+<template id="survey-template-analytics-summary">
+  {{#each metrics}}
+    <div class="col-6 col-xl-3">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="small text-secondary">{{label}}</div>
+          <div class="h3 mb-0 mt-2">{{value}}</div>
+        </div>
+      </div>
+    </div>
+  {{/each}}
+</template>
+
+<template id="survey-template-question-analytics">
+  {{#each questions}}
+    <div class="col-12 col-xl-6">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="small text-primary fw-semibold">{{id}} · {{type}}</div>
+          <h3 class="h6 mt-1">{{label}}</h3>
+          {{#if hasDistribution}}
+            {{#each distribution}}
+              <div class="mb-2">
+                <div class="d-flex justify-content-between gap-2 small">
+                  <span>{{option}}</span><span>{{count}} ({{percentageLabel}})</span>
+                </div>
+                <progress class="survey-progress" value="{{percentage}}" max="100"
+                  aria-label="{{option}}: {{percentageLabel}}"></progress>
+              </div>
+            {{/each}}
+          {{else}}
+            <p class="text-secondary mb-1">{{responseCountLabel}}</p>
+            {{#if averageLabel}}<div class="small">{{averageLabel}}</div>{{/if}}
+          {{/if}}
+        </div>
+      </div>
+    </div>
+  {{/each}}
+</template>
+{% endraw %}

@@ -35,6 +35,10 @@
 .survey-progress {
   height: 0.45rem;
   min-width: 4.5rem;
+  border: 0;
+  border-radius: 999px;
+  accent-color: #2563eb;
+  background: #e9edf3;
 }
 
 .survey-row-actions {

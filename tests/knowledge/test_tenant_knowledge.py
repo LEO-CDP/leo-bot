@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -999,6 +1000,10 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     dashboard_js = (
         Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
     ).read_text()
+    dashboard_templates = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
     enterprise_chat_js = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/enterprise-chat.js"
@@ -1006,10 +1011,10 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '${apiBase}/enterprise-chat' not in dashboard_js
     assert '${this.apiBase}/enterprise-chat' in enterprise_chat_js
     assert '"enterprise-chat"' in dashboard_js
-    assert "performance-summary-strip" in dashboard_js
+    assert "performance-summary-strip" in dashboard_templates
     assert "performanceActionAvailability" in dashboard_js
     assert "knowledgeSourceAnalytics" in dashboard_js
-    assert 'overview-module-${variant}' in dashboard_js
+    assert "overview-module-card {{variantClass}}" in dashboard_templates
     assert "performance-project-select" in dashboard_js
     assert "performanceProjectId" in dashboard_js
     assert "metricName" in dashboard_js
@@ -1057,10 +1062,23 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "openKnowledgeSourceUpload" in dashboard_js
     assert "uploadKnowledgeSource" in dashboard_js
     assert '["CEO", "Director"].includes(state.role)' in dashboard_js
-    assert "knowledge-source-summary-grid" in dashboard_js
+    assert "knowledge-source-summary-grid" in dashboard_templates
     assert "const appendAction = " in dashboard_js
     assert "knowledge-source-footer-actions" in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
+    assert "Handlebars.templates" in dashboard_js
+    assert "Handlebars.compile" not in dashboard_js
+    assert "/resources/js/admin/templates.precompiled.js" in response.text
+    assert 'render("overview-stats"' in dashboard_js
+    assert re.search(r"`\s*<", dashboard_js) is None
+    assert re.search(r"""["']\s*<\s*[A-Za-z!]""", dashboard_js) is None
+    assert "{% raw %}" in dashboard_templates
+    assert 'id="dashboard-template-overview-stats"' in dashboard_templates
+    assert 'id="dashboard-template-project-performance"' in dashboard_templates
+    assert response.text.index("handlebars@latest/dist/handlebars.runtime.min.js") < response.text.index(
+        "/resources/js/admin/dashboard/app.js"
+    )
+    assert 'id="dashboard-template-overview-stats"' in response.text
     assert "document.querySelector" not in dashboard_js
     assert "/resources/js/admin/core/dom.js" in response.text
     assert "/resources/js/admin/dashboard/config.js" in response.text
@@ -1107,6 +1125,13 @@ def test_survey_management_is_wired_to_dashboard_i18n():
         Path(__file__).parents[2]
         / "resources/js/admin/survey/management.js"
     ).read_text()
+    dashboard_html = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/dashboard.html"
+    ).read_text()
+    survey_templates = (
+        templates_dir / "survey-templates.html"
+    ).read_text()
     vietnamese_texts = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/i18n-texts-vi.js"
@@ -1120,6 +1145,12 @@ def test_survey_management_is_wired_to_dashboard_i18n():
     assert 'window.LeoDashboardI18n?.text(state.language' in survey_js
     assert 't("surveyListRange"' in survey_js
     assert 't("surveyPublishedToast")' in survey_js
+    assert "handlebars@latest/dist/handlebars.runtime.min.js" in dashboard_html
+    assert "/resources/js/admin/templates.precompiled.js" in dashboard_html
+    assert 'id="survey-template-rows"' in survey_templates
+    assert 'id="survey-template-response-detail"' in survey_templates
+    assert 'id="survey-template-question-analytics"' in survey_templates
+    assert "`<" not in survey_js
     assert '"surveyManagement": "Quản lý khảo sát"' in vietnamese_texts
 
 

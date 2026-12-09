@@ -21,16 +21,6 @@
   let refreshTimer = null;
 
   const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
-  const escapeHtml = (value) => String(value ?? "").replace(
-    /[&<>"']/g,
-    (character) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#039;",
-    })[character]
-  );
   const asText = (value) => String(value ?? "").replaceAll("_", " ");
   const t = (key, parameters = {}) =>
     window.LeoDashboardI18n?.text(state.language, key, parameters) || key;
@@ -40,6 +30,25 @@
       String(value ?? ""),
       asText(value).replace(/\b\w/g, character => character.toUpperCase())
     );
+  const templates = new Map();
+  const template = (name) => {
+    if (templates.has(name)) return templates.get(name);
+    if (!window.Handlebars) throw new Error("Handlebars is unavailable.");
+    const compiled = window.Handlebars.templates?.[`survey-template-${name}`];
+    if (!compiled) throw new Error(`Missing survey template: ${name}`);
+    templates.set(name, compiled);
+    return compiled;
+  };
+  const render = (name, context = {}) => template(name)(context);
+
+  window.Handlebars.registerPartial(
+    "surveyStatusBadge",
+    template("status-badge")
+  );
+  window.Handlebars.registerPartial(
+    "surveyPreviewQuestion",
+    template("preview-question")
+  );
 
   async function api(path, options = {}, responseType = "json") {
     const client = new window.LeoAdminApiClient({
@@ -78,7 +87,7 @@
     return `${Math.floor(seconds / 60)}${t("surveyMinute")} ${Math.round(seconds % 60)}${t("surveySecond")}`;
   }
 
-  function statusBadge(status) {
+  function statusBadgeContext(status) {
     const colors = {
       draft: "secondary",
       published: "success",
@@ -87,7 +96,10 @@
       in_progress: "warning",
       abandoned: "secondary",
     };
-    return `<span class="badge rounded-pill text-bg-${colors[status] || "secondary"}">${escapeHtml(humanize(status))}</span>`;
+    return {
+      statusClass: colors[status] || "secondary",
+      statusText: humanize(status),
+    };
   }
 
   async function loadOverview() {
@@ -123,47 +135,38 @@
 
   function renderSurveys(result) {
     const body = $("survey-table-body");
-    body.innerHTML = result.items.map((survey) => `
-      <tr>
-        <td>
-          <div class="fw-semibold">${escapeHtml(survey.name)}</div>
-          <small class="text-secondary">${escapeHtml(survey.description || "")}</small>
-        </td>
-        <td><code>${escapeHtml(survey.code)}</code></td>
-        <td><span class="badge text-bg-light border">${escapeHtml(humanize(survey.survey_type))}</span></td>
-        <td>${statusBadge(survey.status)}</td>
-        <td>${survey.submitted_count}</td>
-        <td>
-          ${survey.completion_rate == null ? "—" : `
-            <div class="d-flex align-items-center gap-2">
-              <div class="progress survey-progress flex-grow-1"><div class="progress-bar" style="width:${Math.min(100, survey.completion_rate)}%"></div></div>
-              <small>${survey.completion_rate.toFixed(1)}%</small>
-            </div>`}
-        </td>
-        <td class="text-nowrap">${escapeHtml(formatDate(survey.updated_at))}</td>
-        <td class="survey-row-actions text-end">
-          <div class="dropdown survey-actions-dropdown">
-            <button class="btn btn-sm btn-light survey-actions-trigger dropdown-toggle" type="button"
-              data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
-              aria-expanded="false" aria-label="${escapeHtml(t("actions"))}: ${escapeHtml(survey.name)}">
-              <i class="bi bi-three-dots" aria-hidden="true"></i><span>${escapeHtml(t("actions"))}</span>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end survey-actions-menu">
-              <li><h6 class="dropdown-header">${escapeHtml(survey.name)}</h6></li>
-              <li><button class="dropdown-item" type="button" data-survey-action="view" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-view"><i class="bi bi-eye" aria-hidden="true"></i></span><span>${escapeHtml(t("viewDetails"))}</span></button></li>
-              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="edit" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-edit"><i class="bi bi-pencil-square" aria-hidden="true"></i></span><span>${escapeHtml(t("editSurveyAction"))}</span></button></li>
-              ${survey.status === "published" ? `<li><button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="${escapeHtml(survey.code)}"><span class="survey-action-icon survey-action-share"><i class="bi bi-link-45deg" aria-hidden="true"></i></span><span>${escapeHtml(t("copyPublicUrl"))}</span></button></li>` : ""}
-              ${survey.status !== "published" && survey.status !== "archived" ? `<li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="publish" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-publish"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span><span>${escapeHtml(t("publish"))}</span></button></li>` : ""}
-              <li data-survey-manage><button class="dropdown-item" type="button" data-survey-action="duplicate" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-copy"><i class="bi bi-copy" aria-hidden="true"></i></span><span>${escapeHtml(t("duplicate"))}</span></button></li>
-              <li><button class="dropdown-item" type="button" data-survey-action="raw" data-survey-id="${survey.id}"><span class="survey-action-icon survey-action-source"><i class="bi bi-filetype-md" aria-hidden="true"></i></span><span>${escapeHtml(t("viewMarkdown"))}</span></button></li>
-              ${survey.status === "published" || survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><hr class="dropdown-divider"></li>` : ""}
-              ${survey.status === "published" ? `<li data-survey-manage><button class="dropdown-item survey-action-archive" type="button" data-survey-action="archive" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-archive" aria-hidden="true"></i></span><span>${escapeHtml(t("archiveSurvey"))}</span></button></li>` : ""}
-              ${survey.status === "draft" && survey.current_version === 0 ? `<li data-survey-manage><button class="dropdown-item survey-action-delete" type="button" data-survey-action="delete" data-survey-id="${survey.id}"><span class="survey-action-icon"><i class="bi bi-trash3" aria-hidden="true"></i></span><span>${escapeHtml(t("deleteDraft"))}</span></button></li>` : ""}
-            </ul>
-          </div>
-        </td>
-      </tr>
-    `).join("");
+    body.innerHTML = render("rows", {
+      surveys: result.items.map((survey) => ({
+        id: survey.id,
+        name: survey.name,
+        description: survey.description || "",
+        code: survey.code,
+        surveyType: humanize(survey.survey_type),
+        ...statusBadgeContext(survey.status),
+        submittedCount: survey.submitted_count,
+        hasCompletionRate: survey.completion_rate != null,
+        completionRate: Math.min(100, survey.completion_rate ?? 0),
+        completionRateLabel: survey.completion_rate == null
+          ? "—"
+          : `${survey.completion_rate.toFixed(1)}%`,
+        updatedAt: formatDate(survey.updated_at),
+        canCopy: survey.status === "published",
+        canPublish: survey.status !== "published" && survey.status !== "archived",
+        canArchive: survey.status === "published",
+        canDelete: survey.status === "draft" && survey.current_version === 0,
+        showArchiveDivider: survey.status === "published"
+          || (survey.status === "draft" && survey.current_version === 0),
+        actionsLabel: t("actions"),
+        viewDetailsLabel: t("viewDetails"),
+        editSurveyLabel: t("editSurveyAction"),
+        copyPublicUrlLabel: t("copyPublicUrl"),
+        publishLabel: t("publish"),
+        duplicateLabel: t("duplicate"),
+        viewMarkdownLabel: t("viewMarkdown"),
+        archiveSurveyLabel: t("archiveSurvey"),
+        deleteDraftLabel: t("deleteDraft"),
+      })),
+    });
     LeoAdminDom.all("[data-survey-manage]", body).forEach((element) => {
       element.classList.toggle("d-none", !state.canManage);
     });
@@ -183,13 +186,13 @@
   }
 
   function renderSurveyPickers() {
-    const options = state.surveys.map((survey) =>
-      `<option value="${survey.id}">${escapeHtml(survey.name)} (${escapeHtml(survey.code)})</option>`
-    ).join("");
     ["survey-response-picker", "survey-analytics-picker"].forEach((id) => {
       const picker = $(id);
       const selected = picker.value;
-      picker.innerHTML = `<option value="">${escapeHtml(t("selectSurvey"))}</option>${options}`;
+      picker.innerHTML = render("picker-options", {
+        selectSurveyLabel: t("selectSurvey"),
+        surveys: state.surveys,
+      });
       if (state.surveys.some((survey) => survey.id === selected)) {
         picker.value = selected;
       }
@@ -278,7 +281,7 @@
     $("survey-editor-title").textContent =
       create ? t("createSurvey") : t("editSurvey");
     $("survey-editor-status").innerHTML = create
-      ? `<i class="bi bi-pencil-square me-1" aria-hidden="true"></i>${escapeHtml(t("unsavedSurveyDraft"))}`
+      ? render("editor-unsaved-status", {text: t("unsavedSurveyDraft")})
       : "";
     $("survey-editor-parse-error").textContent = "";
     $("survey-editor-code").disabled = false;
@@ -351,7 +354,10 @@
 
   async function renderEditorPreview() {
     const preview = $("survey-editor-preview");
-    preview.innerHTML = `<div class="text-secondary">${escapeHtml(t("validatingSurveyDefinition"))}</div>`;
+    preview.innerHTML = render("message", {
+      className: "text-secondary",
+      message: t("validatingSurveyDefinition"),
+    });
     try {
       const schema = await api(`${apiBase}/parse`, {
         method: "POST",
@@ -360,49 +366,46 @@
         }),
       });
       $("survey-editor-parse-error").textContent = "";
-      preview.innerHTML = `
-        <div class="card border-0 survey-preview-card">
-          <div class="card-body">
-            <h3 class="h4">${escapeHtml(schema.title)}</h3>
-            <p class="text-secondary">${escapeHtml(schema.description)}</p>
-            ${schema.sections.map((section) => `
-              <section class="mb-4">
-                <h4 class="h6 border-bottom pb-2">${escapeHtml(section.title)}</h4>
-                ${section.questions.map(renderPreviewQuestion).join("")}
-              </section>`).join("")}
-          </div>
-        </div>`;
+      preview.innerHTML = render("editor-preview", {
+        title: schema.title,
+        description: schema.description,
+        sections: schema.sections.map((section) => ({
+          title: section.title,
+          questions: section.questions.map(previewQuestionContext),
+        })),
+      });
     } catch (error) {
       $("survey-editor-parse-error").textContent = error.message;
-      preview.innerHTML = `<div class="alert alert-warning mb-0">${escapeHtml(error.message)}</div>`;
+      preview.innerHTML = render("message", {
+        className: "alert alert-warning mb-0",
+        message: error.message,
+      });
     }
   }
 
-  function renderPreviewQuestion(question) {
-    const required = question.required ? `<span class="text-danger">*</span>` : "";
-    let control = "";
-    if (question.type === "textarea") {
-      control = `<textarea class="form-control" rows="3" placeholder="${escapeHtml(question.placeholder)}" disabled></textarea>`;
-    } else if (question.type === "checkbox" || question.type === "radio") {
-      control = question.options.map((option) => `
-        <div class="form-check">
-          <input class="form-check-input" type="${question.type}" disabled>
-          <label class="form-check-label">${escapeHtml(option)}</label>
-        </div>`).join("");
-    } else if (question.type === "select") {
-      control = `<select class="form-select" disabled><option>${escapeHtml(t("selectOptionShort"))}</option>${question.options.map((option) => `<option>${escapeHtml(option)}</option>`).join("")}</select>`;
-    } else {
-      const type = ["email", "tel", "number"].includes(question.type)
+  function previewQuestionContext(question) {
+    const isChoice = ["checkbox", "radio"].includes(question.type);
+    return {
+      label: question.label,
+      required: question.required,
+      type: question.type,
+      placeholder: question.placeholder || "",
+      helpText: question.help_text || "",
+      options: question.options || [],
+      isTextarea: question.type === "textarea",
+      isChoice,
+      isSelect: question.type === "select",
+      isInput: !["textarea", "select"].includes(question.type) && !isChoice,
+      inputType: ["email", "tel", "number"].includes(question.type)
         ? question.type
-        : "text";
-      control = `<input class="form-control" type="${type}" placeholder="${escapeHtml(question.placeholder)}" disabled>`;
-    }
-    return `<div class="mb-3"><label class="form-label fw-semibold">${escapeHtml(question.label)} ${required}</label>${control}${question.help_text ? `<div class="form-text">${escapeHtml(question.help_text)}</div>` : ""}</div>`;
+        : "text",
+      selectOptionLabel: t("selectOptionShort"),
+    };
   }
 
   async function openRawMarkdown(surveyId) {
     const markdown = await api(`${apiBase}/${surveyId}/markdown`, {}, "text");
-    $("survey-response-detail").innerHTML = `<pre class="survey-raw-view">${escapeHtml(markdown)}</pre>`;
+    $("survey-response-detail").innerHTML = render("raw", {content: markdown});
     LeoAdminDom.all("[data-survey-response-mode]", $("survey-response-modal")).forEach((button) => button.classList.add("d-none"));
     bootstrap.Modal.getOrCreateInstance($("survey-response-modal")).show();
   }
@@ -417,17 +420,19 @@
     }
     const result = await api(`${apiBase}/${surveyId}/responses?page_size=50`);
     state.selectedSurvey = surveyId;
-    $("survey-responses-body").innerHTML = result.items.map((response) => `
-      <tr>
-        <td><code>${escapeHtml(response.response_code)}</code></td>
-        <td>${escapeHtml(response.respondent_name || "—")}</td>
-        <td>${escapeHtml(response.respondent_email || "—")}</td>
-        <td>${statusBadge(response.status)}</td>
-        <td>${escapeHtml(formatDate(response.started_at))}</td>
-        <td>${escapeHtml(formatDate(response.submitted_at))}</td>
-        <td>${formatDuration(response.duration_seconds)}</td>
-        <td><button class="btn btn-sm btn-outline-primary" data-response-id="${response.id}" type="button">${escapeHtml(t("viewRaw"))}</button></td>
-      </tr>`).join("");
+    $("survey-responses-body").innerHTML = render("response-rows", {
+      responses: result.items.map((response) => ({
+        id: response.id,
+        responseCode: response.response_code,
+        respondentName: response.respondent_name || "—",
+        respondentEmail: response.respondent_email || "—",
+        ...statusBadgeContext(response.status),
+        startedAt: formatDate(response.started_at),
+        submittedAt: formatDate(response.submitted_at),
+        duration: formatDuration(response.duration_seconds),
+        viewRawLabel: t("viewRaw"),
+      })),
+    });
     $("survey-responses-empty").classList.toggle("d-none", result.items.length > 0);
     if (!result.items.length) {
       $("survey-responses-empty").textContent = t("noSurveyResponses");
@@ -465,7 +470,9 @@
       const raw = await api(
         `${apiBase}/${state.selectedSurvey}/responses/${response.id}/raw`
       );
-      detail.innerHTML = `<pre class="survey-raw-view">${escapeHtml(JSON.stringify(raw, null, 2))}</pre>`;
+      detail.innerHTML = render("raw", {
+        content: JSON.stringify(raw, null, 2),
+      });
       return;
     }
     if (mode === "markdown") {
@@ -474,7 +481,7 @@
         {},
         "text"
       );
-      detail.innerHTML = `<pre class="survey-raw-view">${escapeHtml(markdown)}</pre>`;
+      detail.innerHTML = render("raw", {content: markdown});
       return;
     }
     const questions = response.schema_json.sections.flatMap((section) =>
@@ -483,18 +490,22 @@
         section: section.title,
       }))
     );
-    detail.innerHTML = `
-      <div class="d-flex flex-wrap gap-3 mb-3">
-        <span>${statusBadge(response.status)}</span>
-        <span class="text-secondary">${escapeHtml(t("version"))} ${response.survey_version}</span>
-        <span class="text-secondary">${escapeHtml(response.response_code)}</span>
-      </div>
-      <div class="table-responsive"><table class="table"><thead><tr><th>${escapeHtml(t("question"))}</th><th>${escapeHtml(t("answer"))}</th></tr></thead><tbody>
-        ${questions.map((question) => {
-          const answer = response.answers_jsonb?.[question.id];
-          return `<tr><td><div class="fw-semibold">${escapeHtml(question.label)}</div><small class="text-secondary">${escapeHtml(question.section)}</small></td><td>${escapeHtml(Array.isArray(answer) ? answer.join(", ") : answer ?? "—")}</td></tr>`;
-        }).join("")}
-      </tbody></table></div>`;
+    detail.innerHTML = render("response-detail", {
+      ...statusBadgeContext(response.status),
+      versionLabel: t("version"),
+      surveyVersion: response.survey_version,
+      responseCode: response.response_code,
+      questionLabel: t("question"),
+      answerLabel: t("answer"),
+      questions: questions.map((question) => {
+        const answer = response.answers_jsonb?.[question.id];
+        return {
+          label: question.label,
+          section: question.section,
+          answer: Array.isArray(answer) ? answer.join(", ") : answer ?? "—",
+        };
+      }),
+    });
   }
 
   async function loadAnalytics() {
@@ -508,28 +519,46 @@
       api(`${apiBase}/${surveyId}/report`),
       api(`${apiBase}/${surveyId}/report/questions`),
     ]);
-    $("survey-analytics-summary").innerHTML = [
-      [t("surveyTotalSessions"), summary.total_sessions],
-      [t("surveySubmittedCount"), summary.submitted_responses],
-      [t("surveyCompletion"), summary.completion_rate == null ? "—" : `${summary.completion_rate.toFixed(1)}%`],
-      [t("surveyAverageCompletion"), formatDuration(summary.average_completion_seconds)],
-    ].map(([label, value]) => `
-      <div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body"><div class="small text-secondary">${label}</div><div class="h3 mb-0 mt-2">${value}</div></div></div></div>`
-    ).join("");
-    $("survey-question-analytics").innerHTML = questions.items.map((question) => `
-      <div class="col-12 col-xl-6">
-        <div class="card h-100"><div class="card-body">
-          <div class="small text-primary fw-semibold">${escapeHtml(question.id)} · ${escapeHtml(question.type)}</div>
-          <h3 class="h6 mt-1">${escapeHtml(question.label)}</h3>
-          ${question.distribution ? question.distribution.map((item) => `
-            <div class="mb-2">
-              <div class="d-flex justify-content-between gap-2 small"><span>${escapeHtml(item.option)}</span><span>${item.count} (${item.percentage.toFixed(1)}%)</span></div>
-              <div class="progress survey-progress"><div class="progress-bar" style="width:${item.percentage}%"></div></div>
-            </div>`).join("") : `
-              <p class="text-secondary mb-1">${escapeHtml(t("surveyQuestionResponses", {count: question.response_count || 0}))}</p>
-              ${question.type === "number" ? `<div class="small">${escapeHtml(t("surveyQuestionAverage", {average: question.average ?? "—", minimum: question.minimum ?? "—", maximum: question.maximum ?? "—"}))}</div>` : ""}`}
-        </div></div>
-      </div>`).join("");
+    $("survey-analytics-summary").innerHTML = render("analytics-summary", {
+      metrics: [
+        {label: t("surveyTotalSessions"), value: summary.total_sessions},
+        {label: t("surveySubmittedCount"), value: summary.submitted_responses},
+        {
+          label: t("surveyCompletion"),
+          value: summary.completion_rate == null
+            ? "—"
+            : `${summary.completion_rate.toFixed(1)}%`,
+        },
+        {
+          label: t("surveyAverageCompletion"),
+          value: formatDuration(summary.average_completion_seconds),
+        },
+      ],
+    });
+    $("survey-question-analytics").innerHTML = render("question-analytics", {
+      questions: questions.items.map((question) => ({
+        id: question.id,
+        type: question.type,
+        label: question.label,
+        hasDistribution: Boolean(question.distribution),
+        distribution: (question.distribution || []).map((item) => ({
+          option: item.option,
+          count: item.count,
+          percentage: item.percentage,
+          percentageLabel: `${item.percentage.toFixed(1)}%`,
+        })),
+        responseCountLabel: t("surveyQuestionResponses", {
+          count: question.response_count || 0,
+        }),
+        averageLabel: question.type === "number"
+          ? t("surveyQuestionAverage", {
+              average: question.average ?? "—",
+              minimum: question.minimum ?? "—",
+              maximum: question.maximum ?? "—",
+            })
+          : "",
+      })),
+    });
   }
 
   function activateTab(name) {

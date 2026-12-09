@@ -221,6 +221,16 @@
       const canManageCurrentView = () =>
         effectivePermissions()[state.view]?.manage === true;
       const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
+      const dashboardTemplates = new Map();
+      const dashboardTemplate = (name) => {
+        if (dashboardTemplates.has(name)) return dashboardTemplates.get(name);
+        if (!window.Handlebars) throw new Error("Handlebars is unavailable.");
+        const compiled = window.Handlebars.templates?.[`dashboard-template-${name}`];
+        if (!compiled) throw new Error(`Missing dashboard template: ${name}`);
+        dashboardTemplates.set(name, compiled);
+        return compiled;
+      };
+      const render = (name, context = {}) => dashboardTemplate(name)(context);
       const {
         escapeHtml,
         locale,
@@ -423,7 +433,8 @@
         table.classList.add("d-none");
         try {
           state.users = await api("/api/v1/dashboard-users");
-          $("user-management-body").innerHTML = state.users.map(user => {
+          $("user-management-body").innerHTML = render("user-management-rows", {
+            users: state.users.map(user => {
             const initials = user.display_name
               .split(/\s+/)
               .filter(Boolean)
@@ -431,33 +442,20 @@
               .map(part => part[0])
               .join("")
               .toUpperCase();
-            return `
-            <tr>
-              <td>
-                <div class="user-management-person">
-                  <span class="user-management-avatar" aria-hidden="true">${escapeHtml(initials || "—")}</span>
-                  <div class="min-w-0">
-                    <strong>${escapeHtml(user.display_name)}</strong>
-                    <div class="small text-secondary text-truncate">${escapeHtml(user.email)}</div>
-                  </div>
-                </div>
-              </td>
-              <td><span class="user-management-username"><i class="bi bi-at" aria-hidden="true"></i>${escapeHtml(user.username)}</span></td>
-              <td><span class="badge user-management-role"><i class="bi bi-person-badge me-1" aria-hidden="true"></i>${escapeHtml(user.role)}</span></td>
-              <td>
-                <span class="badge ${user.is_active ? "text-bg-success" : "text-bg-secondary"}">
-                  <i class="bi ${user.is_active ? "bi-check-circle" : "bi-dash-circle"} me-1" aria-hidden="true"></i>
-                  ${escapeHtml(t(user.is_active ? "active" : "inactive"))}
-                </span>
-              </td>
-              <td class="text-end">
-                <button class="btn btn-sm btn-outline-secondary user-management-edit" type="button"
-                  data-edit-dashboard-user="${user.id}" title="${escapeHtml(t("editUser"))}">
-                  <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>${escapeHtml(t("editUser"))}
-                </button>
-              </td>
-            </tr>`;
-          }).join("");
+            return {
+              id: user.id,
+              initials: initials || "—",
+              displayName: user.display_name,
+              email: user.email,
+              username: user.username,
+              role: user.role,
+              statusClass: user.is_active ? "text-bg-success" : "text-bg-secondary",
+              statusIcon: user.is_active ? "bi-check-circle" : "bi-dash-circle",
+              statusLabel: t(user.is_active ? "active" : "inactive"),
+              editLabel: t("editUser"),
+            };
+          })
+          });
           table.classList.remove("d-none");
           status.classList.add("d-none");
           LeoAdminDom.all("[data-edit-dashboard-user]", $("user-management-body"))
@@ -490,40 +488,25 @@
         const normalized = Object.keys(permissions || {}).length
           ? permissions
           : rolePermissionPreset($("dashboard-user-role").value);
-        $("dashboard-user-permissions").innerHTML = permissionEntities.map(
-          ([entity, labelKey, icon]) => {
+        $("dashboard-user-permissions").innerHTML = render("permission-rows", {
+          permissions: permissionEntities.map(([entity, labelKey, icon]) => {
             const actions = normalized[entity] || {view: false, manage: false};
             const manageSupported = [
               "legal-entities", "projects", "units", "opportunities",
               "customer-profiles", "knowledge-sources", "user-management"
             ].includes(entity);
-            return `
-              <tr>
-                <td>
-                  <div class="permission-entity">
-                    <span class="permission-entity-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-                    <span>${escapeHtml(t(labelKey))}</span>
-                  </div>
-                </td>
-                <td class="text-center">
-                  <div class="form-check form-switch permission-switch">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                      data-permission-view="${entity}" ${actions.view ? "checked" : ""}
-                      aria-label="${escapeHtml(`${t("viewAccess")}: ${t(labelKey)}`)}">
-                  </div>
-                </td>
-                <td class="text-center">
-                  <div class="form-check form-switch permission-switch">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                      data-permission-manage="${entity}"
-                      ${actions.manage ? "checked" : ""}
-                      ${manageSupported ? "" : "disabled"}
-                      aria-label="${escapeHtml(`${t("manageAccess")}: ${t(labelKey)}`)}">
-                  </div>
-                </td>
-              </tr>`;
-          }
-        ).join("");
+            return {
+              entity,
+              label: t(labelKey),
+              icon,
+              view: actions.view,
+              manage: actions.manage,
+              manageSupported,
+              viewLabel: `${t("viewAccess")}: ${t(labelKey)}`,
+              manageLabel: `${t("manageAccess")}: ${t(labelKey)}`,
+            };
+          })
+        });
         LeoAdminDom.all("[data-permission-view]", $("dashboard-user-permissions"))
           .forEach(viewCheckbox => {
             viewCheckbox.addEventListener("change", () => {
@@ -607,7 +590,11 @@
       }
       function chip(value, tone) {
         const icon = statusIcon(value);
-        return `<span class="badge rounded-pill ${tone || "text-bg-light"} border fw-normal status-icon"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(humanize(value))}</span>`;
+        return render("status-chip", {
+          tone: tone || "text-bg-light",
+          icon,
+          label: humanize(value),
+        });
       }
       function statusIcon(value) {
         if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "bi-check-circle-fill";
@@ -637,14 +624,14 @@
           ["customer-profiles", "bi-people", data.counts.customer_profiles, t("totalProfiles"), t("customerIntelligence"), "violet"],
           ["surveys", "bi-ui-checks-grid", data.counts.surveys, t("totalSurveys"), t("publishedAndDraftSurveys"), "cyan"]
         ].filter(([view]) => canAccessView(view));
-        $("stat-cards").innerHTML = stats.map(([view, icon, rawValue, label, meta, tone]) => `
-          <button class="overview-stat-card overview-stat-${tone}" type="button" data-go-view="${view}">
-            <span class="overview-stat-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-            <span class="overview-stat-value">${compactNumber(rawValue)}</span>
-            <span class="overview-stat-label">${escapeHtml(label)}</span>
-            <span class="overview-stat-meta">${escapeHtml(meta || t("openWorkspace"))}</span>
-            <i class="bi bi-arrow-up-right overview-stat-arrow" aria-hidden="true"></i>
-          </button>`).join("");
+        $("stat-cards").innerHTML = render("overview-stats", {
+          stats: stats.map(([view, icon, rawValue, label, meta, tone]) => ({
+            view, icon, tone,
+            value: compactNumber(rawValue),
+            label,
+            meta: meta || t("openWorkspace"),
+          })),
+        });
         const sourceTotal = data.counts.knowledge_sources || 0;
         const indexed = data.governance.ingestion.active || 0;
         const processing = (data.governance.ingestion.pending || 0)
@@ -666,56 +653,57 @@
             chunks: compactNumber(data.counts.knowledge_chunks),
           }),"analytics",indexedRate]
         ].filter(([view]) => canAccessView(view));
-        $("core-data-cards").innerHTML = modules.map(([view,icon,title,desc,meta,variant,rate]) => `
-          <button class="overview-module-card ${variant ? `overview-module-${variant}` : ""}" type="button" data-go-view="${view}">
-            <span class="module-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-            <span class="overview-module-card-body">
-              <span class="overview-module-title"><span>${escapeHtml(title)}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
-              <span class="overview-module-description">${escapeHtml(desc)}</span>
-              <span class="overview-module-footer">
-                <span class="overview-module-meta">${escapeHtml(meta)}</span>
-                ${variant === "analytics"
-                  ? `<span class="overview-module-rate">${compactNumber(rate)}%</span>`
-                  : `<i class="bi bi-chevron-right" aria-hidden="true"></i>`}
-              </span>
-              ${variant === "analytics" ? `<span class="overview-module-progress" aria-label="${escapeHtml(t("indexedSourceRate", {rate}))}"><span class="${widthClass(rate)}"></span></span>` : ""}
-            </span>
-          </button>`).join("");
-        $("governance-health").innerHTML = `
-          <div class="governance-health-heading">
-            <span class="governance-health-score">
-              <i class="bi bi-search-heart" aria-hidden="true"></i>
-              <span>
-                <small>${escapeHtml(t("searchIndexHealth"))}</small>
-                <strong>${indexedRate}%</strong>
-              </span>
-            </span>
-            <span class="governance-health-status ${indexedRate === 100 ? "is-complete" : failed ? "is-attention" : "is-progress"}">
-              ${escapeHtml(t(indexedRate === 100 ? "indexHealthy" : failed ? "indexNeedsAttention" : "indexUpdating"))}
-            </span>
-          </div>
-          <div class="governance-health-track ${indexedRate === 100 ? "is-complete" : ""}" aria-label="${escapeHtml(t("indexedSourceRate", {rate: indexedRate}))}" role="img">
-            <span class="governance-health-ready ${widthClass(indexedRate)}"></span>
-            <span class="governance-health-processing ${widthClass(processingRate)}"></span>
-            <span class="governance-health-failed ${widthClass(failedRate)}"></span>
-          </div>
-          <div class="governance-health-legend">
-            <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i><span>${escapeHtml(t("indexedSources"))}</span><strong>${compactNumber(indexed)}</strong></span>
-            <span><i class="bi bi-circle-fill text-warning" aria-hidden="true"></i><span>${escapeHtml(t("indexingInProgress"))}</span><strong>${compactNumber(processing)}</strong></span>
-            <span><i class="bi bi-circle-fill text-danger" aria-hidden="true"></i><span>${escapeHtml(t("needsAttention"))}</span><strong>${compactNumber(failed)}</strong></span>
-          </div>`;
-        $("governance-totals").innerHTML = [
+        $("core-data-cards").innerHTML = render("overview-modules", {
+          modules: modules.map(([view,icon,title,description,meta,variant,rate]) => ({
+            view,
+            icon,
+            title,
+            description,
+            meta,
+            variantClass: variant ? `overview-module-${variant}` : "",
+            analytics: variant === "analytics",
+            rateLabel: `${compactNumber(rate)}%`,
+            rateAria: t("indexedSourceRate", {rate}),
+            widthClass: widthClass(rate || 0),
+          })),
+        });
+        $("governance-health").innerHTML = render("governance-health", {
+          heading: t("searchIndexHealth"),
+          indexedRate,
+          statusClass: indexedRate === 100 ? "is-complete" : failed ? "is-attention" : "is-progress",
+          statusLabel: t(indexedRate === 100 ? "indexHealthy" : failed ? "indexNeedsAttention" : "indexUpdating"),
+          trackClass: indexedRate === 100 ? "is-complete" : "",
+          indexedAria: t("indexedSourceRate", {rate: indexedRate}),
+          indexedWidthClass: widthClass(indexedRate),
+          processingWidthClass: widthClass(processingRate),
+          failedWidthClass: widthClass(failedRate),
+          indexedLabel: t("indexedSources"),
+          processingLabel: t("indexingInProgress"),
+          failedLabel: t("needsAttention"),
+          indexed: compactNumber(indexed),
+          processing: compactNumber(processing),
+          failed: compactNumber(failed),
+        });
+        const governanceTotals = [
           [t("sources"),data.counts.knowledge_sources,"blue","bi-book"],
           [t("chunks"),data.counts.knowledge_chunks,"blue","bi-collection"]
-        ].map(([label,value,tone,icon]) => `<div class="governance-summary-card" data-tone="${tone}">
-          <i class="bi ${icon}" aria-hidden="true"></i><strong>${compactNumber(value)}</strong><small>${escapeHtml(label)}</small>
-        </div>`).join("");
-        const row = (label, icon, values) => `
-          <div class="governance-row">
-            <div class="governance-label fw-semibold small"><i class="bi ${icon} me-1 text-secondary" aria-hidden="true"></i>${label}</div>
-            <div class="d-flex flex-wrap gap-1">${values.map(([value,count,filter,tone]) => `<button class="status-chip" data-go-filter="${filter}" data-tone="${tone}" type="button"><i class="bi ${statusIcon(value)}" aria-hidden="true"></i>${escapeHtml(humanize(value))} <strong>${compactNumber(count)}</strong></button>`).join("")}</div>
-            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
-          </div>`;
+        ];
+        $("governance-totals").innerHTML = render("governance-totals", {
+          totals: governanceTotals.map(([label,value,tone,icon]) => ({
+            label, tone, icon, value: compactNumber(value),
+          })),
+        });
+        const row = (label, icon, values) => render("governance-row", {
+          label,
+          icon,
+          values: values.map(([value,count,filter,tone]) => ({
+            icon: statusIcon(value),
+            label: humanize(value),
+            count: compactNumber(count),
+            filter,
+            tone,
+          })),
+        });
         const dimension = (bucket, keys, name) => keys.map(key => [key, bucket[key] || 0, `${name}:${key}`, statusTone(key)]);
         $("governance-rows").innerHTML =
           row(t("visibility"),"bi-eye",dimension(data.governance.visibility,["internal","partner","public"],"visibility_scope")) +
@@ -727,14 +715,20 @@
             [t("citations"),data.governance.with_citations,"quality:citations","blue"],
             [t("auditTrail"),data.governance.with_audit,"quality:audit","green"]
           ]);
-        $("recent-activity").innerHTML = data.recent_activity.length ? data.recent_activity.map(item => `
-          <div class="activity-item d-flex gap-3 align-items-start">
-            <i class="bi bi-check-circle-fill text-success mt-1" aria-hidden="true"></i>
-            <div class="min-w-0">
-              <div class="small"><strong>${escapeHtml(item.actor_subject)}</strong> · ${escapeHtml(humanize(item.action))}</div>
-              <div class="small text-secondary text-truncate">${escapeHtml(humanize(item.entity_type))} · ${formatDate(item.occurred_at)}</div>
-            </div>
-          </div>`).join("") : `<div class="py-4 text-center text-secondary"><i class="bi bi-clock d-block fs-3 mb-2" aria-hidden="true"></i>${escapeHtml(t("noAuditActivity"))}</div>`;
+        $("recent-activity").innerHTML = data.recent_activity.length
+          ? render("recent-activity", {
+              items: data.recent_activity.map(item => ({
+                actor: item.actor_subject,
+                action: humanize(item.action),
+                entityType: humanize(item.entity_type),
+                date: formatDate(item.occurred_at),
+              })),
+            })
+          : render("empty-icon", {
+              className: "py-4 text-center text-secondary",
+              icon: "bi-clock d-block fs-3 mb-2",
+              text: t("noAuditActivity"),
+            });
         bindViewActions();
         applyRoleAccess();
         $("overview-loading").classList.add("d-none");
@@ -751,22 +745,30 @@
         }
         catch (error) {
           showError(t("unableOverview", {message: error.message}));
-          $("overview-loading").innerHTML = `<div class="alert alert-warning m-4">${escapeHtml(t("noTenantData", {message: error.message}))}</div>`;
+          $("overview-loading").innerHTML = render("alert", {
+            className: "alert-warning m-4",
+            icon: "bi-exclamation-circle me-1",
+            message: t("noTenantData", {message: error.message}),
+          });
         }
       }
 
       function renderFilterControls(config) {
-        $("list-filter-controls").innerHTML = config.filters.map(([key,labelKey,options]) => `
-          <div class="record-list-filter">
-            <i class="bi ${filterIcon(key)}" aria-hidden="true"></i>
-            <label class="visually-hidden" for="filter-${key}">${escapeHtml(t(labelKey))}</label>
-            <select id="filter-${key}" class="form-select" name="${escapeHtml(key)}" aria-label="${escapeHtml(t(labelKey))}">
-              <option value="">${escapeHtml(state.view === "work-runs" && key === "status"
-                ? t("allStatuses")
-                : t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}))}</option>
-              ${options.map(v => `<option value="${escapeHtml(v)}" ${state.filters[key] === v || state.quickFilters[key] === v ? "selected" : ""}>${escapeHtml(humanize(v))}</option>`).join("")}
-            </select>
-          </div>`).join("");
+        $("list-filter-controls").innerHTML = render("filter-controls", {
+          filters: config.filters.map(([key,labelKey,options]) => ({
+            key,
+            icon: filterIcon(key),
+            label: t(labelKey),
+            allLabel: state.view === "work-runs" && key === "status"
+              ? t("allStatuses")
+              : t("allFilters", {label: t(labelKey).toLocaleLowerCase(locale())}),
+            options: options.map(value => ({
+              value,
+              label: humanize(value),
+              selected: state.filters[key] === value || state.quickFilters[key] === value,
+            })),
+          })),
+        });
       }
       function renderKnowledgeSourceSummary(data) {
         const ingestion = data.governance?.ingestion || {};
@@ -779,22 +781,17 @@
           {status: null, icon: "bi-grid-3x3-gap", tone: "violet", label: t("indexedChunks"), value: data.counts.knowledge_chunks},
         ];
         const container = $("knowledge-source-metrics");
-        container.innerHTML = metrics.map(metric => {
+        container.innerHTML = render("knowledge-source-metrics", {
+          metrics: metrics.map(metric => {
           const value = compactNumber(metric.value || 0);
-          const content = `
-            <span class="knowledge-source-metric-icon"><i class="bi ${metric.icon}" aria-hidden="true"></i></span>
-            <span class="knowledge-source-metric-copy">
-              <strong>${value}</strong>
-              <small>${escapeHtml(metric.label)}</small>
-            </span>`;
-          return metric.status === null
-            ? `<div class="knowledge-source-metric" data-tone="${metric.tone}">${content}</div>`
-            : `<button class="knowledge-source-metric" data-tone="${metric.tone}" type="button"
-                data-knowledge-status="${metric.status}"
-                aria-label="${escapeHtml(t("filterKnowledgeSources", {label: metric.label, count: value}))}">
-                ${content}<i class="bi bi-arrow-up-right knowledge-source-metric-arrow" aria-hidden="true"></i>
-              </button>`;
-        }).join("");
+          return {
+            ...metric,
+            button: metric.status !== null,
+            value,
+            ariaLabel: t("filterKnowledgeSources", {label: metric.label, count: value}),
+          };
+        })
+        });
         LeoAdminDom.all("[data-knowledge-status]", container).forEach(button => {
           button.addEventListener("click", () => {
             state.page = 1;
@@ -829,11 +826,11 @@
         } catch (error) {
           if (state.view !== "knowledge-sources") return;
           workspace.setAttribute("aria-busy", "false");
-          $("knowledge-source-metrics").innerHTML = `
-            <div class="alert alert-warning mb-0 knowledge-source-metrics-error" role="alert">
-              <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>
-              ${escapeHtml(t("knowledgeMetricsUnavailable", {message: error.message}))}
-            </div>`;
+          $("knowledge-source-metrics").innerHTML = render("alert", {
+            className: "alert-warning mb-0 knowledge-source-metrics-error",
+            icon: "bi-exclamation-circle me-1",
+            message: t("knowledgeMetricsUnavailable", {message: error.message}),
+          });
         }
       }
       function renderProcessingJobSummary(result) {
@@ -856,16 +853,16 @@
           {status: "completed", icon: "bi-check-circle", tone: "green", label: t("completedJobs"), value: counts.completed},
           {status: "failed", icon: "bi-exclamation-triangle", tone: "red", label: t("failedJobs"), value: counts.failed},
         ];
-        $("processing-job-metrics").innerHTML = metrics.map(metric => `
-          <button class="processing-job-metric" data-tone="${metric.tone}" type="button"
-            data-processing-status="${metric.status}"
-            aria-label="${escapeHtml(t("filterProcessingJobs", {label: metric.label, count: compactNumber(metric.value)}))}">
-            <span class="processing-job-metric-icon"><i class="bi ${metric.icon}" aria-hidden="true"></i></span>
-            <span class="processing-job-metric-copy">
-              <strong>${compactNumber(metric.value)}</strong>
-              <small>${escapeHtml(metric.label)}</small>
-            </span>
-          </button>`).join("");
+        $("processing-job-metrics").innerHTML = render("processing-job-metrics", {
+          metrics: metrics.map(metric => ({
+            ...metric,
+            value: compactNumber(metric.value),
+            ariaLabel: t("filterProcessingJobs", {
+              label: metric.label,
+              count: compactNumber(metric.value),
+            }),
+          })),
+        });
         LeoAdminDom.all("[data-processing-status]", $("processing-job-metrics")).forEach(button => {
           button.addEventListener("click", () => {
             state.page = 1;
@@ -892,11 +889,11 @@
         } catch (error) {
           if (state.view !== "work-runs") return;
           workspace.setAttribute("aria-busy", "false");
-          $("processing-job-metrics").innerHTML = `
-            <div class="alert alert-warning mb-0" role="alert">
-              <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>
-              ${escapeHtml(t("processingMetricsUnavailable", {message: error.message}))}
-            </div>`;
+          $("processing-job-metrics").innerHTML = render("alert", {
+            className: "alert-warning mb-0",
+            icon: "bi-exclamation-circle me-1",
+            message: t("processingMetricsUnavailable", {message: error.message}),
+          });
         }
       }
       function filterIcon(key) {
@@ -930,27 +927,32 @@
         } else if (state.view === "units") {
           secondary = unitProjectLabel(record);
         }
-        return `
-          <button class="record-identity" type="button" data-record-index="${index}"
-            aria-label="${escapeHtml(t("viewRecord", {record: value || t("record")}))}">
-            ${recordImage(record)
-              ? `<span class="record-avatar record-avatar-image"><img src="${escapeHtml(recordImage(record))}" alt="" loading="lazy"></span>`
-              : `<span class="record-avatar"><i class="bi ${config.icon || "bi-file-earmark-text"}" aria-hidden="true"></i></span>`}
-            <span class="min-w-0">
-              <strong>${escapeHtml(value == null || value === "" ? "—" : value)}</strong>
-              <small>${escapeHtml(secondary == null || secondary === "" ? moduleTitle(config) : secondary)}</small>
-            </span>
-          </button>`;
+        return render("record-identity", {
+          index,
+          image: recordImage(record),
+          icon: config.icon || "bi-file-earmark-text",
+          ariaLabel: t("viewRecord", {record: value || t("record")}),
+          primary: value == null || value === "" ? "—" : value,
+          secondary: secondary == null || secondary === "" ? moduleTitle(config) : secondary,
+        });
       }
       function cellValue(key, value) {
         if (key.endsWith("_at") || key === "occurred_at") return escapeHtml(formatDate(value));
         if (key.includes("status") || key === "status") return chip(value);
         if (typeof value === "boolean") return escapeHtml(humanize(String(value)));
         if (typeof value === "number" || ["value","asking_price"].includes(key)) return escapeHtml(compactNumber(value));
-        if (Array.isArray(value)) return `<span class="badge text-bg-light border"><i class="bi bi-list-ul me-1" aria-hidden="true"></i>${compactNumber(value.length)} ${escapeHtml(t("items"))}</span>`;
+        if (Array.isArray(value)) return render("count-badge", {
+          icon: "bi-list-ul me-1",
+          count: compactNumber(value.length),
+          label: t("items"),
+        });
         if (value && typeof value === "object") {
           const count = Object.keys(value).length;
-          return `<span class="badge text-bg-light border"><i class="bi bi-layout-text-window-reverse me-1" aria-hidden="true"></i>${compactNumber(count)} ${escapeHtml(t("fields"))}</span>`;
+          return render("count-badge", {
+            icon: "bi-layout-text-window-reverse me-1",
+            count: compactNumber(count),
+            label: t("fields"),
+          });
         }
         return escapeHtml(value == null || value === "" ? "—" : value);
       }
@@ -979,27 +981,51 @@
           withdrawn: ["unitStatus_withdrawn", "bi-arrow-counterclockwise"],
         };
         const [labelKey, icon] = labels[value] || [value, "bi-circle"];
-        return `<span class="unit-status-chip unit-status-${escapeHtml(value || "draft")}"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(t(labelKey))}</span>`;
+        return render("unit-status-chip", {
+          status: value || "draft",
+          icon,
+          label: t(labelKey),
+        });
       }
       function unitCellValue(key, value, record) {
         if (key === "project_id") {
-          return `<span class="unit-project-name">${escapeHtml(unitProjectLabel(record))}</span>`;
+          return render("unit-value", {
+            className: "unit-project-name",
+            value: unitProjectLabel(record),
+          });
         }
         if (key === "unit_type") {
-          return `<span class="unit-type-label">${escapeHtml(unitChoiceLabel("unit_type", value))}</span>`;
+          return render("unit-value", {
+            className: "unit-type-label",
+            value: unitChoiceLabel("unit_type", value),
+          });
         }
         if (key === "inventory_status") return unitInventoryStatusChip(value);
         if (key === "list_price") {
-          return `<span class="unit-price">${escapeHtml(formatMoney(value, record.currency || "VND"))}</span>`;
+          return render("unit-value", {
+            className: "unit-price",
+            value: formatMoney(value, record.currency || "VND"),
+          });
         }
         if (key === "status_as_of") {
-          return `<span class="unit-status-date"><i class="bi bi-calendar3" aria-hidden="true"></i>${escapeHtml(formatDate(value))}</span>`;
+          return render("unit-value", {
+            className: "unit-status-date",
+            icon: "bi-calendar3",
+            value: formatDate(value),
+          });
         }
         if (key === "version") {
-          return `<span class="unit-version"><i class="bi bi-layers" aria-hidden="true"></i>${escapeHtml(value ?? 1)}</span>`;
+          return render("unit-value", {
+            className: "unit-version",
+            icon: "bi-layers",
+            value: value ?? 1,
+          });
         }
         if (key === "block_code") {
-          return `<span class="unit-block-code">${escapeHtml(value || "—")}</span>`;
+          return render("unit-value", {
+            className: "unit-block-code",
+            value: value || "—",
+          });
         }
         return cellValue(key, value);
       }
@@ -1133,15 +1159,13 @@
             ? new Date().toISOString()
             : defaultValue;
         const label = t(labelKey);
-        const requiredAttribute = required ? "required" : "";
         if (type === "boolean") {
-          return `<div class="col-md-6">
-            <div class="data-form-check form-check form-switch">
-              <input id="${id}" class="form-check-input" name="${key}" type="checkbox"
-                role="switch" ${Boolean(current) ? "checked" : ""}>
-              <label class="form-check-label" for="${id}">${escapeHtml(label)}</label>
-            </div>
-          </div>`;
+          return render("form-boolean-field", {
+            id,
+            name: key,
+            checked: Boolean(current),
+            label,
+          });
         }
         let control;
         if (type === "select") {
@@ -1153,62 +1177,105 @@
             const translated = t(translationKey);
             return translated === translationKey ? humanize(choice) : translated;
           };
-          const renderChoice = choice =>
-            `<option value="${escapeHtml(choice)}" ${String(current ?? "") === choice ? "selected" : ""}>${escapeHtml(optionLabel(choice))}</option>`;
+          const renderChoice = values => render("select-options", {
+            options: values.map(choice => ({
+              value: choice,
+              label: optionLabel(choice),
+              selected: String(current ?? "") === choice,
+            })),
+          });
           const options = key === "unit_type"
-            ? [
+            ? render("select-optgroups", {groups: [
                 ["residentialUnits", ["apartment", "studio", "serviced_apartment", "duplex", "penthouse", "condotel", "townhouse", "semi_detached_house", "villa", "shophouse"]],
                 ["commercialUnits", ["office", "retail_space", "restaurant"]],
                 ["hospitalityIndustrialUnits", ["hotel_room", "warehouse", "factory"]],
                 ["landUnits", ["land_plot"]],
-              ].map(([groupKey, groupChoices]) =>
-                `<optgroup label="${escapeHtml(t(groupKey))}">${groupChoices.filter(choice => choices.includes(choice)).map(renderChoice).join("")}</optgroup>`
-              ).join("")
-            : choices.map(renderChoice).join("");
-          control = `<select id="${id}" class="form-select" name="${key}" ${requiredAttribute}>
-            ${required ? "" : `<option value="">${escapeHtml(t("notSet"))}</option>`}
-            ${hasLegacyValue
-              ? `<option value="${escapeHtml(current)}" selected>${escapeHtml(optionLabel(current))} (${escapeHtml(t("existingValue"))})</option>`
-              : ""}
-            ${options}
-          </select>`;
+              ].map(([groupKey, groupChoices]) => ({
+                label: t(groupKey),
+                options: renderChoice(groupChoices.filter(choice => choices.includes(choice))),
+              }))})
+            : renderChoice(choices);
+          control = render("form-select", {
+            id,
+            name: key,
+            required,
+            showEmpty: false,
+            notSetLabel: t("notSet"),
+            legacy: hasLegacyValue,
+            legacyValue: current,
+            legacyLabel: `${optionLabel(current)} (${t("existingValue")})`,
+            options,
+          });
         } else if (type === "relation") {
-          control = Array.isArray(relationOptions[key])
-            ? `<select id="${id}" class="form-select" name="${key}" ${requiredAttribute}>
-                <option value="">${escapeHtml(required ? t("selectOption") : t("notSet"))}</option>
-                ${relationOptions[key].map(option =>
-                  `<option value="${escapeHtml(option.value)}" ${String(current ?? "") === String(option.value) ? "selected" : ""}>${escapeHtml(option.label)}</option>`
-                ).join("")}
-              </select>`
-            : `<input id="${id}" class="form-control" name="${key}" type="text"
-                value="${escapeHtml(formValue(current))}" ${requiredAttribute}
-                placeholder="${escapeHtml(t(field[0] === "project_id" ? "projectId" : "code"))}"
-                maxlength="100">`;
+          control = render("form-select", {
+            id,
+            name: key,
+            required,
+            showEmpty: true,
+            notSetLabel: required ? t("selectOption") : t("notSet"),
+            options: Array.isArray(relationOptions[key])
+              ? render("select-options", {
+                  options: relationOptions[key].map(option => ({
+                    value: option.value,
+                    label: option.label,
+                    selected: String(current ?? "") === String(option.value),
+                  })),
+                })
+              : "",
+          });
+          if (!Array.isArray(relationOptions[key])) {
+            control = render("form-input", {
+              id,
+              name: key,
+              type: "text",
+              value: formValue(current),
+              required,
+              maxlength: 100,
+              placeholder: t(field[0] === "project_id" ? "projectId" : "code"),
+            });
+          }
         } else if (type === "textarea" || type === "json") {
           const jsonValue = type === "json" && (current == null || current === "")
             ? "{}"
             : formValue(current);
-          control = `<textarea id="${id}" class="form-control ${type === "json" ? "font-monospace data-json-input" : ""}"
-            name="${key}" rows="${type === "json" ? 5 : 3}" ${requiredAttribute}
-            ${type === "json" ? 'spellcheck="false"' : ""}>${escapeHtml(jsonValue)}</textarea>`;
+          control = render("form-textarea", {
+            id,
+            name: key,
+            className: type === "json" ? "font-monospace data-json-input" : "",
+            rows: type === "json" ? 5 : 3,
+            required,
+            json: type === "json",
+            value: jsonValue,
+          });
         } else {
           const inputType = type === "datetime" ? "datetime-local" : type;
           const inputValue = type === "datetime"
             ? formDateTimeValue(current)
             : formValue(current);
-          control = `<input id="${id}" class="form-control" name="${key}" type="${inputType}"
-            value="${escapeHtml(inputValue)}" ${requiredAttribute}
-            ${type === "number" ? 'step="any"' : ""}
-            ${key === "age" ? 'min="0" max="130"' : ""}
-            maxlength="255">`;
+          control = render("form-input", {
+            id,
+            name: key,
+            type: inputType,
+            value: inputValue,
+            required,
+            maxlength: 255,
+            step: type === "number",
+            age: key === "age",
+          });
         }
         const fullWidth = ["textarea", "json", "address"].includes(type);
-        return `<div class="${fullWidth ? "col-12" : "col-md-6"}">
-          <label class="form-label" for="${id}">${escapeHtml(label)}${required ? ' <span class="text-danger">*</span>' : ""}</label>
-          ${control}
-          ${key === "unit_type" ? `<div class="form-text">${escapeHtml(t("unitTypeHint"))}</div>` : ""}
-          ${key === "orientation" ? `<div class="form-text">${escapeHtml(t("orientationHint"))}</div>` : ""}
-        </div>`;
+        return render("form-field", {
+          columnClass: fullWidth ? "col-12" : "col-md-6",
+          id,
+          label,
+          required,
+          control,
+          hint: key === "unit_type"
+            ? t("unitTypeHint")
+            : key === "orientation"
+              ? t("orientationHint")
+              : "",
+        });
       }
       function recordEditorSections(view, fields) {
         const definitions = view === "projects"
@@ -1236,29 +1303,25 @@
       }
       function renderRecordEditorSections(view, fields, record, relationOptions) {
         if (!["projects", "units"].includes(view)) {
-          return `<div class="row g-3">${fields.map(field =>
+          return render("record-field-row", {fields: fields.map(field =>
             renderRecordFormField(view, field, record?.[field[0]], relationOptions)
-          ).join("")}</div>`;
+          ).join("")});
         }
-        return `<div class="record-form-sections">
-          ${recordEditorSections(view, fields).map(section => {
-            const body = `<div class="row g-3">${section.fields.map(field => {
+        return render("record-editor-sections", {
+          sections: recordEditorSections(view, fields).map(section => {
+            const body = render("record-field-row", {fields: section.fields.map(field => {
               const value = field[0] === "attributes"
                 ? attributesWithoutImage(record?.attributes)
                 : record?.[field[0]];
               return renderRecordFormField(view, field, value, relationOptions);
-            }).join("")}</div>`;
-            return section.collapsible
-              ? `<details class="record-form-section record-form-section-collapsible">
-                  <summary><span><i class="bi ${section.icon}" aria-hidden="true"></i>${escapeHtml(t(section.titleKey))}</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
-                  <div class="record-form-section-body">${body}</div>
-                </details>`
-              : `<section class="record-form-section">
-                  <div class="record-form-section-heading"><i class="bi ${section.icon}" aria-hidden="true"></i><h4>${escapeHtml(t(section.titleKey))}</h4></div>
-                  <div class="record-form-section-body">${body}</div>
-                </section>`;
-          }).join("")}
-        </div>`;
+            }).join("")});
+            return {
+              ...section,
+              title: t(section.titleKey),
+              body,
+            };
+          }),
+        });
       }
       function renderRecordImageUploader(view, record) {
         if (!["projects", "units"].includes(view)) return "";
@@ -1267,38 +1330,41 @@
         const images = recordImages(record);
         state.recordEditorImage = image;
         state.recordEditorImages = images;
-        return `<section class="record-image-editor ${multiple ? "record-gallery-editor" : ""}" aria-labelledby="record-image-title">
-          <div class="record-image-editor-copy">
-            <span class="record-image-kicker">${escapeHtml(t("optionalMedia"))}</span>
-            <h4 id="record-image-title">${escapeHtml(t(multiple ? "unitImageGallery" : "projectCoverImage"))}</h4>
-            <p>${escapeHtml(t(multiple ? "unitImageGalleryHint" : "recordImageHint"))}</p>
-            <div class="record-image-actions">
-              <button class="btn btn-sm btn-primary" id="record-image-choose" type="button"><i class="bi bi-upload me-1" aria-hidden="true"></i>${escapeHtml(t(multiple ? "addImages" : "chooseImage"))}</button>
-              <button class="btn btn-sm btn-outline-secondary ${images.length ? "" : "d-none"}" id="record-image-remove-all" type="button"><i class="bi bi-trash3 me-1" aria-hidden="true"></i>${escapeHtml(t(multiple ? "removeAllImages" : "removeImage"))}</button>
-            </div>
-            ${multiple ? `<small class="record-image-count">${escapeHtml(t("imageGalleryLimit", {count: images.length, max: 8}))}</small>` : ""}
-            <input id="record-image-input" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" ${multiple ? "multiple" : ""}>
-          </div>
-          <div class="record-image-upload-area">
-          <button class="record-image-preview ${images.length ? "has-image" : ""}" id="record-image-dropzone" type="button" aria-label="${escapeHtml(t(multiple ? "addImages" : "chooseImage"))}">
-            ${images[0]
-              ? `<img src="${escapeHtml(images[0])}" alt="${escapeHtml(recordName(record) || t("recordImage"))}">${multiple ? `<span class="record-image-cover-badge"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>${escapeHtml(t("coverImage"))}</span>` : ""}`
-              : `<i class="bi bi-images" aria-hidden="true"></i><strong>${escapeHtml(t(multiple ? "dropImagesHere" : "dropImageHere"))}</strong><small>${escapeHtml(t("imageFormatsHint"))}</small>`}
-          </button>
-          ${multiple ? `<div id="record-image-gallery" class="record-image-gallery">${recordGalleryItems(images)}</div>` : ""}
-          </div>
-        </section>`;
+        return render("record-image-uploader", {
+          galleryClass: multiple ? "record-gallery-editor" : "",
+          optionalMedia: t("optionalMedia"),
+          title: t(multiple ? "unitImageGallery" : "projectCoverImage"),
+          hint: t(multiple ? "unitImageGalleryHint" : "recordImageHint"),
+          chooseLabel: t(multiple ? "addImages" : "chooseImage"),
+          removeClass: images.length ? "" : "d-none",
+          removeLabel: t(multiple ? "removeAllImages" : "removeImage"),
+          countLabel: t("imageGalleryLimit", {count: images.length, max: 8}),
+          multiple,
+          previewClass: images.length ? "has-image" : "",
+          cover: render("record-image-cover", {
+            image: images[0] || "",
+            alt: recordName(record) || t("recordImage"),
+            multiple,
+            coverLabel: t("coverImage"),
+            emptyLabel: t(multiple ? "dropImagesHere" : "dropImageHere"),
+            formatsLabel: t("imageFormatsHint"),
+          }),
+          gallery: recordGalleryItems(images),
+        });
       }
       function recordGalleryItems(images) {
-        return images.map((image, index) => `
-          <article class="record-gallery-item ${index === 0 ? "is-cover" : ""}">
-            <img src="${escapeHtml(image)}" alt="${escapeHtml(t("unitImageNumber", {number: index + 1}))}">
-            <div class="record-gallery-item-actions">
-              ${index > 0 ? `<button type="button" data-record-image-cover="${index}" title="${escapeHtml(t("setCoverImage"))}" aria-label="${escapeHtml(t("setCoverImage"))}"><i class="bi bi-star" aria-hidden="true"></i></button>` : ""}
-              <button type="button" data-record-image-remove="${index}" title="${escapeHtml(t("removeImage"))}" aria-label="${escapeHtml(t("removeImage"))}"><i class="bi bi-trash3" aria-hidden="true"></i></button>
-            </div>
-            ${index === 0 ? `<span class="record-gallery-cover"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>${escapeHtml(t("cover"))}</span>` : ""}
-          </article>`).join("");
+        return render("record-gallery-items", {
+          images: images.map((image, index) => ({
+            image,
+            index,
+            alt: t("unitImageNumber", {number: index + 1}),
+            cover: index === 0,
+            coverClass: index === 0 ? "is-cover" : "",
+            setCoverLabel: t("setCoverImage"),
+            removeLabel: t("removeImage"),
+            coverLabel: t("cover"),
+          })),
+        });
       }
       async function prepareRecordImage(file) {
         if (!file) return;
@@ -1340,14 +1406,19 @@
         const choose = () => input.click();
         $("record-image-choose").addEventListener("click", choose);
         $("record-image-dropzone").addEventListener("click", choose);
-        const render = () => {
+        const refreshUploader = () => {
           const images = multiple ? state.recordEditorImages : state.recordEditorImage ? [state.recordEditorImage] : [];
           const image = images[0] || "";
           const dropzone = $("record-image-dropzone");
           dropzone.classList.toggle("has-image", Boolean(image));
-          dropzone.innerHTML = image
-            ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(t("recordImage"))}">${multiple ? `<span class="record-image-cover-badge"><i class="bi bi-star-fill me-1" aria-hidden="true"></i>${escapeHtml(t("coverImage"))}</span>` : ""}`
-            : `<i class="bi bi-images" aria-hidden="true"></i><strong>${escapeHtml(t(multiple ? "dropImagesHere" : "dropImageHere"))}</strong><small>${escapeHtml(t("imageFormatsHint"))}</small>`;
+          dropzone.innerHTML = render("record-image-cover", {
+            image,
+            alt: t("recordImage"),
+            multiple,
+            coverLabel: t("coverImage"),
+            emptyLabel: t(multiple ? "dropImagesHere" : "dropImageHere"),
+            formatsLabel: t("imageFormatsHint"),
+          });
           $("record-image-remove-all").classList.toggle("d-none", !images.length);
           if (multiple) {
             const gallery = $("record-image-gallery");
@@ -1356,7 +1427,7 @@
               button.addEventListener("click", () => {
                 state.recordEditorImages.splice(Number(button.dataset.recordImageRemove), 1);
                 state.recordEditorImage = state.recordEditorImages[0] || null;
-                render();
+                refreshUploader();
               });
             });
             gallery.querySelectorAll("[data-record-image-cover]").forEach(button => {
@@ -1364,7 +1435,7 @@
                 const [selected] = state.recordEditorImages.splice(Number(button.dataset.recordImageCover), 1);
                 state.recordEditorImages.unshift(selected);
                 state.recordEditorImage = selected;
-                render();
+                refreshUploader();
               });
             });
             LeoAdminDom.one(".record-image-count", $("record-editor-form")).textContent =
@@ -1388,7 +1459,7 @@
             } else {
               state.recordEditorImage = prepared[0] || null;
             }
-            render();
+            refreshUploader();
             toast(t(multiple ? "imagesReady" : "imageReady"));
           } catch (error) {
             toast(error.message, "danger");
@@ -1403,7 +1474,7 @@
         $("record-image-remove-all").addEventListener("click", () => {
           state.recordEditorImage = null;
           state.recordEditorImages = [];
-          render();
+          refreshUploader();
         });
         const dropzone = $("record-image-dropzone");
         ["dragenter", "dragover"].forEach(eventName => dropzone.addEventListener(eventName, event => {
@@ -1415,7 +1486,7 @@
           dropzone.classList.remove("is-dragging");
         }));
         dropzone.addEventListener("drop", event => selectFiles(event.dataTransfer?.files));
-        render();
+        refreshUploader();
       }
       function collectRecordFormPayload(form, fields) {
         const payload = {};
@@ -1469,10 +1540,12 @@
         $("record-modal-title").textContent = title;
         $("record-modal-subtitle").textContent =
           t("organizationDataFormHint", {module: moduleTitle(moduleConfig[view])});
-        $("record-modal-body").innerHTML =
-          `<div class="py-5 text-center text-secondary"><div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingForm"))}</div></div>`;
-        $("record-modal-actions").innerHTML =
-          `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+        $("record-modal-body").innerHTML = render("loading-state", {
+          message: t("loadingForm"),
+        });
+        $("record-modal-actions").innerHTML = render("modal-close-button", {
+          label: t("close"),
+        });
         bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
         try {
           const relationOptions = await formRelationOptions(view, config.fields);
@@ -1482,25 +1555,18 @@
                 option => option.value !== record.legal_entity_code
               );
           }
-          $("record-modal-body").innerHTML = `
-            <form id="record-editor-form" class="data-management-form" novalidate>
-              <div class="customer-profile-edit-heading">
-                <span class="data-management-avatar"><i class="bi ${moduleConfig[view].icon}" aria-hidden="true"></i></span>
-                <div><h3 class="h5 mb-1">${escapeHtml(title)}</h3><p class="text-secondary mb-0">${escapeHtml(t("requiredFieldsHint"))}</p></div>
-              </div>
-              ${renderRecordImageUploader(view, record)}
-              ${renderRecordEditorSections(view, config.fields, record, relationOptions)}
-              ${view === "units" && record
-                ? `<input type="hidden" id="record-version" name="version" value="${escapeHtml(record.version ?? 1)}">`
-                : ""}
-            </form>`;
-          $("record-modal-actions").innerHTML = `
-            <button class="btn btn-outline-secondary" id="record-editor-cancel" type="button">
-              ${escapeHtml(t("cancel"))}
-            </button>
-            <button class="btn btn-primary" id="record-editor-save" type="submit" form="record-editor-form">
-              <i class="bi bi-check2 me-1" aria-hidden="true"></i>${escapeHtml(record ? t("saveChanges") : t("createRecord"))}
-            </button>`;
+          $("record-modal-body").innerHTML = render("record-editor-form", {
+            icon: moduleConfig[view].icon,
+            title,
+            hint: t("requiredFieldsHint"),
+            imageUploader: renderRecordImageUploader(view, record),
+            sections: renderRecordEditorSections(view, config.fields, record, relationOptions),
+            version: view === "units" && record ? record.version ?? 1 : "",
+          });
+          $("record-modal-actions").innerHTML = render("record-editor-actions", {
+            cancelLabel: t("cancel"),
+            saveLabel: record ? t("saveChanges") : t("createRecord"),
+          });
           $("record-editor-form").addEventListener("submit", saveRecordEditor);
           await bindRecordImageUploader(view);
           $("record-editor-cancel").addEventListener("click", () => {
@@ -1509,8 +1575,9 @@
           });
           LeoAdminDom.one("input, select, textarea", $("record-editor-form"))?.focus();
         } catch (error) {
-          $("record-modal-body").innerHTML =
-            `<div class="alert alert-danger m-0">${escapeHtml(error.message)}</div>`;
+          $("record-modal-body").innerHTML = render("danger-inline", {
+            message: error.message,
+          });
         }
       }
       async function saveRecordEditor(event) {
@@ -1522,8 +1589,10 @@
         const record = state.recordDetail;
         const saveButton = $("record-editor-save");
         saveButton.disabled = true;
-        saveButton.innerHTML =
-          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("saving"))}`;
+        saveButton.innerHTML = render("button-content", {
+          spinner: true,
+          label: t("saving"),
+        });
         try {
           const payload = collectRecordFormPayload(form, config.fields);
           if (["projects", "units"].includes(view)) {
@@ -1562,8 +1631,10 @@
         } finally {
           if (saveButton.isConnected) {
             saveButton.disabled = false;
-            saveButton.innerHTML =
-              `<i class="bi bi-check2 me-1" aria-hidden="true"></i>${escapeHtml(t(record ? "saveChanges" : "createRecord"))}`;
+            saveButton.innerHTML = render("button-content", {
+              icon: "bi-check2",
+              label: t(record ? "saveChanges" : "createRecord"),
+            });
           }
         }
       }
@@ -1638,11 +1709,13 @@
       }
       function populateKnowledgeUploadRelations(field, records, definition) {
         const select = $(field);
-        select.innerHTML = `<option value="">${escapeHtml(t("notSet"))}</option>` +
-          records.map(record => `
-            <option value="${escapeHtml(record[definition.value])}">
-              ${escapeHtml(definition.label(record))}
-            </option>`).join("");
+        select.innerHTML = render("option-list", {
+          placeholder: t("notSet"),
+          options: records.map(record => ({
+            value: record[definition.value],
+            label: definition.label(record),
+          })),
+        });
       }
       async function openKnowledgeSourceUpload() {
         if (!canManageKnowledge()) return;
@@ -1667,8 +1740,10 @@
           )],
         ];
         relationTargets.forEach(([field]) => {
-          $(field).innerHTML =
-            `<option value="">${escapeHtml(t("loadingRecords"))}</option>`;
+          $(field).innerHTML = render("option-list", {
+            placeholder: t("loadingRecords"),
+            options: [],
+          });
           $(field).disabled = true;
         });
         bootstrap.Modal.getOrCreateInstance(
@@ -1681,13 +1756,15 @@
             );
             populateKnowledgeUploadRelations(field, data.items, definition);
           } catch (error) {
-            $(field).innerHTML =
-              `<option value="">${escapeHtml(t("notSet"))}</option>`;
+            $(field).innerHTML = render("option-list", {
+              placeholder: t("notSet"),
+              options: [],
+            });
             $(field).insertAdjacentHTML(
               "afterend",
-              `<small class="text-warning">${escapeHtml(
-                t("relationManualEntryHint")
-              )}</small>`
+              render("inline-warning", {
+                message: t("relationManualEntryHint"),
+              })
             );
           } finally {
             $(field).disabled = false;
@@ -1717,8 +1794,11 @@
         button.disabled = false;
         button.type = "submit";
         button.removeAttribute("data-bs-dismiss");
-        button.innerHTML =
-          `<i class="bi bi-cloud-arrow-up me-1" aria-hidden="true"></i><span>${escapeHtml(t("uploadAndIngest"))}</span>`;
+        button.innerHTML = render("button-content", {
+          icon: "bi-cloud-arrow-up",
+          label: t("uploadAndIngest"),
+          span: true,
+        });
         $("knowledge-source-upload-cancel").hidden = false;
         $("knowledge-source-upload-cancel").disabled = false;
         $("knowledge-source-upload-close").disabled = false;
@@ -1736,8 +1816,11 @@
         button.disabled = false;
         button.type = "button";
         button.setAttribute("data-bs-dismiss", "modal");
-        button.innerHTML =
-          `<i class="bi bi-${succeeded ? "check2-circle" : "x-circle"} me-1" aria-hidden="true"></i><span>${escapeHtml(t("close"))}</span>`;
+        button.innerHTML = render("button-content", {
+          icon: succeeded ? "bi-check2-circle" : "bi-x-circle",
+          label: t("close"),
+          span: true,
+        });
         $("knowledge-source-upload-cancel").hidden = true;
         $("knowledge-source-upload-close").disabled = false;
         const panel = $("knowledge-upload-progress-panel");
@@ -1848,8 +1931,10 @@
         const resultBox = $("knowledge-source-upload-result");
         button.disabled = true;
         setKnowledgeUploadProcessing();
-        button.innerHTML =
-          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("uploadingAndIngesting"))}`;
+        button.innerHTML = render("button-content", {
+          spinner: true,
+          label: t("uploadingAndIngesting"),
+        });
         resultBox.className = "knowledge-upload-result is-info mt-3 mb-0";
         resultBox.textContent = t("processingKnowledgeSource");
         updateKnowledgeUploadProgress(
@@ -2038,8 +2123,10 @@
         if (!file || !importContext) return;
         const submit = $("data-import-submit");
         submit.disabled = true;
-        submit.innerHTML =
-          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("importing"))}`;
+        submit.innerHTML = render("button-content", {
+          spinner: true,
+          label: t("importing"),
+        });
         const resultBox = $("data-import-result");
         resultBox.className = "alert alert-info mt-3 mb-0";
         resultBox.textContent = t("validatingImport");
@@ -2073,8 +2160,10 @@
           resultBox.textContent = error.message;
         } finally {
           submit.disabled = false;
-          submit.innerHTML =
-            `<i class="bi bi-upload me-1" aria-hidden="true"></i>${escapeHtml(t("startImport"))}`;
+          submit.innerHTML = render("button-content", {
+            icon: "bi-upload",
+            label: t("startImport"),
+          });
         }
       }
       async function loadList() {
@@ -2103,7 +2192,9 @@
         $("list-state").classList.remove("d-none");
         $("list-table-wrap").classList.add("d-none");
         $("list-pagination").classList.add("d-none");
-        $("list-state").innerHTML = `<div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingModule", {module: title.toLocaleLowerCase(locale())}))}</div>`;
+        $("list-state").innerHTML = render("loading-state", {
+          message: t("loadingModule", {module: title.toLocaleLowerCase(locale())}),
+        });
         renderFilterControls(config);
         const params = new URLSearchParams({page:String(state.page),page_size:String(state.pageSize)});
         const search = $("list-search").value.trim();
@@ -2128,10 +2219,24 @@
           }
           state.result = result;
           $("list-table-wrap").classList.toggle("unit-inventory-list", state.view === "units");
-          $("list-head").innerHTML = `<tr>${config.columns.map(([key,labelKey]) => `<th scope="col"><i class="bi ${columnIcon(key)} me-1" aria-hidden="true"></i><span>${escapeHtml(t(labelKey))}</span></th>`).join("")}<th class="text-end">${state.view === "knowledge-sources" ? escapeHtml(t("actions")) : `<span class="visually-hidden">${escapeHtml(t("open"))}</span>`}</th></tr>`;
-          $("list-body").innerHTML = result.items.length ? result.items.map((record,index) => `
-            <tr class="${state.view === "units" ? "unit-inventory-row" : ""}">
-              ${config.columns.map(([key],columnIndex) => {
+          $("list-head").innerHTML = render("list-head", {
+            columns: config.columns.map(([key,labelKey]) => ({
+              icon: columnIcon(key),
+              label: t(labelKey),
+            })),
+            actionLabel: state.view === "knowledge-sources" ? t("actions") : "",
+            openLabel: t("open"),
+          });
+          $("list-body").innerHTML = render("list-body", {
+            columnCount: config.columns.length + 1,
+            emptyLabel: t("noRecords"),
+            records: result.items.map((record,index) => ({
+              index,
+              rowClass: state.view === "units" ? "unit-inventory-row" : "",
+              ariaLabel: t("viewRecord", {
+                record: record.name || record.legal_name || record.metric_code || t("record"),
+              }),
+              cells: config.columns.map(([key],columnIndex) => {
                 let displayValue = record[key];
                 if (state.view === "work-runs" && key === "source_file_name") {
                   displayValue = record.source_file_name
@@ -2140,10 +2245,16 @@
                 const cell = state.view === "units"
                   ? unitCellValue(key, displayValue, record)
                   : cellValue(key, displayValue);
-                return `<td class="truncate-cell unit-column-${key.replaceAll("_", "-")} ${columnIndex === 0 ? "record-identity-cell" : ""}" title="${escapeHtml(displayValue)}">${columnIndex === 0 ? recordIdentity(config, record, displayValue, index) : cell}</td>`;
-              }).join("")}
-              <td class="text-end"><button class="btn btn-sm btn-outline-primary record-open-button" type="button" data-record-index="${index}" aria-label="${escapeHtml(t("viewRecord", {record: record.name || record.legal_name || record.metric_code || t("record")}))}"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button></td>
-            </tr>`).join("") : `<tr><td colspan="${config.columns.length+1}"><div class="py-5 text-center text-secondary"><i class="bi bi-inbox d-block fs-2 mb-2" aria-hidden="true"></i>${escapeHtml(t("noRecords"))}</div></td></tr>`;
+                return {
+                  className: `truncate-cell unit-column-${key.replaceAll("_", "-")} ${columnIndex === 0 ? "record-identity-cell" : ""}`,
+                  title: displayValue,
+                  content: columnIndex === 0
+                    ? recordIdentity(config, record, displayValue, index)
+                    : cell,
+                };
+              }),
+            })),
+          });
           $("list-state").classList.add("d-none");
           $("list-table-wrap").classList.remove("d-none");
           $("list-pagination").classList.remove("d-none");
@@ -2164,7 +2275,11 @@
           $("list-table-wrap").classList.add("d-none");
           $("list-pagination").classList.add("d-none");
           $("list-state").classList.remove("d-none");
-          $("list-state").innerHTML = `<div class="alert alert-danger d-inline-block">${escapeHtml(error.message)}</div>`;
+          $("list-state").innerHTML = render("alert", {
+            className: "alert-danger d-inline-block",
+            icon: "bi-exclamation-circle",
+            message: error.message,
+          });
           showError(t("unableModule", {
             module: title,
             message: error.message
@@ -2211,8 +2326,9 @@
         customerProfilesController = requestController;
         clearError();
         $("customer-profiles-state").classList.remove("d-none");
-        $("customer-profiles-state").innerHTML =
-          `<div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingCustomerProfilesDirectory"))}</div>`;
+        $("customer-profiles-state").innerHTML = render("loading-state", {
+          message: t("loadingCustomerProfilesDirectory"),
+        });
         $("customer-profiles-table-wrap").classList.add("d-none");
         $("customer-profiles-pagination").classList.add("d-none");
         const params = new URLSearchParams({
@@ -2234,31 +2350,27 @@
           });
           state.customerProfiles.result = data;
           renderCustomerProfileSummary(data);
-          $("customer-profiles-body").innerHTML = data.items.length
-            ? data.items.map(profile => `
-              <tr>
-                <td>
-                  <button class="customer-profile-identity" type="button"
-                    data-customer-profile-id="${escapeHtml(profile.cdp_profile_id)}">
-                    <span class="customer-profile-avatar">${escapeHtml(profileInitials(profile.full_name, profile.cdp_profile_id))}</span>
-                    <span class="min-w-0">
-                      <strong>${escapeHtml(profile.full_name || t("anonymousCustomer"))}</strong>
-                      <small>${escapeHtml(profile.cdp_profile_id)}</small>
-                    </span>
-                  </button>
-                </td>
-                <td><span class="profile-kind-badge profile-kind-${escapeHtml(profile.profile_kind)}"><i class="bi ${profileKindIcon(profile.profile_kind)} me-1" aria-hidden="true"></i>${escapeHtml(humanize(profile.profile_kind))}</span></td>
-                <td><div class="customer-profile-contact"><span>${escapeHtml(profile.email || "—")}</span><small>${escapeHtml(profile.phone || profile.preferred_language || "—")}</small></div></td>
-                <td><span class="customer-profile-project">${escapeHtml(profile.project_name || "—")}</span></td>
-                <td><div class="customer-profile-activity-summary"><strong>${escapeHtml(formatDate(profile.last_activity_at))}</strong><small>${compactNumber(profile.survey_count || 0)} ${escapeHtml(t("surveys").toLocaleLowerCase(locale()))} · ${compactNumber(profile.question_count || 0)} ${escapeHtml(t("questions").toLocaleLowerCase(locale()))}</small></div></td>
-                <td>${chip(profile.profile_status)}</td>
-                <td><button class="btn btn-sm btn-outline-primary" type="button"
-                  data-customer-profile-id="${escapeHtml(profile.cdp_profile_id)}"
-                  aria-label="${escapeHtml(t("viewProfile", {name: profile.full_name || profile.cdp_profile_id}))}">
-                    <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
-                  </button></td>
-              </tr>`).join("")
-            : `<tr><td colspan="7"><div class="customer-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>${escapeHtml(t("noProfilesMatch"))}</span></div></td></tr>`;
+          $("customer-profiles-body").innerHTML = render("customer-profile-rows", {
+            emptyLabel: t("noProfilesMatch"),
+            profiles: data.items.map(profile => ({
+              id: profile.cdp_profile_id,
+              initials: profileInitials(profile.full_name, profile.cdp_profile_id),
+              name: profile.full_name || t("anonymousCustomer"),
+              kind: profile.profile_kind,
+              kindIcon: profileKindIcon(profile.profile_kind),
+              kindLabel: humanize(profile.profile_kind),
+              email: profile.email || "—",
+              phone: profile.phone || profile.preferred_language || "—",
+              project: profile.project_name || "—",
+              lastActivity: formatDate(profile.last_activity_at),
+              surveyCount: compactNumber(profile.survey_count || 0),
+              surveysLabel: t("surveys").toLocaleLowerCase(locale()),
+              questionCount: compactNumber(profile.question_count || 0),
+              questionsLabel: t("questions").toLocaleLowerCase(locale()),
+              statusChip: chip(profile.profile_status),
+              ariaLabel: t("viewProfile", {name: profile.full_name || profile.cdp_profile_id}),
+            })),
+          });
           $("customer-profiles-state").classList.add("d-none");
           $("customer-profiles-table-wrap").classList.remove("d-none");
           $("customer-profiles-pagination").classList.remove("d-none");
@@ -2282,8 +2394,11 @@
         } catch (error) {
           if (error.name === "AbortError") return;
           $("customer-profiles-state").classList.remove("d-none");
-          $("customer-profiles-state").innerHTML =
-            `<div class="alert alert-danger d-inline-block">${escapeHtml(error.message)}</div>`;
+          $("customer-profiles-state").innerHTML = render("alert", {
+            className: "alert-danger d-inline-block",
+            icon: "bi-exclamation-circle",
+            message: error.message,
+          });
           showError(t("unableCustomerProfiles", {message: error.message}));
         }
       }
@@ -2314,71 +2429,50 @@
         $("customer-profile-modal-title").textContent = name;
         $("customer-profile-modal-subtitle").textContent =
           `${humanize(profile.profile_kind)} · ${profile.cdp_profile_id}`;
-        $("customer-profile-modal-body").innerHTML = `
-          <div class="customer-profile-detail-hero">
-            <span class="customer-profile-detail-avatar">${escapeHtml(profileInitials(name, profile.cdp_profile_id))}</span>
-            <div class="min-w-0">
-              <div class="d-flex flex-wrap align-items-center gap-2">
-                <h3 class="h4 mb-0">${escapeHtml(name)}</h3>
-                ${chip(profile.profile_status)}
-                <span class="profile-kind-badge profile-kind-${escapeHtml(profile.profile_kind)}"><i class="bi ${profileKindIcon(profile.profile_kind)} me-1" aria-hidden="true"></i>${escapeHtml(humanize(profile.profile_kind))}</span>
-              </div>
-              <p class="text-secondary mb-0 mt-1">${escapeHtml(profile.project_name || t("noLinkedProject"))}</p>
-            </div>
-          </div>
-          <div class="customer-profile-detail-layout">
-            <section class="customer-profile-detail-section">
-              <div class="customer-profile-detail-heading"><i class="bi bi-person-lines-fill" aria-hidden="true"></i><h3>${escapeHtml(t("basicInformation"))}</h3></div>
-              <div class="detail-grid">
-                ${detailItem(t("email"), profile.email, "bi-envelope")}
-                ${detailItem(t("phone"), profile.phone, "bi-telephone")}
-                ${detailItem(t("country"), profile.country, "bi-globe2")}
-                ${detailItem(t("age"), profile.age, "bi-calendar3")}
-                ${detailItem(t("gender"), profile.gender, "bi-gender-ambiguous")}
-                ${detailItem(t("language"), profile.preferred_language, "bi-translate")}
-                ${detailItem(t("classification"), humanize(profile.data_classification), "bi-shield-lock")}
-                ${detailItem(t("lastContact"), formatDate(profile.last_contact_at), "bi-clock")}
-              </div>
-              <div class="customer-profile-meta">
-                <h4>${escapeHtml(t("profileContext"))}</h4>
-                ${renderStructuredData(Object.fromEntries(Object.entries(metadata).filter(([key]) => !["synthetic", "survey_id", "survey_response_id"].includes(key))))}
-              </div>
-            </section>
-            <section class="customer-profile-detail-section customer-profile-timeline-section">
-              <div class="customer-profile-detail-heading">
-                <i class="bi bi-clock-history" aria-hidden="true"></i>
-                <h3>${escapeHtml(t("recentActivity"))}</h3>
-                <span class="badge text-bg-light border ms-auto">${compactNumber(recentActivity.length)}</span>
-              </div>
-              <div class="customer-profile-timeline">
-                ${recentActivity.length ? recentActivity.map(activity => `
-                  <article class="customer-profile-activity customer-profile-activity-${escapeHtml(activity.event_type)}">
-                    <span class="customer-profile-activity-icon"><i class="bi ${profileActivityIcon(activity.event_type)}" aria-hidden="true"></i></span>
-                    <div class="min-w-0">
-                      <div class="d-flex flex-wrap justify-content-between gap-2">
-                        <strong>${escapeHtml(profileActivityLabel(activity.event_type))}</strong>
-                        <time datetime="${escapeHtml(activity.occurred_at)}">${escapeHtml(formatDate(activity.occurred_at))}</time>
-                      </div>
-                      <p>${escapeHtml(activity.title || "—")}</p>
-                      ${activity.description ? `<small>${escapeHtml(activity.description)}</small>` : ""}
-                      ${activity.event_type === "survey"
-                        && activity.metadata?.survey_id
-                        && activity.metadata?.response_id
-                        ? `<a class="customer-profile-activity-link" href="#survey-response-modal"
-                            data-survey-id="${escapeHtml(activity.metadata.survey_id)}"
-                            data-survey-response="${escapeHtml(activity.metadata.response_id)}">
-                            ${escapeHtml(t("viewSurveyResponse"))}<i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
-                          </a>`
-                        : ""}
-                    </div>
-                  </article>`).join("") : `
-                  <div class="customer-profile-no-activity">
-                    <i class="bi bi-clock" aria-hidden="true"></i>
-                    <span>${escapeHtml(t("noRecentProfileActivity"))}</span>
-                  </div>`}
-              </div>
-            </section>
-          </div>`;
+        $("customer-profile-modal-body").innerHTML = render("customer-profile-detail", {
+          initials: profileInitials(name, profile.cdp_profile_id),
+          name,
+          statusChip: chip(profile.profile_status),
+          kind: profile.profile_kind,
+          kindIcon: profileKindIcon(profile.profile_kind),
+          kindLabel: humanize(profile.profile_kind),
+          project: profile.project_name || t("noLinkedProject"),
+          basicInformationLabel: t("basicInformation"),
+          basicInformation: [
+            detailItem(t("email"), profile.email, "bi-envelope"),
+            detailItem(t("phone"), profile.phone, "bi-telephone"),
+            detailItem(t("country"), profile.country, "bi-globe2"),
+            detailItem(t("age"), profile.age, "bi-calendar3"),
+            detailItem(t("gender"), profile.gender, "bi-gender-ambiguous"),
+            detailItem(t("language"), profile.preferred_language, "bi-translate"),
+            detailItem(t("classification"), humanize(profile.data_classification), "bi-shield-lock"),
+            detailItem(t("lastContact"), formatDate(profile.last_contact_at), "bi-clock"),
+          ].join(""),
+          profileContextLabel: t("profileContext"),
+          metadata: renderStructuredData(Object.fromEntries(
+            Object.entries(metadata).filter(([key]) =>
+              !["synthetic", "survey_id", "survey_response_id"].includes(key)
+            )
+          )),
+          recentActivityLabel: t("recentActivity"),
+          activityCount: compactNumber(recentActivity.length),
+          noActivityLabel: t("noRecentProfileActivity"),
+          viewSurveyResponseLabel: t("viewSurveyResponse"),
+          activities: recentActivity.map(activity => ({
+            eventType: activity.event_type,
+            icon: profileActivityIcon(activity.event_type),
+            label: profileActivityLabel(activity.event_type),
+            occurredAt: activity.occurred_at,
+            date: formatDate(activity.occurred_at),
+            title: activity.title || "—",
+            description: activity.description || "",
+            surveyLink: activity.event_type === "survey"
+              && activity.metadata?.survey_id
+              && activity.metadata?.response_id,
+            surveyId: activity.metadata?.survey_id,
+            responseId: activity.metadata?.response_id,
+          })),
+        });
         $("customer-profile-edit").classList.toggle(
           "d-none",
           !canManageCustomerProfiles()
@@ -2435,14 +2529,11 @@
         $("customer-profile-modal-subtitle").textContent = isEdit
           ? profile.cdp_profile_id
           : t("newCustomerProfileHint");
-        $("customer-profile-modal-body").innerHTML = `
-          <form id="customer-profile-edit-form" class="customer-profile-edit-form" novalidate>
-            <div class="customer-profile-edit-heading">
-              <span class="customer-profile-detail-avatar">${escapeHtml(profileInitials(profile.full_name, profile.cdp_profile_id))}</span>
-              <div><h3 class="h5 mb-1">${escapeHtml(title)}</h3><p class="text-secondary mb-0">${escapeHtml(isEdit ? profile.cdp_profile_id : t("requiredFieldsHint"))}</p></div>
-            </div>
-            <div class="row g-3">
-              ${fields.map(field =>
+        $("customer-profile-modal-body").innerHTML = render("customer-profile-edit-form", {
+          initials: profileInitials(profile.full_name, profile.cdp_profile_id),
+          title,
+          subtitle: isEdit ? profile.cdp_profile_id : t("requiredFieldsHint"),
+          fields: fields.map(field =>
                 renderRecordFormField(
                   "customer-profiles",
                   field,
@@ -2450,15 +2541,17 @@
                   {},
                   "customer-profile"
                 )
-              ).join("")}
-            </div>
-          </form>`;
+              ).join(""),
+        });
         $("customer-profile-edit").classList.add("d-none");
         $("customer-profile-delete").classList.add("d-none");
         $("customer-profile-cancel-edit").classList.remove("d-none");
         $("customer-profile-save-edit").classList.remove("d-none");
-        $("customer-profile-save-edit").innerHTML =
-          `<i class="bi bi-check2 me-1" aria-hidden="true"></i><span>${escapeHtml(t(isEdit ? "saveChanges" : "createProfile"))}</span>`;
+        $("customer-profile-save-edit").innerHTML = render("button-content", {
+          icon: "bi-check2",
+          label: t(isEdit ? "saveChanges" : "createProfile"),
+          span: true,
+        });
         $("customer-profile-edit-form").addEventListener(
           "submit",
           saveCustomerProfileEdit
@@ -2485,8 +2578,10 @@
         );
         const saveButton = $("customer-profile-save-edit");
         saveButton.disabled = true;
-        saveButton.innerHTML =
-          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("saving"))}`;
+        saveButton.innerHTML = render("button-content", {
+          spinner: true,
+          label: t("saving"),
+        });
         try {
           const payload = collectRecordFormPayload(form, fields);
           const existingId = state.customerProfiles.selectedId;
@@ -2510,8 +2605,11 @@
           toast(error.message, "danger");
         } finally {
           saveButton.disabled = false;
-          saveButton.innerHTML =
-            `<i class="bi bi-check2 me-1" aria-hidden="true"></i><span>${escapeHtml(t("saveChanges"))}</span>`;
+          saveButton.innerHTML = render("button-content", {
+            icon: "bi-check2",
+            label: t("saveChanges"),
+            span: true,
+          });
         }
       }
 
@@ -2522,8 +2620,9 @@
         $("customer-profile-delete").classList.add("d-none");
         $("customer-profile-cancel-edit").classList.add("d-none");
         $("customer-profile-save-edit").classList.add("d-none");
-        $("customer-profile-modal-body").innerHTML =
-          `<div class="py-5 text-center text-secondary"><div class="spinner-border text-primary mb-3" aria-hidden="true"></div><div>${escapeHtml(t("loadingProfileDetails"))}</div></div>`;
+        $("customer-profile-modal-body").innerHTML = render("loading-state", {
+          message: t("loadingProfileDetails"),
+        });
         modal.show();
         try {
           const data = await api(
@@ -2531,8 +2630,9 @@
           );
           renderCustomerProfileDetail(data);
         } catch (error) {
-          $("customer-profile-modal-body").innerHTML =
-            `<div class="alert alert-danger m-0">${escapeHtml(error.message)}</div>`;
+          $("customer-profile-modal-body").innerHTML = render("danger-inline", {
+            message: error.message,
+          });
           showError(error.message);
         }
       }
@@ -2570,8 +2670,10 @@
         }
         const submit = $("customer-profile-delete-submit");
         submit.disabled = true;
-        submit.innerHTML =
-          `<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>${escapeHtml(t("deleting"))}`;
+        submit.innerHTML = render("button-content", {
+          spinner: true,
+          label: t("deleting"),
+        });
         try {
           await api(
             `${apiBase}/customer-profiles/${encodeURIComponent(state.customerProfiles.selectedId)}`,
@@ -2592,8 +2694,11 @@
         } finally {
           submit.disabled =
             $("customer-profile-delete-confirmation").value.trim() !== "delete";
-          submit.innerHTML =
-            `<i class="bi bi-trash3 me-1" aria-hidden="true"></i><span>${escapeHtml(t("deletePermanently"))}</span>`;
+          submit.innerHTML = render("button-content", {
+            icon: "bi-trash3",
+            label: t("deletePermanently"),
+            span: true,
+          });
         }
       }
 
@@ -2621,36 +2726,38 @@
 
       function renderStructuredData(value) {
         if (!value || (typeof value === "object" && !Object.keys(value).length)) {
-          return `<span class="text-secondary">—</span>`;
+          return render("text-secondary", {text: "—"});
         }
         if (Array.isArray(value)) {
-          return `<ul class="insight-list">${value.map((item, index) => `
-            <li>
-              <i class="bi bi-dot text-primary fs-4" aria-hidden="true"></i>
-              <div>${typeof item === "object"
+          return render("insight-list", {
+            items: value.map(item => ({
+              content: typeof item === "object"
                 ? renderStructuredData(item)
-                : escapeHtml(structuredValue(item))
-              }</div>
-            </li>`).join("")}</ul>`;
+                : window.Handlebars.Utils.escapeExpression(structuredValue(item)),
+            })),
+          });
         }
         if (typeof value !== "object") return escapeHtml(structuredValue(value));
-        return `<div class="structured-grid">${Object.entries(value).map(([key, item]) => `
-          <div class="structured-item">
-            <div class="structured-item-label"><i class="bi ${structuredIcon(key)}" aria-hidden="true"></i>${escapeHtml(humanize(key))}</div>
-            <div class="structured-item-value">${escapeHtml(structuredValue(item, key))}</div>
-          </div>`).join("")}</div>`;
+        return render("structured-data", {
+          items: Object.entries(value).map(([key, item]) => ({
+            icon: structuredIcon(key),
+            label: humanize(key),
+            value: structuredValue(item, key),
+          })),
+        });
       }
 
       function detailItem(label, value, icon = "bi-info-circle") {
-        return `<div class="detail-item">
-          <span class="detail-item-label"><i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}</span>
-          <div class="detail-item-value">${escapeHtml(value ?? "—")}</div>
-        </div>`;
+        return render("detail-item", {
+          icon,
+          label,
+          value: value ?? "—",
+        });
       }
 
       function renderKnowledgeMetadata(metadata) {
         if (!metadata || typeof metadata !== "object" || !Object.keys(metadata).length) {
-          return `<div class="knowledge-metadata-empty"><i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i><span>${escapeHtml(t("noMetadata"))}</span></div>`;
+          return render("metadata-empty", {message: t("noMetadata")});
         }
 
         const documentMetadata = metadata.document;
@@ -2676,54 +2783,55 @@
           ].includes(key))
         );
         const documentCard = documentMetadata && typeof documentMetadata === "object"
-          ? `
-            <section class="knowledge-metadata-card">
-              <header class="knowledge-metadata-card-header">
-                <span class="knowledge-metadata-card-icon"><i class="bi bi-file-earmark-text" aria-hidden="true"></i></span>
-                <div><small>${escapeHtml(t("documentMetadata"))}</small><strong>${escapeHtml(t("documentMetadataSummary"))}</strong></div>
-              </header>
-              <div class="knowledge-metadata-fields">
-                ${detailItem(t("fileName"), documentMetadata.file_name, "bi-file-earmark-arrow-down")}
-                ${detailItem(t("size"), documentMetadata.byte_size != null ? compactFileSize(Number(documentMetadata.byte_size)) : "—", "bi-device-hdd")}
-                ${detailItem(t("fileType"), documentMetadata.file_extension ? String(documentMetadata.file_extension).toUpperCase() : "—", "bi-file-earmark")}
-                ${detailItem(t("mimeType"), documentMetadata.mime_type, "bi-code-square")}
-                ${detailItem(t("extractedCharacters"), documentMetadata.extracted_characters != null ? compactNumber(documentMetadata.extracted_characters) : "—", "bi-textarea-t")}
-                ${detailItem(t("knowledgeSections"), documentMetadata.chunk_count != null ? compactNumber(documentMetadata.chunk_count) : "—", "bi-columns-gap")}
-              </div>
-              ${renderKnowledgeMetadataTechnical("checksum", documentMetadata.checksum_sha256, "fingerprint")}
-              ${renderKnowledgeMetadataTechnical("stagedPath", documentMetadata.staged_path, "folder2")}
-            </section>`
+          ? render("knowledge-metadata-card", {
+              icon: "bi-file-earmark-text",
+              kicker: t("documentMetadata"),
+              title: t("documentMetadataSummary"),
+              fields: [
+                detailItem(t("fileName"), documentMetadata.file_name, "bi-file-earmark-arrow-down"),
+                detailItem(t("size"), documentMetadata.byte_size != null ? compactFileSize(Number(documentMetadata.byte_size)) : "—", "bi-device-hdd"),
+                detailItem(t("fileType"), documentMetadata.file_extension ? String(documentMetadata.file_extension).toUpperCase() : "—", "bi-file-earmark"),
+                detailItem(t("mimeType"), documentMetadata.mime_type, "bi-code-square"),
+                detailItem(t("extractedCharacters"), documentMetadata.extracted_characters != null ? compactNumber(documentMetadata.extracted_characters) : "—", "bi-textarea-t"),
+                detailItem(t("knowledgeSections"), documentMetadata.chunk_count != null ? compactNumber(documentMetadata.chunk_count) : "—", "bi-columns-gap"),
+              ].join(""),
+              technical: [
+                renderKnowledgeMetadataTechnical("checksum", documentMetadata.checksum_sha256, "fingerprint"),
+                renderKnowledgeMetadataTechnical("stagedPath", documentMetadata.staged_path, "folder2"),
+              ].join(""),
+            })
           : "";
 
         const embeddingCard = hasEmbeddingMetadata
-          ? `
-            <section class="knowledge-metadata-card">
-              <header class="knowledge-metadata-card-header">
-                <span class="knowledge-metadata-card-icon embedding"><i class="bi bi-stars" aria-hidden="true"></i></span>
-                <div><small>${escapeHtml(t("embeddingConfiguration"))}</small><strong>${escapeHtml(t("embeddingMetadataSummary"))}</strong></div>
-              </header>
-              <div class="knowledge-metadata-fields">
-                ${detailItem(t("embeddingProvider"), embeddingMetadata.provider, "bi-cloud")}
-                ${detailItem(t("embeddingModel"), embeddingMetadata.model, "bi-diagram-3")}
-                ${detailItem(t("embeddingDimensions"), embeddingMetadata.dimensions != null ? compactNumber(embeddingMetadata.dimensions) : "—", "bi-rulers")}
-              </div>
-            </section>`
+          ? render("knowledge-metadata-card", {
+              iconClass: "embedding",
+              icon: "bi-stars",
+              kicker: t("embeddingConfiguration"),
+              title: t("embeddingMetadataSummary"),
+              fields: [
+                detailItem(t("embeddingProvider"), embeddingMetadata.provider, "bi-cloud"),
+                detailItem(t("embeddingModel"), embeddingMetadata.model, "bi-diagram-3"),
+                detailItem(t("embeddingDimensions"), embeddingMetadata.dimensions != null ? compactNumber(embeddingMetadata.dimensions) : "—", "bi-rulers"),
+              ].join(""),
+            })
           : "";
 
         const additionalCard = Object.keys(additionalMetadata).length
-          ? `
-            <section class="knowledge-metadata-card knowledge-metadata-card-wide">
-              <header class="knowledge-metadata-card-header">
-                <span class="knowledge-metadata-card-icon neutral"><i class="bi bi-braces" aria-hidden="true"></i></span>
-                <div><small>${escapeHtml(t("additionalMetadata"))}</small><strong>${compactNumber(Object.keys(additionalMetadata).length)} ${escapeHtml(t("fields"))}</strong></div>
-              </header>
-              ${renderStructuredData(additionalMetadata)}
-            </section>`
+          ? render("knowledge-metadata-card", {
+              wideClass: "knowledge-metadata-card-wide",
+              iconClass: "neutral",
+              icon: "bi-braces",
+              kicker: t("additionalMetadata"),
+              title: `${compactNumber(Object.keys(additionalMetadata).length)} ${t("fields")}`,
+              body: renderStructuredData(additionalMetadata),
+            })
           : "";
 
         return documentCard || embeddingCard || additionalCard
-          ? `<div class="knowledge-metadata-layout">${documentCard}${embeddingCard}${additionalCard}</div>`
-          : `<div class="knowledge-metadata-empty"><i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i><span>${escapeHtml(t("noMetadata"))}</span></div>`;
+          ? render("knowledge-metadata-layout", {
+              cards: documentCard + embeddingCard + additionalCard,
+            })
+          : render("metadata-empty", {message: t("noMetadata")});
       }
 
       function renderKnowledgeMetadataTechnical(key, value, icon) {
@@ -2734,103 +2842,80 @@
             ? `${String(value).slice(0, 16)}…${String(value).slice(-12)}`
             : String(value);
         const labelKey = key === "checksum" ? "checksum" : "stagedPath";
-        return `
-          <div class="knowledge-metadata-technical">
-            <span><i class="bi bi-${icon} me-1" aria-hidden="true"></i>${escapeHtml(t(labelKey))}</span>
-            <code title="${escapeHtml(String(value))}">${escapeHtml(displayValue)}</code>
-            <button class="knowledge-metadata-copy" type="button" data-copy-value="${escapeHtml(String(value))}" aria-label="${escapeHtml(t("copyValue"))}" title="${escapeHtml(t("copyValue"))}">
-              <i class="bi bi-copy" aria-hidden="true"></i>
-            </button>
-          </div>`;
+        return render("knowledge-metadata-technical", {
+          icon: `bi-${icon}`,
+          label: t(labelKey),
+          value: String(value),
+          displayValue,
+          copyLabel: t("copyValue"),
+        });
       }
 
       function detailSection(title, icon, content, columns = "") {
-        return `<section class="detail-section ${columns}">
-          <div class="detail-section-header"><i class="bi ${icon} text-primary" aria-hidden="true"></i><h3 class="h6 mb-0">${escapeHtml(title)}</h3></div>
-          <div class="detail-section-body">${content}</div>
-        </section>`;
+        return render("detail-section", {columns, icon, title, content});
       }
 
       function renderExecutiveBrief(data) {
         if (!data.brief) {
-          return `<div class="panel p-5 text-center"><i class="bi bi-journal-richtext fs-1 text-primary" aria-hidden="true"></i><h2 class="h4 mt-3">${escapeHtml(t("executiveBrief"))}</h2><p class="text-secondary">${escapeHtml(t("noExecutiveBrief"))}</p></div>`;
+          return render("executive-empty", {
+            icon: "bi-journal-richtext",
+            title: t("executiveBrief"),
+            message: t("noExecutiveBrief"),
+          });
         }
         const brief = data.brief;
         const content = brief.content || {};
-        const actionRows = data.actions.length ? data.actions.map(action => `
-          <div class="executive-action d-flex flex-wrap align-items-start gap-3 py-3 border-bottom">
-            <span class="stat-icon flex-shrink-0"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
-            <div class="flex-grow-1">
-              <div class="d-flex flex-wrap justify-content-between gap-2">
-                <strong>${escapeHtml(action.title)}</strong>
-                ${chip(action.status, null)}
-              </div>
-              <p class="small text-secondary mb-2">${escapeHtml(action.description || "—")}</p>
-              <div class="small text-secondary">
-                ${escapeHtml(t("ownerUnit"))}: ${escapeHtml(action.owner_unit || action.owner_subject)}
-                · ${escapeHtml(t("priority"))}: ${escapeHtml(humanize(action.priority))}
-                · ${escapeHtml(t("due"))}: ${escapeHtml(formatDate(action.due_at))}
-              </div>
-            </div>
-          </div>`).join("") : `<div class="py-4 text-secondary text-center">${escapeHtml(t("noManagementActions"))}</div>`;
-        return `
-          <div class="row g-4">
-            <div class="col-12">
-              <section class="panel executive-hero-card">
-                <div class="panel-body">
-                  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
-                    <div>
-                      <div class="text-uppercase small fw-bold text-primary mb-1">${escapeHtml(t("latestBrief"))}</div>
-                      <h2 class="h3 mb-2">${escapeHtml(brief.title)}</h2>
-                      <p class="text-secondary mb-0">${escapeHtml(t("asOf"))} ${escapeHtml(formatDate(brief.generated_at || brief.created_at))}</p>
-                    </div>
-                    ${chip(brief.status, null)}
-                  </div>
-                  ${content.headline ? `<div class="alert alert-primary border-0 mt-4 mb-0"><i class="bi bi-stars me-2" aria-hidden="true"></i>${escapeHtml(content.headline)}</div>` : ""}
-                </div>
-              </section>
-            </div>
-            ${[
-              ["materialChanges", "bi-graph-up-arrow", "material"],
-              ["keyRisks", "bi-exclamation-triangle", "risk"],
-              ["decisionsRequired", "bi-check2-square", "list"]
-            ].map(([titleKey, icon, kind]) => `
-              <div class="col-12 col-xl-4">
-                <section class="panel h-100">
-                  <div class="panel-header d-flex align-items-center gap-2">
-                    <i class="bi ${icon} text-primary fs-5" aria-hidden="true"></i>
-                    <h3 class="h6 mb-0">${escapeHtml(t(titleKey))}</h3>
-                  </div>
-                  <div class="panel-body executive-json-list">${renderExecutiveInsights(
-                    titleKey === "materialChanges" ? content.material_changes
-                      : titleKey === "keyRisks" ? content.risks
-                      : content.decisions_required,
-                    kind
-                  )}</div>
-                </section>
-              </div>`).join("")}
-            <div class="col-12">
-              <section class="panel">
-                <div class="panel-header d-flex align-items-center gap-2">
-                  <i class="bi bi-clipboard-check text-primary fs-5" aria-hidden="true"></i>
-                  <h3 class="h6 mb-0">${escapeHtml(t("managementActions"))}</h3>
-                </div>
-                <div class="panel-body py-0">${actionRows}</div>
-              </section>
-            </div>
-          </div>`;
+        const actionRows = render("executive-actions", {
+          noActionsLabel: t("noManagementActions"),
+          actions: data.actions.map(action => ({
+            title: action.title,
+            statusChip: chip(action.status, null),
+            description: action.description || "—",
+            ownerLabel: t("ownerUnit"),
+            owner: action.owner_unit || action.owner_subject,
+            priorityLabel: t("priority"),
+            priority: humanize(action.priority),
+            dueLabel: t("due"),
+            due: formatDate(action.due_at),
+          })),
+        });
+        return render("executive-brief", {
+          latestLabel: t("latestBrief"),
+          title: brief.title,
+          asOfLabel: t("asOf"),
+          date: formatDate(brief.generated_at || brief.created_at),
+          statusChip: chip(brief.status, null),
+          headline: content.headline,
+          actionsLabel: t("managementActions"),
+          actions: actionRows,
+          insightSections: [
+            ["materialChanges", "bi-graph-up-arrow", "material"],
+            ["keyRisks", "bi-exclamation-triangle", "risk"],
+            ["decisionsRequired", "bi-check2-square", "list"]
+          ].map(([titleKey, icon, kind]) => ({
+            title: t(titleKey),
+            icon,
+            content: renderExecutiveInsights(
+              titleKey === "materialChanges" ? content.material_changes
+                : titleKey === "keyRisks" ? content.risks
+                : content.decisions_required,
+              kind
+            ),
+          })),
+        });
       }
 
       function renderExecutiveInsights(items, kind) {
         if (!Array.isArray(items) || !items.length) {
-          return `<span class="text-secondary">—</span>`;
+          return render("text-secondary", {text: "—"});
         }
         if (kind === "list") {
-          return `<ul class="insight-list">${items.map(item => `
-            <li><i class="bi bi-check2-circle text-primary mt-1" aria-hidden="true"></i><span>${escapeHtml(item)}</span></li>
-          `).join("")}</ul>`;
+          return render("executive-insight-list", {
+            items: items.map(text => ({text})),
+          });
         }
-        return `<div class="d-flex flex-column gap-2">${items.map(item => {
+        return render("executive-insight-cards", {
+          items: items.map(item => {
           const isRisk = kind === "risk";
           const metricFormatter = (value) => {
             if (value == null) return t("missingValue");
@@ -2838,64 +2923,58 @@
             if (String(item.title || "").includes("%")) return `${formatDecimal(value)}%`;
             return compactNumber(value);
           };
-          return `<div class="insight-card">
-            <div class="d-flex align-items-start gap-2">
-              <span class="insight-card-icon"><i class="bi ${isRisk ? "bi-shield-exclamation" : "bi-graph-up-arrow"}" aria-hidden="true"></i></span>
-              <div class="min-w-0">
-                <strong class="d-block">${escapeHtml(item.title)}</strong>
-                ${isRisk
-                  ? `<div class="mt-1">${chip(item.severity)}</div><div class="small text-secondary mt-2">${escapeHtml(t("ownerUnit"))}: ${escapeHtml(item.owner || "—")}</div>`
-                  : `<div class="d-flex flex-wrap gap-2 mt-2">
-                      <span class="badge text-bg-light border">${escapeHtml(t("actualValue"))}: ${escapeHtml(metricFormatter(item.value))}</span>
-                      <span class="badge text-bg-light border">${escapeHtml(t("targetValue"))}: ${escapeHtml(metricFormatter(item.target))}</span>
-                      <span class="badge ${Number(item.variance) >= 0 ? "text-bg-success" : "text-bg-danger"}">${Number(item.variance) >= 0 ? "+" : ""}${escapeHtml(metricFormatter(item.variance))}</span>
-                    </div>`
-                }
-              </div>
-            </div>
-          </div>`;
-        }).join("")}</div>`;
+          return {
+            risk: isRisk,
+            icon: isRisk ? "bi-shield-exclamation" : "bi-graph-up-arrow",
+            title: item.title,
+            severityChip: chip(item.severity),
+            ownerLabel: t("ownerUnit"),
+            owner: item.owner || "—",
+            actualLabel: t("actualValue"),
+            actual: metricFormatter(item.value),
+            targetLabel: t("targetValue"),
+            target: metricFormatter(item.target),
+            varianceClass: Number(item.variance) >= 0 ? "text-bg-success" : "text-bg-danger",
+            variancePrefix: Number(item.variance) >= 0 ? "+" : "",
+            variance: metricFormatter(item.variance),
+          };
+        }),
+        });
       }
 
       function renderInvestmentPipeline(data) {
         if (!data.opportunities.length) {
-          return `<div class="panel p-5 text-center"><i class="bi bi-funnel fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noOpportunities"))}</p></div>`;
+          return render("executive-empty", {
+            icon: "bi-funnel",
+            message: t("noOpportunities"),
+          });
         }
-        return `
-          <section class="panel">
-            <div class="panel-header">
-              <h2 class="h5 mb-1">${escapeHtml(t("opportunityPipeline"))}</h2>
-              <p class="small text-secondary mb-0">${escapeHtml(t("investmentPipelineDescription"))}</p>
-            </div>
-            <div class="table-responsive">
-              <table class="table table-hover align-middle mb-0 workspace-table">
-                <thead class="table-light"><tr>
-                  <th>${escapeHtml(t("opportunity"))}</th>
-                  <th>${escapeHtml(t("legalEntity"))}</th>
-                  <th>${escapeHtml(t("lifecycle"))}</th>
-                  <th>${escapeHtml(t("verification"))}</th>
-                  <th>${escapeHtml(t("askingPrice"))}</th>
-                  <th>${escapeHtml(t("ownerUnit"))}</th>
-                  <th>${escapeHtml(t("scenarios"))}/${escapeHtml(t("reports"))}</th>
-                  <th><span class="visually-hidden">${escapeHtml(t("open"))}</span></th>
-                </tr></thead>
-                <tbody>${data.opportunities.map(opportunity => `
-                  <tr>
-                    <td>
-                      <strong class="d-block">${escapeHtml(opportunity.name)}</strong>
-                      <small class="text-secondary">${escapeHtml(opportunity.opportunity_code)}</small>
-                    </td>
-                    <td>${escapeHtml(opportunity.legal_entity_code)}</td>
-                    <td>${chip(opportunity.status)}</td>
-                    <td>${chip(opportunity.verification_status)}</td>
-                    <td>${escapeHtml(formatMoney(opportunity.asking_price, opportunity.currency))}</td>
-                    <td>${escapeHtml(opportunity.owner_unit)}</td>
-                    <td><span class="badge text-bg-light border me-1">${compactNumber(opportunity.scenario_count)}</span><span class="badge text-bg-light border">${compactNumber(opportunity.report_count)}</span></td>
-                    <td><button class="btn btn-sm btn-outline-primary" type="button" data-opportunity-id="${escapeHtml(opportunity.id)}" aria-label="${escapeHtml(t("viewAnalysis"))}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
-                  </tr>`).join("")}</tbody>
-              </table>
-            </div>
-          </section>`;
+        return render("investment-pipeline", {
+          title: t("opportunityPipeline"),
+          description: t("investmentPipelineDescription"),
+          opportunityLabel: t("opportunity"),
+          legalEntityLabel: t("legalEntity"),
+          lifecycleLabel: t("lifecycle"),
+          verificationLabel: t("verification"),
+          askingPriceLabel: t("askingPrice"),
+          ownerUnitLabel: t("ownerUnit"),
+          scenariosLabel: t("scenarios"),
+          reportsLabel: t("reports"),
+          openLabel: t("open"),
+          viewAnalysisLabel: t("viewAnalysis"),
+          opportunities: data.opportunities.map(opportunity => ({
+            id: opportunity.id,
+            name: opportunity.name,
+            code: opportunity.opportunity_code,
+            legalEntity: opportunity.legal_entity_code,
+            statusChip: chip(opportunity.status),
+            verificationChip: chip(opportunity.verification_status),
+            askingPrice: formatMoney(opportunity.asking_price, opportunity.currency),
+            ownerUnit: opportunity.owner_unit,
+            scenarioCount: compactNumber(opportunity.scenario_count),
+            reportCount: compactNumber(opportunity.report_count),
+          })),
+        });
       }
 
       async function openOpportunityAnalysis(opportunityId) {
@@ -2904,83 +2983,59 @@
           const opportunity = detail.opportunity;
           $("record-modal-title").textContent = opportunity.name;
           $("record-modal-subtitle").textContent = `${t("opportunityDetails")} · ${opportunity.opportunity_code}`;
-          $("record-modal-body").innerHTML = `
-            <div class="row g-4">
-              <div class="col-12">
-                <div class="d-flex flex-wrap gap-2">${chip(opportunity.status)}${chip(opportunity.verification_status)}</div>
-                <p class="text-secondary mt-3 mb-0">${escapeHtml(opportunity.address)}</p>
-                <div class="detail-grid mt-3">
-                  ${detailItem(t("askingPrice"), formatMoney(opportunity.asking_price, opportunity.currency), "bi-cash-coin")}
-                  ${detailItem(t("landArea"), formatArea(opportunity.land_area_m2), "bi-bounding-box")}
-                  ${detailItem(t("legalEntity"), opportunity.legal_entity_code, "bi-buildings")}
-                  ${detailItem(t("ownerUnit"), opportunity.owner_unit, "bi-people")}
-                </div>
-              </div>
-              <div class="col-12">
-                <ul class="nav nav-pills gap-2 mb-3" role="tablist">
-                  <li class="nav-item" role="presentation">
-                    <button class="nav-link active" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#opportunity-scenarios" aria-selected="true">${escapeHtml(t("scenarios"))} <span class="badge text-bg-light ms-1">${detail.scenarios.length}</span></button>
-                  </li>
-                  <li class="nav-item" role="presentation">
-                    <button class="nav-link" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#opportunity-reports" aria-selected="false">${escapeHtml(t("reports"))} <span class="badge text-bg-light ms-1">${detail.reports.length}</span></button>
-                  </li>
-                </ul>
-                <div class="tab-content">
-                  <div id="opportunity-scenarios" class="tab-pane fade show active" role="tabpanel">
-                    ${detail.scenarios.length ? detail.scenarios.map(scenario => `
-                      <div class="card mb-3 border">
-                        <div class="card-body">
-                          <div class="d-flex justify-content-between gap-2">
-                            <strong>${escapeHtml(scenario.scenario_code)} · v${compactNumber(scenario.version)}</strong>
-                            ${chip(scenario.status)}
-                          </div>
-                          <div class="small text-secondary mb-3">
-                            ${escapeHtml(t("calculationVersion"))}: ${escapeHtml(scenario.calculation_version)}
-                            · ${escapeHtml(t("currency"))}: ${escapeHtml(scenario.currency)}
-                            · ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(scenario.calculated_at))}
-                          </div>
-                          <div class="row g-3">
-                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("assumptions"))}</h4>${renderStructuredData(scenario.assumptions)}</div>
-                            <div class="col-md-6"><h4 class="small fw-semibold">${escapeHtml(t("results"))}</h4>${renderStructuredData(scenario.results)}</div>
-                          </div>
-                        </div>
-                      </div>`).join("") : `<p class="text-secondary">${escapeHtml(t("noScenarios"))}</p>`}
-                  </div>
-                  <div id="opportunity-reports" class="tab-pane fade" role="tabpanel">
-                    ${detail.reports.length ? detail.reports.map(report => `
-                      <div class="card mb-3 border">
-                        <div class="card-body">
-                          <div class="d-flex justify-content-between gap-2">
-                            <strong>${escapeHtml(report.title)} · v${compactNumber(report.version)}</strong>
-                            ${chip(report.status)}
-                          </div>
-                          <div class="small text-secondary my-2">
-                            ${escapeHtml(t("calculatedAt"))}: ${escapeHtml(formatDate(report.generated_at))}
-                            · ${escapeHtml(t("reviewer"))}: ${escapeHtml(report.reviewed_by || report.approved_by || report.submitted_by || "—")}
-                          </div>
-                          <h4 class="small fw-semibold">${escapeHtml(t("qualitySummary"))}</h4>
-                          <div class="executive-json-list mb-3">${renderStructuredData(report.quality_summary)}</div>
-                          <h4 class="small fw-semibold">${escapeHtml(t("sourceSnapshot"))}</h4>
-                          <div class="executive-json-list mb-3">${renderStructuredData(report.source_snapshot)}</div>
-                          <h4 class="small fw-semibold">${escapeHtml(t("citations"))}</h4>
-                          <div class="d-grid gap-2">${(report.citation_ids || []).length
-                            ? report.citation_ids.map((citation, index) => `
-                              <div class="citation-card">
-                                <i class="bi bi-link-45deg text-primary mt-1" aria-hidden="true"></i>
-                                <div>
-                                  <strong class="small d-block">${escapeHtml(t("sourceEvidence"))} ${index + 1}</strong>
-                                  <span class="small text-secondary">${escapeHtml(citation)}</span>
-                                </div>
-                              </div>`).join("")
-                            : `<span class="small text-secondary">—</span>`}</div>
-                        </div>
-                      </div>
-                    `).join("") : `<p class="text-secondary">${escapeHtml(t("noReports"))}</p>`}
-                  </div>
-                </div>
-              </div>
-            </div>`;
-          $("record-modal-actions").innerHTML = `<button class="btn btn-light border" type="button" data-bs-dismiss="modal">${escapeHtml(t("close"))}</button>`;
+          $("record-modal-body").innerHTML = render("opportunity-detail", {
+            statusChips: chip(opportunity.status) + chip(opportunity.verification_status),
+            address: opportunity.address,
+            details: [
+              detailItem(t("askingPrice"), formatMoney(opportunity.asking_price, opportunity.currency), "bi-cash-coin"),
+              detailItem(t("landArea"), formatArea(opportunity.land_area_m2), "bi-bounding-box"),
+              detailItem(t("legalEntity"), opportunity.legal_entity_code, "bi-buildings"),
+              detailItem(t("ownerUnit"), opportunity.owner_unit, "bi-people"),
+            ].join(""),
+            scenariosLabel: t("scenarios"),
+            reportsLabel: t("reports"),
+            scenarioCount: detail.scenarios.length,
+            reportCount: detail.reports.length,
+            noScenariosLabel: t("noScenarios"),
+            noReportsLabel: t("noReports"),
+            scenarios: detail.scenarios.map(scenario => ({
+              code: scenario.scenario_code,
+              version: compactNumber(scenario.version),
+              statusChip: chip(scenario.status),
+              calculationLabel: t("calculationVersion"),
+              calculationVersion: scenario.calculation_version,
+              currencyLabel: t("currency"),
+              currency: scenario.currency,
+              calculatedLabel: t("calculatedAt"),
+              calculatedAt: formatDate(scenario.calculated_at),
+              assumptionsLabel: t("assumptions"),
+              assumptions: renderStructuredData(scenario.assumptions),
+              resultsLabel: t("results"),
+              results: renderStructuredData(scenario.results),
+            })),
+            reports: detail.reports.map(report => ({
+              title: report.title,
+              version: compactNumber(report.version),
+              statusChip: chip(report.status),
+              calculatedLabel: t("calculatedAt"),
+              generatedAt: formatDate(report.generated_at),
+              reviewerLabel: t("reviewer"),
+              reviewer: report.reviewed_by || report.approved_by || report.submitted_by || "—",
+              qualitySummaryLabel: t("qualitySummary"),
+              qualitySummary: renderStructuredData(report.quality_summary),
+              sourceSnapshotLabel: t("sourceSnapshot"),
+              sourceSnapshot: renderStructuredData(report.source_snapshot),
+              citationsLabel: t("citations"),
+              citations: (report.citation_ids || []).map((citation, index) => ({
+                sourceEvidenceLabel: t("sourceEvidence"),
+                number: index + 1,
+                value: citation,
+              })),
+            })),
+          });
+          $("record-modal-actions").innerHTML = render("modal-close-button", {
+            label: t("close"),
+          });
           bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
         } catch (error) {
           toast(error.message, "danger");
@@ -2989,7 +3044,10 @@
 
       function renderProjectPerformance(data) {
         if (!data.projects.length) {
-          return `<div class="panel p-5 text-center"><i class="bi bi-building fs-1 text-primary" aria-hidden="true"></i><p class="text-secondary mt-3">${escapeHtml(t("noProjects"))}</p></div>`;
+          return render("executive-empty", {
+            icon: "bi-building",
+            message: t("noProjects"),
+          });
         }
         const projectStats = data.projects.map(project => {
           const inventory = project.inventory_summary || {};
@@ -3074,164 +3132,119 @@
             ? t("performanceActionQuality", {count: compactNumber(qualityIssueCount)})
             : null,
         ].filter(Boolean);
-        return `
-          <div class="performance-workspace">
-            <div class="performance-summary-strip">
-              ${[
-                ["bi-buildings", compactNumber(portfolio.projects), t("activeProjects")],
-                ["bi-houses", compactNumber(portfolio.total), t("totalUnits")],
-                ["bi-house-check", compactNumber(portfolio.available), t("availableForSale")],
-                ["bi-pencil-square", compactNumber(portfolio.committed), t("salesPipelineUnits")],
-                ["bi-graph-up-arrow", `${formatDecimal(portfolio.sellThrough, 1)}%`, t("sellThroughRate")]
-              ].map(([icon, value, label]) => `
-                <div class="performance-summary-item">
-                  <span class="performance-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-                  <div><strong>${value}</strong><span>${escapeHtml(label)}</span></div>
-                </div>`).join("")}
-            </div>
-
-            <div class="performance-layout">
-              <section class="panel performance-main-card">
-                <div class="performance-project-header">
-                  <div>
-                    <span class="performance-eyebrow"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${escapeHtml(selected.city || t("projectPortfolio"))}</span>
-                    <h2 class="h4 mb-1">${escapeHtml(selected.name)}</h2>
-                    <p class="text-secondary small mb-0">${escapeHtml(selected.project_code)} · ${escapeHtml(t("performanceSnapshot", {date: formatDate(data.as_of)}))}</p>
-                  </div>
-                  <div class="performance-project-controls">
-                    ${chip(selected.status)}
-                    <button class="btn btn-sm btn-primary performance-view-profiles" type="button"
-                      data-performance-project-profiles="${escapeHtml(selected.id)}">
-                      <i class="bi bi-people me-1" aria-hidden="true"></i>
-                      ${escapeHtml(t("viewCustomerProfiles"))}
-                      <span class="badge text-bg-light ms-1">${compactNumber(selected.customer_profile_count || 0)}</span>
-                    </button>
-                    <label class="visually-hidden" for="performance-project-select">${escapeHtml(t("selectProject"))}</label>
-                    <select id="performance-project-select" class="form-select form-select-sm">
-                      ${projectStats.map(item => `<option value="${escapeHtml(item.project.id)}" ${String(item.project.id) === state.performanceProjectId ? "selected" : ""}>${escapeHtml(item.project.name)}</option>`).join("")}
-                    </select>
-                  </div>
-                </div>
-                <div class="performance-project-body">
-                  <div class="performance-inventory-hero">
-                    <div class="performance-inventory-ring" style="--sell-through:${selectedStats.sellThrough.toFixed(1)}%">
-                      <div><strong>${formatDecimal(selectedStats.sellThrough, 1)}%</strong><span>${escapeHtml(t("soldUnits"))}</span></div>
-                    </div>
-                    <div class="performance-inventory-copy">
-                      <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
-                        <div>
-                          <span class="text-secondary small">${escapeHtml(t("salesInventoryPosition"))}</span>
-                          <h3 class="h2 mb-0">${compactNumber(selectedStats.total)} <small>${escapeHtml(t("units"))}</small></h3>
-                        </div>
-                        <span class="badge ${selectedStats.commitmentRate >= 50 ? "text-bg-success" : "text-bg-warning"}">
-                          ${formatDecimal(selectedStats.commitmentRate, 1)}% ${escapeHtml(t("committed"))}
-                        </span>
-                      </div>
-                      <div class="performance-inventory-bar" aria-label="${escapeHtml(t("inventorySummary"))}">
-                        ${inventoryRows.filter(([, count]) => count > 0).map(([status, count]) => `
-                          <span class="inventory-segment inventory-${status}"
-                            style="width:${selectedStats.total ? count / selectedStats.total * 100 : 0}%"
-                            title="${escapeHtml(`${t(status)}: ${compactNumber(count)}`)}"></span>`).join("")}
-                      </div>
-                      <div class="performance-inventory-legend">
-                        ${inventoryRows.map(([status, count]) => `
-                          <span><i class="inventory-dot inventory-${status}" aria-hidden="true"></i>${escapeHtml(t(status))} <strong>${compactNumber(count)}</strong></span>`).join("")}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="performance-metric-grid">
-                    ${(selected.metrics || []).map(metric => {
-                      const tone = performanceTone(metric);
-                      const variance = metric.target_value == null || metric.value == null
-                        ? null
-                        : Number(metric.value) - Number(metric.target_value);
-                      return `
-                        <article class="performance-metric-card performance-${tone}">
-                          <div class="performance-metric-top">
-                            <span title="${escapeHtml(metricName(metric))}">${escapeHtml(metricName(metric))}</span>
-                            ${chip(metric.quality_status || metric.data_status)}
-                          </div>
-                          <div class="performance-metric-value">${escapeHtml(formatMetricValue(metric))}</div>
-                          <div class="performance-metric-comparison">
-                            <span>${escapeHtml(t("targetValue"))}: <strong>${escapeHtml(formatMetricValue(metric, "target_value"))}</strong></span>
-                            ${variance != null ? `<span class="performance-variance"><i class="bi ${variance >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right"}" aria-hidden="true"></i>${escapeHtml(formatDecimal(Math.abs(variance), 1))}</span>` : ""}
-                          </div>
-                          <div class="performance-metric-meta">
-                            <i class="bi bi-clock me-1" aria-hidden="true"></i>${escapeHtml(formatDate(metric.as_of))}
-                            <span aria-hidden="true">·</span>
-                            <i class="bi bi-database me-1" aria-hidden="true"></i>${escapeHtml(metric.source_system || "—")}
-                          </div>
-                        </article>`;
-                    }).join("") || `<div class="performance-empty-metrics"><i class="bi bi-clipboard-data" aria-hidden="true"></i>${escapeHtml(t("noProjectKpis"))}</div>`}
-                  </div>
-                </div>
-              </section>
-
-              <aside class="performance-side-stack">
-                <section class="panel performance-action-card">
-                  <div class="panel-header">
-                    <div><span class="performance-eyebrow">${escapeHtml(t("salesFocus"))}</span><h3 class="h6 mb-0">${escapeHtml(t("priorityActions"))}</h3></div>
-                    <i class="bi bi-lightbulb text-warning fs-4" aria-hidden="true"></i>
-                  </div>
-                  <div class="panel-body">
-                    ${actions.length ? actions.map(action => `<div class="performance-action-item"><i class="bi bi-arrow-up-right-circle" aria-hidden="true"></i><span>${escapeHtml(action)}</span></div>`).join("")
-                      : `<div class="performance-all-clear"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>${escapeHtml(t("performanceNoActions"))}</span></div>`}
-                  </div>
-                </section>
-                <section class="panel">
-                  <div class="panel-header"><h3 class="h6 mb-0">${escapeHtml(t("projectSalesFunnel"))}</h3></div>
-                  <div class="panel-body performance-funnel">
-                    ${[
-                      ["available", selectedStats.available, "bi-house-door"],
-                      ["reserved", selectedStats.reserved, "bi-bookmark-check"],
-                      ["contracted", selectedStats.contracted, "bi-file-earmark-check"],
-                      ["sold", selectedStats.sold, "bi-key"]
-                    ].map(([status, count, icon], index) => `
-                      <div class="performance-funnel-row">
-                        <span class="performance-funnel-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-                        <div><span>${escapeHtml(t(status))}</span><strong>${compactNumber(count)}</strong></div>
-                        <small>${selectedStats.total ? formatDecimal(count / selectedStats.total * 100, 1) : "0"}%</small>
-                        ${index < 3 ? `<i class="bi bi-chevron-down performance-funnel-chevron" aria-hidden="true"></i>` : ""}
-                      </div>`).join("")}
-                  </div>
-                </section>
-              </aside>
-            </div>
-
-            <section class="panel performance-ranking-card">
-              <div class="panel-header d-flex align-items-center justify-content-between gap-2">
-                <div><h3 class="h6 mb-1">${escapeHtml(t("portfolioSalesRanking"))}</h3><small class="text-secondary">${escapeHtml(t("portfolioSalesRankingHint"))}</small></div>
-                <span class="badge text-bg-light border">${compactNumber(projectStats.length)} ${escapeHtml(t("projects"))}</span>
-              </div>
-              <div class="table-responsive">
-                <table class="table performance-ranking-table align-middle mb-0">
-                  <thead><tr>
-                    <th>${escapeHtml(t("project"))}</th><th>${escapeHtml(t("totalUnits"))}</th>
-                    <th>${escapeHtml(t("available"))}</th><th>${escapeHtml(t("salesPipelineUnits"))}</th>
-                    <th>${escapeHtml(t("sellThroughRate"))}</th><th>${escapeHtml(t("inventoryStatus"))}</th>
-                  </tr></thead>
-                  <tbody>${[...projectStats].sort((a, b) => b.sellThrough - a.sellThrough).map(item => `
-                    <tr class="${String(item.project.id) === state.performanceProjectId ? "is-selected" : ""}">
-                      <td>
-                        <button class="performance-project-row" type="button"
-                          data-performance-project-profiles="${escapeHtml(item.project.id)}">
-                          <strong>${escapeHtml(item.project.name)}</strong>
-                          <span>${escapeHtml(item.project.city || "—")} · ${compactNumber(item.project.customer_profile_count || 0)} ${escapeHtml(t("customerProfiles"))}</span>
-                        </button>
-                      </td>
-                      <td>${compactNumber(item.total)}</td><td>${compactNumber(item.available)}</td>
-                      <td>${compactNumber(item.committed)}</td>
-                      <td><div class="performance-rate"><strong>${formatDecimal(item.sellThrough, 1)}%</strong><span><i style="width:${Math.min(item.sellThrough, 100)}%"></i></span></div></td>
-                      <td>${chip(item.project.status)}</td>
-                    </tr>`).join("")}</tbody>
-                </table>
-              </div>
-            </section>
-          </div>`;
+        return render("project-performance", {
+          summary: [
+            ["bi-buildings", compactNumber(portfolio.projects), t("activeProjects")],
+            ["bi-houses", compactNumber(portfolio.total), t("totalUnits")],
+            ["bi-house-check", compactNumber(portfolio.available), t("availableForSale")],
+            ["bi-pencil-square", compactNumber(portfolio.committed), t("salesPipelineUnits")],
+            ["bi-graph-up-arrow", `${formatDecimal(portfolio.sellThrough, 1)}%`, t("sellThroughRate")],
+          ].map(([icon,value,label]) => ({icon,value,label})),
+          city: selected.city || t("projectPortfolio"),
+          projectName: selected.name,
+          projectCode: selected.project_code,
+          snapshot: t("performanceSnapshot", {date: formatDate(data.as_of)}),
+          statusChip: chip(selected.status),
+          projectId: selected.id,
+          viewProfilesLabel: t("viewCustomerProfiles"),
+          profileCount: compactNumber(selected.customer_profile_count || 0),
+          selectProjectLabel: t("selectProject"),
+          projectOptions: projectStats.map(item => ({
+            id: item.project.id,
+            name: item.project.name,
+            selected: String(item.project.id) === state.performanceProjectId,
+          })),
+          sellThroughRaw: selectedStats.sellThrough.toFixed(1),
+          sellThrough: `${formatDecimal(selectedStats.sellThrough, 1)}%`,
+          soldUnitsLabel: t("soldUnits"),
+          inventoryPositionLabel: t("salesInventoryPosition"),
+          totalUnits: compactNumber(selectedStats.total),
+          unitsLabel: t("units"),
+          commitmentClass: selectedStats.commitmentRate >= 50 ? "text-bg-success" : "text-bg-warning",
+          commitmentRate: `${formatDecimal(selectedStats.commitmentRate, 1)}%`,
+          committedLabel: t("committed"),
+          inventorySummaryLabel: t("inventorySummary"),
+          inventorySegments: inventoryRows.filter(([,count]) => count > 0).map(([status,count]) => ({
+            status,
+            width: selectedStats.total ? count / selectedStats.total * 100 : 0,
+            title: `${t(status)}: ${compactNumber(count)}`,
+          })),
+          inventoryLegend: inventoryRows.map(([status,count]) => ({
+            status,
+            label: t(status),
+            count: compactNumber(count),
+          })),
+          noMetricsLabel: t("noProjectKpis"),
+          metrics: (selected.metrics || []).map(metric => {
+            const variance = metric.target_value == null || metric.value == null
+              ? null
+              : Number(metric.value) - Number(metric.target_value);
+            return {
+              tone: performanceTone(metric),
+              name: metricName(metric),
+              qualityChip: chip(metric.quality_status || metric.data_status),
+              value: formatMetricValue(metric),
+              targetLabel: t("targetValue"),
+              target: formatMetricValue(metric, "target_value"),
+              hasVariance: variance != null,
+              varianceIcon: variance >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right",
+              variance: formatDecimal(Math.abs(variance ?? 0), 1),
+              date: formatDate(metric.as_of),
+              source: metric.source_system || "—",
+            };
+          }),
+          salesFocusLabel: t("salesFocus"),
+          priorityActionsLabel: t("priorityActions"),
+          actions: actions.map(text => ({text})),
+          noActionsLabel: t("performanceNoActions"),
+          salesFunnelLabel: t("projectSalesFunnel"),
+          funnel: [
+            ["available", selectedStats.available, "bi-house-door"],
+            ["reserved", selectedStats.reserved, "bi-bookmark-check"],
+            ["contracted", selectedStats.contracted, "bi-file-earmark-check"],
+            ["sold", selectedStats.sold, "bi-key"],
+          ].map(([status,count,icon],index) => ({
+            status,
+            icon,
+            label: t(status),
+            count: compactNumber(count),
+            percentage: selectedStats.total ? formatDecimal(count / selectedStats.total * 100, 1) : "0",
+            last: index === 3,
+          })),
+          rankingLabel: t("portfolioSalesRanking"),
+          rankingHint: t("portfolioSalesRankingHint"),
+          projectCount: compactNumber(projectStats.length),
+          projectsLabel: t("projects"),
+          projectLabel: t("project"),
+          totalUnitsLabel: t("totalUnits"),
+          availableLabel: t("available"),
+          pipelineLabel: t("salesPipelineUnits"),
+          sellThroughRateLabel: t("sellThroughRate"),
+          inventoryStatusLabel: t("inventoryStatus"),
+          customerProfilesLabel: t("customerProfiles"),
+          ranking: [...projectStats].sort((a,b) => b.sellThrough - a.sellThrough).map(item => ({
+            rowClass: String(item.project.id) === state.performanceProjectId ? "is-selected" : "",
+            id: item.project.id,
+            name: item.project.name,
+            city: item.project.city || "—",
+            profileCount: compactNumber(item.project.customer_profile_count || 0),
+            total: compactNumber(item.total),
+            available: compactNumber(item.available),
+            committed: compactNumber(item.committed),
+            sellThrough: `${formatDecimal(item.sellThrough, 1)}%`,
+            width: Math.min(item.sellThrough, 100),
+            statusChip: chip(item.project.status),
+          })),
+        });
       }
 
       function bindProjectPerformanceActions() {
+        LeoAdminDom.all("[data-ring-progress]", $("executive-content")).forEach(element => {
+          element.style.setProperty("--sell-through", `${element.dataset.ringProgress}%`);
+        });
+        LeoAdminDom.all("[data-width-progress]", $("executive-content")).forEach(element => {
+          element.style.width = `${element.dataset.widthProgress}%`;
+        });
         const select = $("performance-project-select");
         if (select) {
           select.addEventListener("change", () => {
@@ -3267,7 +3280,11 @@
         const list = $("project-profiles-list");
         const pagination = $("project-profiles-pagination");
         stateElement.classList.remove("d-none");
-        stateElement.innerHTML = `<div class="spinner-border text-primary" aria-hidden="true"></div><div class="mt-2">${escapeHtml(t("loadingCustomerProfiles"))}</div>`;
+        stateElement.innerHTML = render("loading", {
+          className: "text-primary",
+          textClass: "mt-2",
+          message: t("loadingCustomerProfiles"),
+        });
         list.classList.add("d-none");
         pagination.classList.add("d-none");
         try {
@@ -3293,42 +3310,44 @@
           );
           $("project-profiles-lead-count").textContent = compactNumber(data.lead_count);
           $("project-profiles-customer-count").textContent = compactNumber(data.customer_count);
-          list.innerHTML = data.items.length ? data.items.map(profile => {
+          list.innerHTML = render("project-profile-cards", {
+            emptyLabel: t("noCustomerProfiles"),
+            profiles: data.items.map(profile => {
             const metadata = profile.metadata || {};
             const name = profile.full_name || t("anonymousCustomer");
             const initials = name.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join("").toUpperCase();
             const isCustomer = profile.profile_kind === "customer";
             const transaction = metadata.transaction || {};
-            return `
-              <article class="project-profile-card project-profile-${profile.profile_kind}">
-                <div class="project-profile-card-top">
-                  <span class="project-profile-avatar">${escapeHtml(initials || "—")}</span>
-                  <div class="min-w-0">
-                    <strong class="d-block text-truncate">${escapeHtml(name)}</strong>
-                    <span class="project-profile-kind">
-                      <i class="bi ${isCustomer ? "bi-key-fill" : "bi-megaphone"}" aria-hidden="true"></i>
-                      ${escapeHtml(isCustomer ? t("realCustomer") : t("digitalLead"))}
-                    </span>
-                  </div>
-                  ${chip(profile.profile_status)}
-                </div>
-                <dl class="project-profile-details">
-                  <div><dt><i class="bi bi-envelope" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("email"))}</span></dt><dd>${escapeHtml(profile.email || "—")}</dd></div>
-                  <div><dt><i class="bi bi-telephone" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("phone"))}</span></dt><dd>${escapeHtml(profile.phone || "—")}</dd></div>
-                  <div><dt><i class="bi bi-cash-stack" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("budgetRange"))}</span></dt><dd>${escapeHtml(formatBudgetRange(metadata.budget_min_vnd, metadata.budget_max_vnd))}</dd></div>
-                  <div><dt><i class="bi bi-house-door" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(t("bedroomPreference"))}</span></dt><dd>${metadata.preferred_bedrooms ? escapeHtml(t("bedroomCount", {count: compactNumber(metadata.preferred_bedrooms)})) : "—"}</dd></div>
-                  <div><dt><i class="bi ${isCustomer ? "bi-receipt" : "bi-funnel"}" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(isCustomer ? t("transaction") : t("leadStage"))}</span></dt><dd>${escapeHtml(isCustomer
-                    ? `${transaction.transaction_code || "—"} · ${formatMoney(transaction.amount_vnd)}`
-                    : humanize(metadata.lead_stage))}</dd></div>
-                </dl>
-                <div class="project-profile-footer">
-                  <span><i class="bi ${isCustomer ? "bi-check2-circle" : "bi-broadcast"} me-1" aria-hidden="true"></i>${escapeHtml(isCustomer
-                    ? t("transactionVerified")
-                    : humanize(metadata.acquisition_channel || "—"))}</span>
-                  <span>${escapeHtml(profile.last_contact_at ? formatDate(profile.last_contact_at) : "—")}</span>
-                </div>
-              </article>`;
-          }).join("") : `<div class="project-profiles-empty"><i class="bi bi-person-x" aria-hidden="true"></i><span>${escapeHtml(t("noCustomerProfiles"))}</span></div>`;
+            return {
+              kind: profile.profile_kind,
+              initials: initials || "—",
+              name,
+              kindIcon: isCustomer ? "bi-key-fill" : "bi-megaphone",
+              kindLabel: isCustomer ? t("realCustomer") : t("digitalLead"),
+              statusChip: chip(profile.profile_status),
+              emailLabel: t("email"),
+              email: profile.email || "—",
+              phoneLabel: t("phone"),
+              phone: profile.phone || "—",
+              budgetLabel: t("budgetRange"),
+              budget: formatBudgetRange(metadata.budget_min_vnd, metadata.budget_max_vnd),
+              bedroomLabel: t("bedroomPreference"),
+              bedrooms: metadata.preferred_bedrooms
+                ? t("bedroomCount", {count: compactNumber(metadata.preferred_bedrooms)})
+                : "—",
+              transactionIcon: isCustomer ? "bi-receipt" : "bi-funnel",
+              transactionLabel: isCustomer ? t("transaction") : t("leadStage"),
+              transaction: isCustomer
+                ? `${transaction.transaction_code || "—"} · ${formatMoney(transaction.amount_vnd)}`
+                : humanize(metadata.lead_stage),
+              footerIcon: isCustomer ? "bi-check2-circle" : "bi-broadcast",
+              footer: isCustomer
+                ? t("transactionVerified")
+                : humanize(metadata.acquisition_channel || "—"),
+              lastContact: profile.last_contact_at ? formatDate(profile.last_contact_at) : "—",
+            };
+          }),
+          });
           stateElement.classList.add("d-none");
           list.classList.remove("d-none");
           pagination.classList.toggle("d-none", data.total <= data.page_size);
@@ -3386,7 +3405,11 @@
           $("executive-loading").classList.add("d-none");
           content.classList.remove("d-none");
         } catch (error) {
-          $("executive-loading").innerHTML = `<div class="alert alert-warning">${escapeHtml(error.message)}</div>`;
+          $("executive-loading").innerHTML = render("alert", {
+            className: "alert-warning",
+            icon: "bi-exclamation-circle",
+            message: error.message,
+          });
           showError(error.message);
         }
       }
@@ -3516,32 +3539,27 @@
 
       function detailHero(record, icon, title, subtitle, badges = []) {
         const image = recordImage(record);
-        return `<div class="detail-hero mb-4 ${image ? "detail-hero-with-image" : ""}">
-          ${image ? `<img class="detail-hero-image" src="${escapeHtml(image)}" alt="${escapeHtml(title)}">` : ""}
-          <div class="d-flex align-items-start gap-3">
-            <span class="detail-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span>
-            <div class="min-w-0 flex-grow-1">
-              <h2 class="h4 mb-1">${escapeHtml(title)}</h2>
-              <p class="text-secondary mb-2">${escapeHtml(subtitle || "")}</p>
-              <div class="d-flex flex-wrap gap-2">${badges.map(value => chip(value)).join("")}</div>
-            </div>
-          </div>
-        </div>`;
+        return render("detail-hero", {
+          imageClass: image ? "detail-hero-with-image" : "",
+          image,
+          icon,
+          title,
+          subtitle: subtitle || "",
+          badges: badges.map(value => chip(value)).join(""),
+        });
       }
 
       function detailTabs(tabs) {
         const tabId = `detail-${Math.random().toString(36).slice(2)}`;
-        return `<ul class="nav nav-pills record-nav-tabs flex-wrap gap-2 mb-3" role="tablist">
-          ${tabs.map((tab, index) => `<li class="nav-item" role="presentation">
-            <button class="nav-link ${index === 0 ? "active" : ""}" type="button" role="tab"
-              data-bs-toggle="tab" data-bs-target="#${tabId}-${index}" aria-selected="${index === 0}">
-              <i class="bi ${tab.icon}" aria-hidden="true"></i>${escapeHtml(tab.label)}
-            </button>
-          </li>`).join("")}
-        </ul>
-        <div class="tab-content">
-          ${tabs.map((tab, index) => `<div id="${tabId}-${index}" class="tab-pane fade ${index === 0 ? "show active" : ""}" role="tabpanel">${tab.content}</div>`).join("")}
-        </div>`;
+        return render("detail-tabs", {
+          tabs: tabs.map((tab,index) => ({
+            ...tab,
+            target: `${tabId}-${index}`,
+            activeClass: index === 0 ? "active" : "",
+            paneClass: index === 0 ? "show active" : "",
+            selected: index === 0,
+          })),
+        });
       }
 
       async function copyMetadataValue(button) {
@@ -3560,10 +3578,10 @@
           document.execCommand("copy");
           textarea.remove();
         }
-        button.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i>';
+        button.innerHTML = render("icon-content", {icon: "bi-check2"});
         toast(t("copied"));
         window.setTimeout(() => {
-          button.innerHTML = '<i class="bi bi-copy" aria-hidden="true"></i>';
+          button.innerHTML = render("icon-content", {icon: "bi-copy"});
         }, 1600);
       }
 
@@ -3585,14 +3603,14 @@
           {
             label: t("overview"),
             icon: "bi-grid",
-            content: `<div class="detail-grid">
-              ${detailItem(t("registrationNumber"), record.registration_number, "bi-card-text")}
-              ${detailItem(t("taxId"), record.tax_code, "bi-receipt")}
-              ${detailItem(t("currency"), record.default_currency, "bi-cash-coin")}
-              ${detailItem(t("timezone"), record.timezone, "bi-clock")}
-              ${detailItem(t("country"), record.country, "bi-globe2")}
-              ${detailItem(t("parent"), record.parent_legal_entity_code || "—", "bi-diagram-3")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("registrationNumber"), record.registration_number, "bi-card-text"),
+              detailItem(t("taxId"), record.tax_code, "bi-receipt"),
+              detailItem(t("currency"), record.default_currency, "bi-cash-coin"),
+              detailItem(t("timezone"), record.timezone, "bi-clock"),
+              detailItem(t("country"), record.country, "bi-globe2"),
+              detailItem(t("parent"), record.parent_legal_entity_code || "—", "bi-diagram-3"),
+            ].join("")})
           },
           {
             label: t("relationships"),
@@ -3607,10 +3625,10 @@
           {
             label: t("timeline"),
             icon: "bi-clock-history",
-            content: `<div class="detail-grid">
-              ${detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus")}
-              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus"),
+              detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check"),
+            ].join("")})
           }
         ]);
       }
@@ -3618,23 +3636,20 @@
       function renderUnitImageGallery(record) {
         const images = recordImages(record);
         if (!images.length) return "";
-        return `<section class="unit-image-gallery" aria-label="${escapeHtml(t("unitImageGallery"))}">
-          <div class="unit-image-gallery-heading">
-            <div><span>${escapeHtml(t("propertyVisuals"))}</span><h3>${escapeHtml(t("unitImageGallery"))}</h3></div>
-            <span class="badge text-bg-light border">${escapeHtml(t("imageCount", {count: images.length}))}</span>
-          </div>
-          <div class="unit-image-gallery-layout">
-            <div class="unit-image-gallery-main">
-              <img data-unit-gallery-main src="${escapeHtml(images[0])}" alt="${escapeHtml(recordName(record))}">
-              <span>${escapeHtml(t("coverImage"))}</span>
-            </div>
-            <div class="unit-image-gallery-thumbnails">
-              ${images.map((image, index) => `<button class="${index === 0 ? "active" : ""}" type="button" data-unit-gallery-image="${escapeHtml(image)}" aria-label="${escapeHtml(t("viewUnitImage", {number: index + 1}))}">
-                <img src="${escapeHtml(image)}" alt="${escapeHtml(t("unitImageNumber", {number: index + 1}))}" loading="lazy">
-              </button>`).join("")}
-            </div>
-          </div>
-        </section>`;
+        return render("unit-image-gallery", {
+          galleryLabel: t("unitImageGallery"),
+          visualsLabel: t("propertyVisuals"),
+          countLabel: t("imageCount", {count: images.length}),
+          mainImage: images[0],
+          mainAlt: recordName(record),
+          coverLabel: t("coverImage"),
+          images: images.map((image,index) => ({
+            image,
+            activeClass: index === 0 ? "active" : "",
+            ariaLabel: t("viewUnitImage", {number: index + 1}),
+            alt: t("unitImageNumber", {number: index + 1}),
+          })),
+        });
       }
 
       function bindUnitGallery() {
@@ -3652,7 +3667,9 @@
 
       function renderLegalEntityRelationships(data) {
         if (!data) {
-          return `<div class="legal-relationship-loading"><div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div><span>${escapeHtml(t("loadingRelationships"))}</span></div>`;
+          return render("legal-relationship-loading", {
+            message: t("loadingRelationships"),
+          });
         }
         const metrics = data.metrics || {};
         const metricCards = [
@@ -3663,56 +3680,45 @@
           ["bi-bullseye", "opportunityCount", metrics.opportunity_count],
           ["bi-cash-coin", "investmentExposure", metrics.opportunity_value],
         ];
-        const projectRows = (data.projects || []).map(project => `
-          <button class="legal-relationship-item" type="button"
-            data-related-project="${escapeHtml(project.id)}">
-            <span class="legal-relationship-item-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
-            <span class="min-w-0">
-              <strong>${escapeHtml(project.name)}</strong>
-              <small>${escapeHtml(project.project_code)} · ${escapeHtml(project.city || "—")}</small>
-            </span>
-            <span class="legal-relationship-item-meta">
-              ${compactNumber(project.available_units || 0)} / ${compactNumber(project.unit_count || 0)}
-              <small>${escapeHtml(t("availableInventory"))}</small>
-            </span>
-            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
-          </button>`).join("");
-        const opportunityRows = (data.opportunities || []).map(opportunity => `
-          <button class="legal-relationship-item" type="button"
-            data-related-opportunity="${escapeHtml(opportunity.id)}">
-            <span class="legal-relationship-item-icon opportunity"><i class="bi bi-bullseye" aria-hidden="true"></i></span>
-            <span class="min-w-0">
-              <strong>${escapeHtml(opportunity.name)}</strong>
-              <small>${escapeHtml(opportunity.opportunity_code)} · ${escapeHtml(humanize(opportunity.verification_status))}</small>
-            </span>
-            <span class="legal-relationship-item-meta">
-              ${escapeHtml(formatMoney(opportunity.asking_price, opportunity.currency || "VND"))}
-              <small>${escapeHtml(humanize(opportunity.status))}</small>
-            </span>
-            <i class="bi bi-chevron-right text-secondary" aria-hidden="true"></i>
-          </button>`).join("");
-        return `
-          <div class="legal-relationship-overview">
-            <div class="legal-relationship-lineage">
-              ${data.parent ? `<button class="lineage-node lineage-parent" type="button" data-related-entity="${escapeHtml(data.parent.id)}"><i class="bi bi-building-up" aria-hidden="true"></i><span><small>${escapeHtml(t("parentEntity"))}</small><strong>${escapeHtml(data.parent.legal_name)}</strong></span></button><i class="bi bi-arrow-down" aria-hidden="true"></i>` : ""}
-              <div class="lineage-node lineage-current"><i class="bi bi-buildings" aria-hidden="true"></i><span><small>${escapeHtml(t("selectedEntity"))}</small><strong>${escapeHtml(data.entity.legal_name)}</strong></span></div>
-              ${data.subsidiaries?.length ? `<i class="bi bi-arrow-down" aria-hidden="true"></i><div class="lineage-children">${data.subsidiaries.map(child => `<button class="lineage-child" type="button" data-related-entity="${escapeHtml(child.id)}"><i class="bi bi-building" aria-hidden="true"></i>${escapeHtml(child.trading_name || child.legal_name)}</button>`).join("")}</div>` : ""}
-            </div>
-            <div class="legal-relationship-metrics">
-              ${metricCards.map(([icon, label, value]) => `
-                <div><i class="bi ${icon}" aria-hidden="true"></i><strong>${label === "investmentExposure" ? escapeHtml(formatMoney(value)) : compactNumber(value || 0)}</strong><span>${escapeHtml(t(label))}</span></div>`).join("")}
-            </div>
-            <div class="legal-relationship-grid">
-              <section>
-                <div class="legal-relationship-section-title"><span><i class="bi bi-buildings me-1" aria-hidden="true"></i>${escapeHtml(t("projectsUnits"))}</span><span class="badge text-bg-light border">${compactNumber(metrics.project_count || 0)}</span></div>
-                <div class="legal-relationship-list">${projectRows || `<div class="legal-relationship-empty">${escapeHtml(t("noProjects"))}</div>`}</div>
-              </section>
-              <section>
-                <div class="legal-relationship-section-title"><span><i class="bi bi-bullseye me-1" aria-hidden="true"></i>${escapeHtml(t("investmentOpportunities"))}</span><span class="badge text-bg-light border">${compactNumber(metrics.opportunity_count || 0)}</span></div>
-                <div class="legal-relationship-list">${opportunityRows || `<div class="legal-relationship-empty">${escapeHtml(t("noOpportunities"))}</div>`}</div>
-              </section>
-            </div>
-          </div>`;
+        return render("legal-relationships", {
+          parent: data.parent ? {id: data.parent.id, name: data.parent.legal_name} : null,
+          parentEntityLabel: t("parentEntity"),
+          selectedEntityLabel: t("selectedEntity"),
+          entityName: data.entity.legal_name,
+          subsidiaries: (data.subsidiaries || []).map(child => ({
+            id: child.id,
+            name: child.trading_name || child.legal_name,
+          })),
+          metrics: metricCards.map(([icon,label,value]) => ({
+            icon,
+            label: t(label),
+            value: label === "investmentExposure"
+              ? formatMoney(value)
+              : compactNumber(value || 0),
+          })),
+          projectsLabel: t("projectsUnits"),
+          projectCount: compactNumber(metrics.project_count || 0),
+          noProjectsLabel: t("noProjects"),
+          opportunitiesLabel: t("investmentOpportunities"),
+          opportunityCount: compactNumber(metrics.opportunity_count || 0),
+          noOpportunitiesLabel: t("noOpportunities"),
+          projects: (data.projects || []).map(project => ({
+            id: project.id,
+            name: project.name,
+            code: project.project_code,
+            city: project.city || "—",
+            inventory: `${compactNumber(project.available_units || 0)} / ${compactNumber(project.unit_count || 0)}`,
+            availableInventoryLabel: t("availableInventory"),
+          })),
+          opportunities: (data.opportunities || []).map(opportunity => ({
+            id: opportunity.id,
+            name: opportunity.name,
+            code: opportunity.opportunity_code,
+            verification: humanize(opportunity.verification_status),
+            askingPrice: formatMoney(opportunity.asking_price, opportunity.currency || "VND"),
+            status: humanize(opportunity.status),
+          })),
+        });
       }
 
       function renderProjectDetail(record) {
@@ -3726,23 +3732,23 @@
           {
             label: t("projectOverview"),
             icon: "bi-building",
-            content: `<div class="row g-3">
-              <div class="col-lg-7">${detailSection(t("location"), "bi-geo-alt", `
-                <div class="detail-grid">
-                  ${detailItem(t("address"), record.address, "bi-pin-map")}
-                  ${detailItem(t("district"), record.district, "bi-map")}
-                  ${detailItem(t("city"), record.city, "bi-buildings")}
-                  ${detailItem(t("region"), record.region_id, "bi-globe-asia-australia")}
-                </div>`)}
-              </div>
-              <div class="col-lg-5">${detailSection(t("ownership"), "bi-shield-check", `
-                <div class="detail-grid">
-                  ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
-                  ${detailItem(t("publishedAt"), formatDate(record.published_at), "bi-calendar-check")}
-                </div>`)}
-              </div>
-              <div class="col-12">${detailSection(t("description"), "bi-card-text", `<p class="mb-0">${escapeHtml(record.description || "—")}</p>`)}</div>
-            </div>`
+            content: render("project-overview", {
+              location: detailSection(t("location"), "bi-geo-alt", render("detail-grid", {items: [
+                detailItem(t("address"), record.address, "bi-pin-map"),
+                detailItem(t("district"), record.district, "bi-map"),
+                detailItem(t("city"), record.city, "bi-buildings"),
+                detailItem(t("region"), record.region_id, "bi-globe-asia-australia"),
+              ].join("")})),
+              ownership: detailSection(t("ownership"), "bi-shield-check", render("detail-grid", {items: [
+                detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
+                detailItem(t("publishedAt"), formatDate(record.published_at), "bi-calendar-check"),
+              ].join("")})),
+              description: detailSection(
+                t("description"),
+                "bi-card-text",
+                render("paragraph", {className: "mb-0", text: record.description || "—"})
+              ),
+            })
           },
           {
             label: t("attributes"),
@@ -3752,11 +3758,11 @@
           {
             label: t("sourceLineage"),
             icon: "bi-diagram-3",
-            content: `<div class="detail-grid">
-              ${detailItem(t("source"), record.source_system, "bi-database")}
-              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text")}
-              ${detailItem(t("sourceUpdated"), formatDate(record.source_updated_at), "bi-arrow-clockwise")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("source"), record.source_system, "bi-database"),
+              detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text"),
+              detailItem(t("sourceUpdated"), formatDate(record.source_updated_at), "bi-arrow-clockwise"),
+            ].join("")})
           }
         ]);
       }
@@ -3772,14 +3778,14 @@
           {
             label: t("investmentSnapshot"),
             icon: "bi-cash-stack",
-            content: `<div class="detail-grid">
-              ${detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin")}
-              ${detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box")}
-              ${detailItem(t("ownerUnit"), record.owner_unit, "bi-people")}
-              ${detailItem(t("owner"), record.owner_subject, "bi-person-badge")}
-              ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
-              ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin"),
+              detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"),
+              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("owner"), record.owner_subject, "bi-person-badge"),
+              detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
+              detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg"),
+            ].join("")})
           },
           {
             label: t("verificationDetails"),
@@ -3789,11 +3795,11 @@
           {
             label: t("sourceLineage"),
             icon: "bi-diagram-3",
-            content: `<div class="detail-grid">
-              ${detailItem(t("source"), record.source_system, "bi-database")}
-              ${detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text")}
-              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("source"), record.source_system, "bi-database"),
+              detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-text"),
+              detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check"),
+            ].join("")})
           }
         ]);
       }
@@ -3821,68 +3827,54 @@
           record.name,
           record.code_name || record.uri || "",
           [record.status, record.approval_status, record.visibility_scope]
-        ) + `
-          <div class="knowledge-source-summary-grid" aria-label="${escapeHtml(t("sourceSummary"))}">
-            <article class="knowledge-source-summary-card">
-              <span class="knowledge-source-summary-icon"><i class="bi ${approvalIcon}" aria-hidden="true"></i></span>
-              <div><small>${escapeHtml(t("approval"))}</small><strong>${escapeHtml(humanize(record.approval_status))}</strong></div>
-            </article>
-            <article class="knowledge-source-summary-card">
-              <span class="knowledge-source-summary-icon"><i class="bi ${record.status === "active" ? "bi-database-check" : "bi-arrow-repeat"}" aria-hidden="true"></i></span>
-              <div><small>${escapeHtml(t("ingestion"))}</small><strong>${escapeHtml(humanize(record.status))}</strong></div>
-            </article>
-            <article class="knowledge-source-summary-card">
-              <span class="knowledge-source-summary-icon"><i class="bi bi-eye" aria-hidden="true"></i></span>
-              <div><small>${escapeHtml(t("visibility"))}</small><strong>${escapeHtml(humanize(record.visibility_scope))}</strong></div>
-            </article>
-            <article class="knowledge-source-summary-card">
-              <span class="knowledge-source-summary-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
-              <div><small>${escapeHtml(t("responsibleTeam"))}</small><strong>${escapeHtml(record.owner_unit || "—")}</strong></div>
-            </article>
-          </div>
-        ` + detailTabs([
+        ) + render("knowledge-source-summary", {
+          label: t("sourceSummary"),
+          cards: [
+            [approvalIcon, t("approval"), humanize(record.approval_status)],
+            [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
+            ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
+            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
+          ].map(([icon,label,value]) => ({icon,label,value})),
+        }) + detailTabs([
           {
             label: t("governance"),
             icon: "bi-shield-check",
-            content: `<div class="detail-grid">
-              ${detailItem(t("approval"), humanize(record.approval_status), "bi-patch-check")}
-              ${detailItem(t("visibility"), humanize(record.visibility_scope), "bi-eye")}
-              ${detailItem(t("ingestion"), humanize(record.status), "bi-arrow-repeat")}
-              ${detailItem(t("ownerUnit"), record.owner_unit, "bi-people")}
-              ${detailItem(t("approvedBy"), record.approved_by, "bi-person-check")}
-              ${detailItem(t("approvedAt"), formatDate(record.approved_at), "bi-calendar-check")}
-              ${detailItem(t("effectiveFrom"), formatDate(record.effective_from), "bi-calendar-event")}
-              ${detailItem(t("effectiveUntil"), formatDate(record.effective_until), "bi-calendar-x")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("approval"), humanize(record.approval_status), "bi-patch-check"),
+              detailItem(t("visibility"), humanize(record.visibility_scope), "bi-eye"),
+              detailItem(t("ingestion"), humanize(record.status), "bi-arrow-repeat"),
+              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("approvedBy"), record.approved_by, "bi-person-check"),
+              detailItem(t("approvedAt"), formatDate(record.approved_at), "bi-calendar-check"),
+              detailItem(t("effectiveFrom"), formatDate(record.effective_from), "bi-calendar-event"),
+              detailItem(t("effectiveUntil"), formatDate(record.effective_until), "bi-calendar-x"),
+            ].join("")})
           },
           {
             label: t("sourceDetails"),
             icon: "bi-file-text",
-            content: `<div class="knowledge-source-details-intro">
-                <div class="knowledge-source-details-intro-icon"><i class="bi bi-file-check" aria-hidden="true"></i></div>
-                <div>
-                  <strong>${escapeHtml(t("sourceDetailsOverview"))}</strong>
-                  <span>${escapeHtml(t("sourceDetailsOverviewHint"))}</span>
-                </div>
-              </div>
-              <div class="knowledge-source-core-details">
-                ${detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history")}
-                ${detailItem(t("uploader"), record.user_id, "bi-person")}
-                ${detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus")}
-                ${detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check")}
-                ${record.source_record_id ? detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-lock") : ""}
-              </div>`
-              + `<div class="knowledge-metadata-section-heading"><i class="bi bi-braces-asterisk" aria-hidden="true"></i><h3>${escapeHtml(t("technicalMetadata"))}</h3></div>`
-              + renderKnowledgeMetadata(record.metadata)
+            content: render("knowledge-source-details", {
+              overview: t("sourceDetailsOverview"),
+              hint: t("sourceDetailsOverviewHint"),
+              items: [
+                detailItem(t("contentVersion"), `v${record.content_version}`, "bi-clock-history"),
+                detailItem(t("uploader"), record.user_id, "bi-person"),
+                detailItem(t("created"), formatDate(record.created_at), "bi-calendar-plus"),
+                detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check"),
+                record.source_record_id ? detailItem(t("sourceRecord"), record.source_record_id, "bi-file-earmark-lock") : "",
+              ].join(""),
+              metadataLabel: t("technicalMetadata"),
+              metadata: renderKnowledgeMetadata(record.metadata),
+            })
           },
           {
             label: t("relationships"),
             icon: "bi-link-45deg",
-            content: `<div class="detail-grid">
-              ${detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings")}
-              ${detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-building")}
-              ${detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
+              detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-building"),
+              detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye"),
+            ].join("")})
           }
         ]);
       }
@@ -3909,50 +3901,49 @@
           title,
           subtitle,
           [record.inventory_status, record.is_public ? "public" : "internal"].filter(Boolean)
-        ) + `
-          <div class="unit-detail-summary">
-            ${summaryFields.map(([label, value, icon]) => `
-              <div class="unit-detail-stat">
-                <span><i class="bi ${icon}" aria-hidden="true"></i></span>
-                <div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value ?? "—")}</strong></div>
-              </div>`).join("")}
-          </div>
-          ${renderUnitImageGallery(record)}` + detailTabs([
+        ) + render("unit-detail-summary", {
+          fields: summaryFields.map(([label,value,icon]) => ({
+            label,
+            value: value ?? "—",
+            icon,
+          })),
+          gallery: renderUnitImageGallery(record),
+        }) + detailTabs([
           {
             label: t("overview"),
             icon: "bi-grid",
-            content: `<div class="detail-grid">
-              ${detailItem(t("unit"), record.unit_code, "bi-hash")}
-              ${detailItem(t("project"), projectLabel || "—", "bi-building")}
-              ${detailItem(t("block"), record.block_code, "bi-grid-3x3")}
-              ${detailItem(t("type"), humanize(record.unit_type), "bi-tag")}
-              ${detailItem(t("orientation"), humanize(record.orientation), "bi-compass")}
-              ${detailItem(t("view"), humanize(record.view_description), "bi-binoculars")}
-              ${detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack")}
-              ${detailItem(t("publicEligibility"), humanize(String(record.is_public)), "bi-eye")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("unit"), record.unit_code, "bi-hash"),
+              detailItem(t("project"), projectLabel || "—", "bi-building"),
+              detailItem(t("block"), record.block_code, "bi-grid-3x3"),
+              detailItem(t("type"), humanize(record.unit_type), "bi-tag"),
+              detailItem(t("orientation"), humanize(record.orientation), "bi-compass"),
+              detailItem(t("view"), humanize(record.view_description), "bi-binoculars"),
+              detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack"),
+              detailItem(t("publicEligibility"), humanize(String(record.is_public)), "bi-eye"),
+            ].join("")})
           },
           {
             label: t("pricing"),
             icon: "bi-currency-dollar",
-            content: `<div class="detail-grid">
-              ${detailItem(t("listPrice"), record.list_price == null ? "—" : formatMoney(record.list_price, record.currency || "VND"), "bi-currency-exchange")}
-              ${detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack")}
-              ${detailItem(t("currency"), record.currency || "VND", "bi-globe")}
-              ${detailItem(t("statusAsOf"), formatDate(record.status_as_of), "bi-calendar-check")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("listPrice"), record.list_price == null ? "—" : formatMoney(record.list_price, record.currency || "VND"), "bi-currency-exchange"),
+              detailItem(t("askingPrice"), record.asking_price == null ? "—" : formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-stack"),
+              detailItem(t("currency"), record.currency || "VND", "bi-globe"),
+              detailItem(t("statusAsOf"), formatDate(record.status_as_of), "bi-calendar-check"),
+            ].join("")})
           },
           {
             label: t("technicalDetails"),
             icon: "bi-rulers",
-            content: `<div class="detail-grid">
-              ${detailItem(t("netArea"), record.net_area_m2 == null ? "—" : formatArea(record.net_area_m2), "bi-rulers")}
-              ${detailItem(t("grossArea"), record.gross_area_m2 == null ? "—" : formatArea(record.gross_area_m2), "bi-aspect-ratio")}
-              ${detailItem(t("bedrooms"), record.bedroom_count, "bi-door-open")}
-              ${detailItem(t("bathrooms"), record.bathroom_count, "bi-droplet")}
-              ${detailItem(t("floor"), record.floor_number, "bi-layers")}
-              ${detailItem(t("orientation"), humanize(record.orientation), "bi-compass")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("netArea"), record.net_area_m2 == null ? "—" : formatArea(record.net_area_m2), "bi-rulers"),
+              detailItem(t("grossArea"), record.gross_area_m2 == null ? "—" : formatArea(record.gross_area_m2), "bi-aspect-ratio"),
+              detailItem(t("bedrooms"), record.bedroom_count, "bi-door-open"),
+              detailItem(t("bathrooms"), record.bathroom_count, "bi-droplet"),
+              detailItem(t("floor"), record.floor_number, "bi-layers"),
+              detailItem(t("orientation"), humanize(record.orientation), "bi-compass"),
+            ].join("")})
           },
           {
             label: t("metadata"),
@@ -3998,34 +3989,34 @@
           {
             label: t("jobOverview"),
             icon: "bi-activity",
-            content: `<div class="detail-grid">
-              ${detailItem(t("source"), sourceName, "bi-file-earmark-text")}
-              ${detailItem(t("sourceFile"), record.source_file_name, "bi-file-earmark-arrow-down")}
-              ${detailItem(t("targetResource"), target, "bi-bullseye")}
-              ${detailItem(t("status"), humanize(record.status), "bi-circle-half")}
-              ${detailItem(t("progress"), `${compactNumber(record.progress || 0)}%`, "bi-speedometer2")}
-              ${detailItem(t("duration"), processingDuration(record), "bi-stopwatch")}
-            </div>
-            ${record.status === "failed" && (record.error_detail || record.error_code) ? `
-              <div class="alert alert-danger mt-3 mb-0">
-                <i class="bi bi-exclamation-circle me-2" aria-hidden="true"></i>
-                <strong>${escapeHtml(record.error_code || t("processingFailed"))}</strong>
-                ${record.error_detail ? `<div class="small mt-1">${escapeHtml(record.error_detail)}</div>` : ""}
-              </div>` : ""}`
+            content: render("work-run-overview", {
+              grid: render("detail-grid", {items: [
+                detailItem(t("source"), sourceName, "bi-file-earmark-text"),
+                detailItem(t("sourceFile"), record.source_file_name, "bi-file-earmark-arrow-down"),
+                detailItem(t("targetResource"), target, "bi-bullseye"),
+                detailItem(t("status"), humanize(record.status), "bi-circle-half"),
+                detailItem(t("progress"), `${compactNumber(record.progress || 0)}%`, "bi-speedometer2"),
+                detailItem(t("duration"), processingDuration(record), "bi-stopwatch"),
+              ].join("")}),
+              failed: record.status === "failed"
+                && (record.error_detail || record.error_code),
+              errorTitle: record.error_code || t("processingFailed"),
+              errorDetail: record.error_detail,
+            })
           },
           {
             label: t("executionDetails"),
             icon: "bi-terminal",
-            content: `<div class="detail-grid">
-              ${detailItem(t("jobType"), record.work_type, "bi-diagram-3")}
-              ${detailItem(t("resourceType"), record.resource_type, "bi-box")}
-              ${detailItem(t("resourceId"), record.resource_id, "bi-hash")}
-              ${detailItem(t("externalRunId"), record.external_run_id, "bi-cloud")}
-              ${detailItem(t("requestedBy"), record.requested_by, "bi-person")}
-              ${detailItem(t("started"), formatDate(record.started_at), "bi-play-circle")}
-              ${detailItem(t("completed"), formatDate(record.completed_at), "bi-check2-circle")}
-              ${detailItem(t("updated"), formatDate(record.updated_at), "bi-arrow-clockwise")}
-            </div>`
+            content: render("detail-grid", {items: [
+              detailItem(t("jobType"), record.work_type, "bi-diagram-3"),
+              detailItem(t("resourceType"), record.resource_type, "bi-box"),
+              detailItem(t("resourceId"), record.resource_id, "bi-hash"),
+              detailItem(t("externalRunId"), record.external_run_id, "bi-cloud"),
+              detailItem(t("requestedBy"), record.requested_by, "bi-person"),
+              detailItem(t("started"), formatDate(record.started_at), "bi-play-circle"),
+              detailItem(t("completed"), formatDate(record.completed_at), "bi-check2-circle"),
+              detailItem(t("updated"), formatDate(record.updated_at), "bi-arrow-clockwise"),
+            ].join("")})
           }
         ]);
       }
@@ -4082,26 +4073,23 @@
         const actions = $("record-modal-actions");
         window.jQuery(actions).empty();
         const appendAction = (className, icon, label, handler, options = {}, container = actions) => {
-          const button = window.jQuery("<button>", {
-            type: "button",
-            class: `btn ${className}`,
-          });
-          if (options.disabled) button.prop("disabled", true);
-          if (options.title) button.attr("title", options.title);
-          button.html(
-            `<i class="bi ${icon} me-1" aria-hidden="true"></i>${escapeHtml(label)}`
-          );
-          button.on("click", handler);
-          window.jQuery(container).append(button);
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = `btn ${className}`;
+          if (options.disabled) button.disabled = true;
+          if (options.title) button.title = options.title;
+          button.innerHTML = render("button-content", {icon, label});
+          button.addEventListener("click", handler);
+          container.append(button);
         };
         let knowledgeFooter = null;
         if (state.view === "knowledge-sources" && canApproveKnowledge()) {
-          knowledgeFooter = window.jQuery("<div>", {
-            class: "knowledge-source-footer-actions",
-          }).appendTo(actions);
-          const governanceActions = window.jQuery("<div>", {
-            class: "knowledge-source-governance-actions",
-          }).appendTo(knowledgeFooter);
+          knowledgeFooter = document.createElement("div");
+          knowledgeFooter.className = "knowledge-source-footer-actions";
+          actions.append(knowledgeFooter);
+          const governanceActions = document.createElement("div");
+          governanceActions.className = "knowledge-source-governance-actions";
+          knowledgeFooter.append(governanceActions);
           const approval = record.approval_status;
           const governanceButtons = [
             ["withdraw","withdraw","btn-outline-secondary","bi-arrow-counterclockwise",["draft","pending_review","approved"].includes(approval)],
@@ -4131,20 +4119,22 @@
             );
           }
           if (record.approval_status === "approved") {
-            const audienceControl = window.jQuery("<div>", {
-              class: "knowledge-source-audience-control",
+            const audienceControl = document.createElement("div");
+            audienceControl.className = "knowledge-source-audience-control";
+            const audienceLabel = document.createElement("label");
+            audienceLabel.className = "knowledge-source-audience-label";
+            audienceLabel.textContent = t("knowledgeVisibility");
+            audienceControl.append(audienceLabel);
+            const visibility = document.createElement("select");
+            visibility.className = "form-select form-select-sm";
+            visibility.setAttribute("aria-label", t("knowledgeVisibility"));
+            visibility.innerHTML = render("select-options", {
+              options: ["internal","partner","public"].map(value => ({
+                value,
+                label: humanize(value),
+                selected: record.visibility_scope === value,
+              })),
             });
-            audienceControl.append(window.jQuery("<label>", {
-              text: t("knowledgeVisibility"),
-              class: "knowledge-source-audience-label",
-            }));
-            const visibility = window.jQuery("<select>", {
-              class: "form-select form-select-sm",
-              "aria-label": t("knowledgeVisibility"),
-            });
-            visibility.html(["internal","partner","public"].map(value =>
-              `<option value="${value}" ${record.visibility_scope === value ? "selected" : ""}>${escapeHtml(humanize(value))}</option>`
-            ).join(""));
             audienceControl.append(visibility);
             knowledgeFooter.append(audienceControl);
             appendAction(
@@ -4157,7 +4147,7 @@
                   method: "POST",
                   body: JSON.stringify({
                     action: "set_visibility",
-                    visibility_scope: visibility.val(),
+                    visibility_scope: visibility.value,
                     expected_updated_at: record.updated_at
                   })
                 });
@@ -4179,11 +4169,12 @@
           const governedSource = state.view === "knowledge-sources"
             && ["pending_review", "approved", "withdrawn", "expired"].includes(approval);
           if (!governedSource) {
-            const recordActions = knowledgeFooter
-              ? window.jQuery("<div>", {
-                  class: "knowledge-source-record-actions",
-                }).appendTo(knowledgeFooter)
-              : actions;
+            let recordActions = actions;
+            if (knowledgeFooter) {
+              recordActions = document.createElement("div");
+              recordActions.className = "knowledge-source-record-actions";
+              knowledgeFooter.append(recordActions);
+            }
             appendAction(
               "btn-outline-danger",
               "bi-trash3",
