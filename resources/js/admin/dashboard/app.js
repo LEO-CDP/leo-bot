@@ -653,6 +653,7 @@
         const indexedRate = sourceTotal ? Math.round(indexed / sourceTotal * 100) : 0;
         const processingRate = sourceTotal ? processing / sourceTotal * 100 : 0;
         const failedRate = sourceTotal ? failed / sourceTotal * 100 : 0;
+        const widthClass = (value) => `width-${Math.max(0, Math.min(100, Math.round(value / 10) * 10))}`;
         const modules = [
           ["legal-entities","bi-buildings",t("legalEntities"),t("legalEntitiesModuleDescription"),t("recordsCount", {count: compactNumber(data.counts.legal_entities)})],
           ["projects","bi-layers",t("projectsUnits"),t("projectsModuleDescription"),t("activeUnitsCount", {count: compactNumber(data.counts.active_units)})],
@@ -677,7 +678,7 @@
                   ? `<span class="overview-module-rate">${compactNumber(rate)}%</span>`
                   : `<i class="bi bi-chevron-right" aria-hidden="true"></i>`}
               </span>
-              ${variant === "analytics" ? `<span class="overview-module-progress" aria-label="${escapeHtml(t("indexedSourceRate", {rate}))}"><span style="width:${rate}%"></span></span>` : ""}
+              ${variant === "analytics" ? `<span class="overview-module-progress" aria-label="${escapeHtml(t("indexedSourceRate", {rate}))}"><span class="${widthClass(rate)}"></span></span>` : ""}
             </span>
           </button>`).join("");
         $("governance-health").innerHTML = `
@@ -694,9 +695,9 @@
             </span>
           </div>
           <div class="governance-health-track ${indexedRate === 100 ? "is-complete" : ""}" aria-label="${escapeHtml(t("indexedSourceRate", {rate: indexedRate}))}" role="img">
-            <span class="governance-health-ready" style="width:${indexedRate}%"></span>
-            <span class="governance-health-processing" style="width:${processingRate}%"></span>
-            <span class="governance-health-failed" style="width:${failedRate}%"></span>
+            <span class="governance-health-ready ${widthClass(indexedRate)}"></span>
+            <span class="governance-health-processing ${widthClass(processingRate)}"></span>
+            <span class="governance-health-failed ${widthClass(failedRate)}"></span>
           </div>
           <div class="governance-health-legend">
             <span><i class="bi bi-circle-fill text-success" aria-hidden="true"></i><span>${escapeHtml(t("indexedSources"))}</span><strong>${compactNumber(indexed)}</strong></span>
@@ -1700,7 +1701,8 @@
         $("knowledge-upload-progress-title").textContent = title;
         $("knowledge-upload-progress-percent").textContent = `${safePercent}%`;
         const bar = $("knowledge-upload-progress-bar");
-        bar.style.width = `${safePercent}%`;
+        const progressClass = `knowledge-upload-progress-${Math.floor(safePercent / 10) * 10}`;
+        bar.className = `progress-bar progress-bar-striped progress-bar-animated ${progressClass}`;
         bar.parentElement.setAttribute("aria-valuenow", String(safePercent));
         const steps = ["upload", "extract", "embed", "index"];
         const activeIndex = Math.max(0, steps.indexOf(step));

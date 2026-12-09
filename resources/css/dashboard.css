@@ -1133,6 +1133,17 @@ input {
   background: linear-gradient(90deg, #2563eb, #22c55e);
 }
 
+.overview-module-progress > .width-10 { width: 10%; }
+.overview-module-progress > .width-20 { width: 20%; }
+.overview-module-progress > .width-30 { width: 30%; }
+.overview-module-progress > .width-40 { width: 40%; }
+.overview-module-progress > .width-50 { width: 50%; }
+.overview-module-progress > .width-60 { width: 60%; }
+.overview-module-progress > .width-70 { width: 70%; }
+.overview-module-progress > .width-80 { width: 80%; }
+.overview-module-progress > .width-90 { width: 90%; }
+.overview-module-progress > .width-100 { width: 100%; }
+
 .overview-module-title,
 .overview-module-description,
 .overview-module-meta {
@@ -1293,6 +1304,17 @@ input {
 .governance-health-ready { background: #22c55e; }
 .governance-health-processing { background: #f59e0b; }
 .governance-health-failed { background: #ef4444; }
+
+.governance-health-track > .width-10 { width: 10%; }
+.governance-health-track > .width-20 { width: 20%; }
+.governance-health-track > .width-30 { width: 30%; }
+.governance-health-track > .width-40 { width: 40%; }
+.governance-health-track > .width-50 { width: 50%; }
+.governance-health-track > .width-60 { width: 60%; }
+.governance-health-track > .width-70 { width: 70%; }
+.governance-health-track > .width-80 { width: 80%; }
+.governance-health-track > .width-90 { width: 90%; }
+.governance-health-track > .width-100 { width: 100%; }
 
 .governance-health-legend {
   display: grid;
@@ -3972,6 +3994,21 @@ button.knowledge-source-metric:focus-visible {
   border-radius: 999px;
   background: #dbeafe;
 }
+
+#knowledge-upload-progress-bar {
+  width: 0;
+}
+
+#knowledge-upload-progress-bar.knowledge-upload-progress-10 { width: 10%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-20 { width: 20%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-30 { width: 30%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-40 { width: 40%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-50 { width: 50%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-60 { width: 60%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-70 { width: 70%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-80 { width: 80%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-90 { width: 90%; }
+#knowledge-upload-progress-bar.knowledge-upload-progress-100 { width: 100%; }
 
 .knowledge-upload-steps {
   display: grid;
