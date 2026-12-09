@@ -1,5 +1,4 @@
 import os
-import base64
 from functools import lru_cache
 import logging
 from dotenv import load_dotenv
@@ -23,35 +22,6 @@ load_dotenv(override=True)
 # Configure logging
 logger = logging.getLogger(__name__)
 
-
-def _google_response_schema(schema: Schema | dict | None) -> Schema | dict | None:
-    """Convert common JSON Schema fields to Google response-schema fields."""
-    if not isinstance(schema, dict):
-        return schema
-
-    def sanitize(value: Any) -> Any:
-        if isinstance(value, dict):
-            result = {
-                key: sanitize(item)
-                for key, item in value.items()
-                if key != "additionalProperties"
-            }
-            schema_type = result.get("type")
-            if isinstance(schema_type, list):
-                nullable = "null" in schema_type
-                non_null_types = [item for item in schema_type if item != "null"]
-                if len(non_null_types) == 1:
-                    result["type"] = str(non_null_types[0]).upper()
-                    if nullable:
-                        result["nullable"] = True
-            elif isinstance(schema_type, str):
-                result["type"] = schema_type.upper()
-            return result
-        if isinstance(value, list):
-            return [sanitize(item) for item in value]
-        return value
-
-    return sanitize(schema)
 
 # Default provider/model configuration
 AI_PROVIDER = (os.getenv("AI_PROVIDER") or "google").strip().lower()
@@ -78,7 +48,6 @@ TOUCHPOINT_EMBEDDING_DIMENSIONS = int(
 )
 
 SUPPORTED_PROVIDERS = {"google", "openai", "openrouter"}
-JSON_TYPE = "application/json"
 
 AI_CHAT_TEMPERATURE = float(os.getenv("AI_CHAT_TEMPERATURE", "0.7"))
 
