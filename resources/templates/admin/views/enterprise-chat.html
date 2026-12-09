@@ -57,7 +57,7 @@
                   </div>
                 </div>
 
-                <form id="enterprise-chat-form" class="enterprise-chat-composer">
+                <form id="enterprise-chat-form" class="enterprise-chat-composer" autocomplete="off">
                   <label class="visually-hidden" for="enterprise-chat-input" data-i18n="enterpriseQuestion">Ask an enterprise question</label>
                   <div id="enterprise-source-toolbar" class="enterprise-source-toolbar">
                     <div class="enterprise-source-control">
@@ -110,11 +110,14 @@
                     </section>
                   </div>
                   <div class="enterprise-composer-shell">
-                    <textarea id="enterprise-chat-input" class="form-control" rows="2" maxlength="4000"
+                    <textarea id="enterprise-chat-input" class="form-control" rows="1" maxlength="4000"
+                      enterkeyhint="send" spellcheck="true"
                       placeholder="Ask about projects, deals, legal entities or KPIs…"
-                      data-i18n-placeholder="enterpriseQuestionPlaceholder"></textarea>
-                    <button id="enterprise-chat-send" class="btn btn-primary enterprise-chat-send" type="submit">
-                      <span data-i18n="sendQuestion">Ask LEO</span>
+                      data-i18n-placeholder="enterpriseQuestionPlaceholder"
+                      aria-describedby="enterprise-chat-composer-hint"></textarea>
+                    <button id="enterprise-chat-send" class="btn btn-primary enterprise-chat-send" type="submit"
+                      aria-label="Ask LEO" data-i18n-aria-label="sendQuestion">
+                      <span class="visually-hidden" data-i18n="sendQuestion">Ask LEO</span>
                       <i class="bi bi-arrow-up" aria-hidden="true"></i>
                     </button>
                   </div>
@@ -123,7 +126,7 @@
                       <i class="bi bi-shield-check" aria-hidden="true"></i>
                       <span data-i18n="enterprisePrivacy">Answers use authenticated, organization-scoped facts only.</span>
                     </small>
-                    <small class="enterprise-composer-hint">
+                    <small id="enterprise-chat-composer-hint" class="enterprise-composer-hint">
                       <kbd>Enter</kbd> <span data-i18n="toSend">to send</span>
                       <span aria-hidden="true">·</span>
                       <kbd>Shift</kbd> + <kbd>Enter</kbd> <span data-i18n="newLine">new line</span>

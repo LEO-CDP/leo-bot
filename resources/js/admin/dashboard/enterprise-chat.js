@@ -149,6 +149,7 @@
       this.clearError();
       this.appendMessage("user", question);
       input.value = "";
+      input.dispatchEvent(new Event("input", {bubbles: true}));
       button.disabled = true;
       this.dom.byId("enterprise-chat-form").setAttribute("aria-busy", "true");
       const loading = this.appendLoading(agentType);
@@ -192,6 +193,9 @@
       this.dom.all(".enterprise-message", messages).forEach(message => message.remove());
       messages.classList.remove("has-conversation");
       this.dom.byId("enterprise-chat-input").value = "";
+      this.dom.byId("enterprise-chat-input").dispatchEvent(
+        new Event("input", {bubbles: true})
+      );
       this.clearError();
       this.dom.byId("enterprise-chat-input").focus();
     }

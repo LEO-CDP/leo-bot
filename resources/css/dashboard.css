@@ -4675,16 +4675,19 @@ button.lineage-node:hover,
 }
 
 body.enterprise-chat-active .hero {
-  padding: 0.75rem 1rem;
+  display: none;
 }
 
-body.enterprise-chat-active .hero .display-6 {
-  max-width: none;
-  font-size: 1.5rem;
+body.enterprise-chat-active .content {
+  min-height: calc(100vh - 68px);
+  min-height: calc(100dvh - 68px);
+  padding: 1rem 1.5rem;
 }
 
-body.enterprise-chat-active .hero-badge {
-  margin: 0 !important;
+body.enterprise-chat-active .enterprise-chat-card {
+  height: calc(100vh - 100px);
+  height: calc(100dvh - 100px);
+  min-height: 480px;
 }
 
 body.enterprise-chat-active .module-tabs {
@@ -4701,6 +4704,7 @@ body.processing-jobs-active .content {
 }
 
 .enterprise-chat-card {
+  position: relative;
   height: clamp(450px, calc(100vh - 245px), 640px);
   min-height: 450px;
   overflow: hidden;
@@ -4786,7 +4790,10 @@ body.processing-jobs-active .content {
   min-height: 0;
   gap: 0.9rem;
   padding: 1rem 1.2rem;
-  scroll-padding-bottom: 1rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-bottom: 1.5rem;
   background:
     radial-gradient(circle at 18% 0, rgba(36, 99, 235, 0.045), transparent 17rem),
     #f8fafc;
@@ -5141,9 +5148,16 @@ body.processing-jobs-active .content {
 }
 
 .enterprise-chat-composer {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   flex: 0 0 auto;
-  padding: 0.8rem 1rem 0.75rem;
-  background: #fff;
+  padding: 0.7rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(217, 225, 237, 0.85);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94), #fff 32%);
+  box-shadow: 0 -8px 24px rgba(16, 24, 40, 0.055);
+  isolation: isolate;
 }
 
 .enterprise-source-toolbar {
@@ -5507,13 +5521,13 @@ body.processing-jobs-active .content {
 .enterprise-composer-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: end;
   gap: 0.55rem;
-  padding: 0.4rem;
-  border: 1px solid #cfd7e3;
-  border-radius: 0.8rem;
+  padding: 0.3rem;
+  border: 1px solid #ccd5e2;
+  border-radius: 1rem;
   background: #fff;
-  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.04);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.08);
 }
 
 .enterprise-composer-shell:focus-within {
@@ -5523,26 +5537,35 @@ body.processing-jobs-active .content {
 
 .enterprise-chat-composer textarea,
 .enterprise-chat-composer textarea:focus {
-  min-height: 52px;
-  max-height: 126px;
-  padding: 0.55rem 0.65rem;
-  font-size: 0.76rem;
+  min-height: 44px;
+  max-height: 144px;
+  padding: 0.7rem 0.75rem;
+  overflow-y: hidden;
+  font-size: 0.82rem;
   line-height: 1.45;
   border: 0;
-  border-radius: 0.55rem;
+  border-radius: 0.8rem;
   box-shadow: none;
   resize: none;
 }
 
 .enterprise-chat-send {
-  min-width: 5.75rem;
-  height: 2.35rem;
+  width: 2.6rem;
+  min-width: 2.6rem;
+  height: 2.6rem;
+  margin: 0.15rem;
   justify-content: center;
-  padding: 0.45rem 0.75rem;
+  padding: 0;
   font-size: 0.72rem;
   font-weight: 700;
-  border-radius: 0.6rem;
+  border-radius: 999px;
   box-shadow: 0 4px 10px rgba(36, 99, 235, 0.18);
+  transition: transform 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
+}
+
+.enterprise-chat-send:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 7px 16px rgba(36, 99, 235, 0.24);
 }
 
 .enterprise-chat-send:disabled {
@@ -5879,7 +5902,12 @@ body.processing-jobs-active .content {
   }
 
   body.enterprise-chat-active .hero {
-    padding: 0.75rem 1rem;
+    display: none;
+  }
+
+  body.enterprise-chat-active .content {
+    min-height: calc(100dvh - 68px);
+    padding: 1rem;
   }
 
   .enterprise-chat-card {
@@ -6181,22 +6209,31 @@ body.processing-jobs-active .content {
   }
 
   .enterprise-chat-composer {
-    padding: 0.65rem;
+    padding: 0.6rem 0.6rem max(0.65rem, env(safe-area-inset-bottom));
   }
 
   .enterprise-composer-shell {
-    grid-template-columns: minmax(0, 1fr) 2.35rem;
+    grid-template-columns: minmax(0, 1fr) 2.6rem;
   }
 
   .enterprise-chat-send {
-    width: 2.35rem;
-    min-width: 2.35rem;
+    width: 2.6rem;
+    min-width: 2.6rem;
     padding: 0;
   }
 
-  .enterprise-chat-send span,
   .enterprise-composer-hint {
     display: none;
+  }
+
+  .enterprise-chat-privacy {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .enterprise-chat-card {
+    height: min(680px, calc(100dvh - 11rem));
+    min-height: 500px;
   }
 
   .enterprise-welcome-state {

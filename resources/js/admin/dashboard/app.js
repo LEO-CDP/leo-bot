@@ -3797,6 +3797,16 @@
       }
 
       const on = (selector, eventName, handler) => jQuery(selector).on(eventName, handler);
+      const resizeEnterpriseChatInput = () => {
+        const input = $("enterprise-chat-input");
+        if (!input) return;
+        input.style.height = "auto";
+        input.style.height = `${Math.min(
+          Math.max(input.scrollHeight, 44),
+          144
+        )}px`;
+        input.style.overflowY = input.scrollHeight > 144 ? "auto" : "hidden";
+      };
 
       jQuery(document)
         .on("click", "[data-view]", function () {
@@ -3916,6 +3926,7 @@
         event.preventDefault();
         sendEnterpriseQuestion();
       });
+      on("#enterprise-chat-input", "input", resizeEnterpriseChatInput);
       on("#enterprise-chat-input", "keydown", event => {
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
@@ -4079,6 +4090,7 @@
         const view = new URLSearchParams(location.search).get("view") || "overview";
         showView(view, {updateHistory: false});
       });
+      resizeEnterpriseChatInput();
       showView(initialView, {updateHistory: false, replaceHistory: true});
         }
       }

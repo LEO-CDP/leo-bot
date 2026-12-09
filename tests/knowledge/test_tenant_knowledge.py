@@ -970,6 +970,14 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-upload-step="embed"' in response.text
     assert 'data-upload-step="index"' in response.text
     assert 'id="knowledge-upload-dropzone"' in response.text
+    assert (
+        'id="enterprise-chat-input" class="form-control" rows="1"'
+        in response.text
+    )
+    assert 'id="enterprise-chat-composer-hint"' in response.text
+    assert 'aria-describedby="enterprise-chat-composer-hint"' in response.text
+    assert 'enterkeyhint="send"' in response.text
+    assert 'data-i18n-aria-label="sendQuestion"' in response.text
     assert 'id="record-delete-modal"' in response.text
     assert 'id="project-profiles-modal"' in response.text
     assert 'id="access-restricted-view"' in response.text
@@ -1007,6 +1015,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         in dashboard_js
     )
     assert "const on = (selector, eventName, handler)" in dashboard_js
+    assert "const resizeEnterpriseChatInput" in dashboard_js
+    assert 'on("#enterprise-chat-input", "input", resizeEnterpriseChatInput)' in dashboard_js
     assert "window.LeoDashboardUtils.create" in dashboard_js
     assert 'placement: "right"' in dashboard_js
     assert 'trigger: "hover focus"' in dashboard_js
@@ -1022,6 +1032,13 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     dashboard_css = (
         Path(__file__).parents[2] / "resources/css/dashboard.css"
     ).read_text()
+    assert "body.enterprise-chat-active .hero {\n  display: none;" in dashboard_css
+    assert "height: calc(100dvh - 100px);" in dashboard_css
+    assert "min-height: calc(100dvh - 68px);" in dashboard_css
+    assert "position: sticky;" in dashboard_css
+    assert "max-height: 144px;" in dashboard_css
+    assert "env(safe-area-inset-bottom)" in dashboard_css
+    assert "overscroll-behavior: contain;" in dashboard_css
     assert "--bs-tooltip-bg: #202938" in dashboard_css
     assert "--bs-tooltip-color: #ffffff" in dashboard_css
     assert "--bs-tooltip-padding-x: 12px" in dashboard_css
