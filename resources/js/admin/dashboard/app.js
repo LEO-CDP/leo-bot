@@ -1350,7 +1350,7 @@
         const allowed = new Set([
           "pdf", "docx", "xlsx", "pptx", "md", "markdown", "txt"
         ]);
-        if (!allowed.has(extension) || file.size > 10 * 1024 * 1024) {
+        if (!allowed.has(extension) || file.size > 50 * 1024 * 1024) {
           updateKnowledgeUploadFileDisplay(null);
           toast(t("knowledgeUploadFileInvalid"), "danger");
           return;

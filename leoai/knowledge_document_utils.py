@@ -9,8 +9,8 @@ from openpyxl import load_workbook
 
 from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
 
-MAX_KNOWLEDGE_UPLOAD_BYTES = 10 * 1024 * 1024
-MAX_KNOWLEDGE_DOCUMENT_CHARS = 2_000_000
+MAX_KNOWLEDGE_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_KNOWLEDGE_DOCUMENT_CHARS = 50_000_000
 KNOWLEDGE_UPLOAD_MIME_TYPES = {
     ".pdf": {"application/pdf"},
     ".docx": {

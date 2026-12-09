@@ -2,8 +2,12 @@
 
 import hashlib
 import logging
+import os
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from typing import Any, Generator
+from dataclasses import dataclass
+from typing import Any, Generator, Iterator, Sequence
 
 import psycopg2
 from psycopg2.extras import Json, RealDictCursor, execute_values
@@ -20,6 +24,96 @@ from leoai.knowledge_document_utils import extract_uploaded_text, read_staged_up
 from leoai.knowledge_ingestion_events import publish_knowledge_ingestion_event
 
 logger = logging.getLogger(__name__)
+
+EMBEDDING_BATCH_SIZE = 256
+EMBEDDING_CONCURRENCY = max(
+    1, min(8, int(os.getenv("KNOWLEDGE_EMBEDDING_CONCURRENCY", "4")))
+)
+CHUNK_INSERT_BATCH_SIZE = 256
+
+SET_TRANSACTION_TENANT_SQL = "SELECT set_config('app.tenant_id', %s, true)"
+
+SELECT_PENDING_KNOWLEDGE_SOURCE_SQL = """
+    SELECT name, status, source_type, checksum_sha256, metadata
+    FROM knowledge_sources
+    WHERE tenant_id = %s AND id = %s
+    FOR UPDATE
+"""
+
+SELECT_QUEUED_INGESTION_RUN_SQL = """
+    SELECT status
+    FROM ai_work_runs
+    WHERE tenant_id = %s AND id = %s
+      AND work_type = 'knowledge_ingestion'
+      AND resource_id = %s
+    FOR UPDATE
+"""
+
+MARK_INGESTION_RUN_STARTED_SQL = """
+    UPDATE ai_work_runs
+    SET status = 'running', progress = 10, external_run_id = %s,
+        started_at = COALESCE(started_at, now()), updated_at = now()
+    WHERE tenant_id = %s AND id = %s
+"""
+
+MARK_KNOWLEDGE_SOURCE_PROCESSING_SQL = """
+    UPDATE knowledge_sources
+    SET status = 'processing', updated_at = now()
+    WHERE tenant_id = %s AND id = %s
+"""
+
+MARK_KNOWLEDGE_SOURCE_FAILED_SQL = """
+    UPDATE knowledge_sources
+    SET status = 'failed', updated_at = now()
+    WHERE tenant_id = %s AND id = %s
+      AND status IN ('pending', 'processing')
+"""
+
+MARK_INGESTION_RUN_FAILED_SQL = """
+    UPDATE ai_work_runs
+    SET status = 'failed', progress = 100,
+        error_code = 'knowledge_ingestion_failed',
+        error_detail = %s, completed_at = now(), updated_at = now()
+    WHERE tenant_id = %s AND id = %s
+      AND status IN ('queued', 'running')
+"""
+
+SELECT_PROCESSING_KNOWLEDGE_SOURCE_SQL = """
+    SELECT status FROM knowledge_sources
+    WHERE tenant_id = %s AND id = %s
+    FOR UPDATE
+"""
+
+DELETE_EXISTING_KNOWLEDGE_CHUNKS_SQL = """
+    DELETE FROM knowledge_chunks
+    WHERE tenant_id = %s AND source_id = %s
+"""
+
+INSERT_KNOWLEDGE_CHUNKS_SQL = """
+    INSERT INTO knowledge_chunks (
+        id, tenant_id, source_id, content, embedding,
+        chunk_sequence, metadata
+    ) VALUES %s
+"""
+
+KNOWLEDGE_CHUNK_VALUES_TEMPLATE = (
+    "(%s, %s, %s, %s, CAST(%s AS vector), %s, %s)"
+)
+
+ACTIVATE_KNOWLEDGE_SOURCE_SQL = """
+    UPDATE knowledge_sources
+    SET status = 'active', metadata = %s, updated_at = now()
+    WHERE tenant_id = %s AND id = %s
+"""
+
+COMPLETE_INGESTION_RUN_SQL = """
+    UPDATE ai_work_runs
+    SET status = 'completed', progress = 100, external_run_id = %s,
+        model_provider = %s, model_name = %s,
+        error_code = NULL, error_detail = NULL,
+        completed_at = now(), updated_at = now()
+    WHERE tenant_id = %s AND id = %s
+"""
 
 
 class KnowledgeIngestionConfig(Config):
@@ -43,6 +137,15 @@ class KnowledgePostgresResource(ConfigurableResource):
             raise
         finally:
             connection.close()
+
+
+@dataclass
+class PreparedKnowledgeDocument:
+    chunks: list[str]
+    metadata: dict[str, Any]
+    model: Any
+    model_metadata: dict[str, Any]
+    source_name: str
 
 
 def _publish(
@@ -77,17 +180,9 @@ def _mark_started(
     with pg.connect() as connection, connection.cursor(
         cursor_factory=RealDictCursor
     ) as cursor:
+        cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
         cursor.execute(
-            "SELECT set_config('app.tenant_id', %s, true)",
-            (config.tenant_id,),
-        )
-        cursor.execute(
-            """
-            SELECT status, source_type, checksum_sha256, metadata
-            FROM knowledge_sources
-            WHERE tenant_id = %s AND id = %s
-            FOR UPDATE
-            """,
+            SELECT_PENDING_KNOWLEDGE_SOURCE_SQL,
             (config.tenant_id, config.source_id),
         )
         source = cursor.fetchone()
@@ -98,14 +193,7 @@ def _mark_started(
                 f"Knowledge source cannot be ingested from status {source['status']}."
             )
         cursor.execute(
-            """
-            SELECT status
-            FROM ai_work_runs
-            WHERE tenant_id = %s AND id = %s
-              AND work_type = 'knowledge_ingestion'
-              AND resource_id = %s
-            FOR UPDATE
-            """,
+            SELECT_QUEUED_INGESTION_RUN_SQL,
             (
                 config.tenant_id,
                 config.work_run_id,
@@ -116,20 +204,11 @@ def _mark_started(
         if run is None or run["status"] != "queued":
             raise RuntimeError("Queued knowledge ingestion work run not found.")
         cursor.execute(
-            """
-            UPDATE ai_work_runs
-            SET status = 'running', progress = 10, external_run_id = %s,
-                started_at = COALESCE(started_at, now()), updated_at = now()
-            WHERE tenant_id = %s AND id = %s
-            """,
+            MARK_INGESTION_RUN_STARTED_SQL,
             (dagster_run_id, config.tenant_id, config.work_run_id),
         )
         cursor.execute(
-            """
-            UPDATE knowledge_sources
-            SET status = 'processing', updated_at = now()
-            WHERE tenant_id = %s AND id = %s
-            """,
+            MARK_KNOWLEDGE_SOURCE_PROCESSING_SQL,
             (config.tenant_id, config.source_id),
         )
         return dict(source)
@@ -142,28 +221,13 @@ def _mark_failed(
 ) -> None:
     try:
         with pg.connect() as connection, connection.cursor() as cursor:
+            cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
             cursor.execute(
-                "SELECT set_config('app.tenant_id', %s, true)",
-                (config.tenant_id,),
-            )
-            cursor.execute(
-                """
-                UPDATE knowledge_sources
-                SET status = 'failed', updated_at = now()
-                WHERE tenant_id = %s AND id = %s
-                  AND status IN ('pending', 'processing')
-                """,
+                MARK_KNOWLEDGE_SOURCE_FAILED_SQL,
                 (config.tenant_id, config.source_id),
             )
             cursor.execute(
-                """
-                UPDATE ai_work_runs
-                SET status = 'failed', progress = 100,
-                    error_code = 'knowledge_ingestion_failed',
-                    error_detail = %s, completed_at = now(), updated_at = now()
-                WHERE tenant_id = %s AND id = %s
-                  AND status IN ('queued', 'running')
-                """,
+                MARK_INGESTION_RUN_FAILED_SQL,
                 (error[:4000], config.tenant_id, config.work_run_id),
             )
     except Exception:
@@ -174,7 +238,8 @@ def _mark_failed(
 
 def _prepare_ingestion(
     config: KnowledgeIngestionConfig, source: dict[str, Any]
-) -> tuple[list[str], list[list[float]], dict[str, Any], dict[str, Any]]:
+) -> PreparedKnowledgeDocument:
+    """Read and chunk the staged document without retaining embeddings."""
     content = read_staged_upload(config.staged_path)
     checksum = hashlib.sha256(content).hexdigest()
     if checksum != source.get("checksum_sha256"):
@@ -194,17 +259,6 @@ def _prepare_ingestion(
         raise RuntimeError(
             f"The configured embedding model does not produce {DEFAULT_EMBED_DIM} dimensions."
         )
-    raw_embeddings = model.encode(
-        chunks, batch_size=32, normalize_embeddings=True
-    )
-    rows = (
-        raw_embeddings.tolist()
-        if hasattr(raw_embeddings, "tolist")
-        else list(raw_embeddings)
-    )
-    embeddings = [validate_embedding(row, DEFAULT_EMBED_DIM) for row in rows]
-    if len(embeddings) != len(chunks):
-        raise RuntimeError("Embedding provider returned an invalid chunk count.")
     document.update({
         "extracted_characters": len(text),
         "chunk_count": len(chunks),
@@ -219,138 +273,261 @@ def _prepare_ingestion(
         "provider": getattr(model, "provider", None),
         "model": getattr(model, "model_name", None),
     }
-    return chunks, embeddings, metadata, model_metadata
+    return PreparedKnowledgeDocument(
+        chunks=chunks,
+        metadata=metadata,
+        model=model,
+        model_metadata=model_metadata,
+        source_name=str(source.get("name") or file_name),
+    )
+
+
+def _iter_batches(items: Sequence[str], size: int) -> Iterator[list[str]]:
+    for start in range(0, len(items), size):
+        yield list(items[start:start + size])
+
+
+def _embedding_rows(
+    model: Any, chunks: Sequence[str]
+) -> list[list[float]]:
+    raw_embeddings = model.encode(
+        list(chunks),
+        batch_size=EMBEDDING_BATCH_SIZE,
+        normalize_embeddings=True,
+    )
+    rows = (
+        raw_embeddings.tolist()
+        if hasattr(raw_embeddings, "tolist")
+        else list(raw_embeddings)
+    )
+    if len(rows) != len(chunks):
+        raise RuntimeError("Embedding provider returned an invalid chunk count.")
+    return [validate_embedding(row, DEFAULT_EMBED_DIM) for row in rows]
+
+
+class ConcurrentEmbeddingBatcher:
+    """Keep a bounded number of embedding batches in flight."""
+
+    def __init__(
+        self,
+        model: Any,
+        chunks: Sequence[str],
+        *,
+        batch_size: int = EMBEDDING_BATCH_SIZE,
+        max_workers: int = EMBEDDING_CONCURRENCY,
+    ) -> None:
+        self.model = model
+        self.chunks = chunks
+        self.batch_size = max(1, batch_size)
+        self.max_workers = max(1, max_workers)
+
+    def __iter__(
+        self,
+    ) -> Iterator[tuple[int, list[str], list[list[float]]]]:
+        batches = iter(enumerate(
+            _iter_batches(self.chunks, self.batch_size),
+            start=1,
+        ))
+        with ThreadPoolExecutor(
+            max_workers=self.max_workers,
+            thread_name_prefix="knowledge-embedding",
+        ) as executor:
+            pending: deque[
+                tuple[int, list[str], Future[list[list[float]]]]
+            ] = deque()
+
+            def submit_next() -> bool:
+                try:
+                    batch_number, chunks = next(batches)
+                except StopIteration:
+                    return False
+                pending.append((
+                    batch_number,
+                    chunks,
+                    executor.submit(_embedding_rows, self.model, chunks),
+                ))
+                return True
+
+            for _ in range(self.max_workers):
+                if not submit_next():
+                    break
+
+            while pending:
+                batch_number, chunks, future = pending.popleft()
+                embeddings = future.result()
+                submit_next()
+                yield batch_number, chunks, embeddings
 
 
 def _complete_ingestion(
     pg: KnowledgePostgresResource,
     config: KnowledgeIngestionConfig,
-    chunks: list[str],
-    embeddings: list[list[float]],
-    metadata: dict[str, Any],
-    model_metadata: dict[str, Any],
+    prepared: PreparedKnowledgeDocument,
     dagster_run_id: str,
 ) -> None:
     with pg.connect() as connection, connection.cursor(
         cursor_factory=RealDictCursor
     ) as cursor:
-        cursor.execute(
-            "SELECT set_config('app.tenant_id', %s, true)",
-            (config.tenant_id,),
-        )
+        cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
         source_id = config.source_id
         work_run_id = config.work_run_id
         cursor.execute(
-            """
-            SELECT status FROM knowledge_sources
-            WHERE tenant_id = %s AND id = %s FOR UPDATE
-            """,
+            SELECT_PROCESSING_KNOWLEDGE_SOURCE_SQL,
             (config.tenant_id, source_id),
         )
         source = cursor.fetchone()
         if source is None or source["status"] != "processing":
             raise RuntimeError("Knowledge source processing state changed.")
         cursor.execute(
-            "DELETE FROM knowledge_chunks WHERE tenant_id = %s AND source_id = %s",
+            DELETE_EXISTING_KNOWLEDGE_CHUNKS_SQL,
             (config.tenant_id, source_id),
         )
-        execute_values(
-            cursor,
-            """
-            INSERT INTO knowledge_chunks (
-                id, tenant_id, source_id, content, embedding,
-                chunk_sequence, metadata
-            ) VALUES %s
-            """,
-            [
+        sequence = 0
+        batch_total = (
+            len(prepared.chunks) + EMBEDDING_BATCH_SIZE - 1
+        ) // EMBEDDING_BATCH_SIZE
+        for batch_number, chunk_batch, embeddings in (
+            ConcurrentEmbeddingBatcher(
+                prepared.model,
+                prepared.chunks,
+                batch_size=EMBEDDING_BATCH_SIZE,
+                max_workers=EMBEDDING_CONCURRENCY,
+            )
+        ):
+            rows = [
                 (
                     str(uuid7()),
                     config.tenant_id,
                     str(source_id),
                     chunk,
                     f"[{', '.join(map(str, embedding))}]",
-                    sequence,
+                    sequence + offset,
                     Json({"ingestion": "document_upload"}),
                 )
-                for sequence, (chunk, embedding) in enumerate(zip(chunks, embeddings))
-            ],
-            template="(%s, %s, %s, %s, CAST(%s AS vector), %s, %s)",
+                for offset, (chunk, embedding) in enumerate(
+                    zip(chunk_batch, embeddings)
+                )
+            ]
+            execute_values(
+                cursor,
+                INSERT_KNOWLEDGE_CHUNKS_SQL,
+                rows,
+                template=KNOWLEDGE_CHUNK_VALUES_TEMPLATE,
+                page_size=CHUNK_INSERT_BATCH_SIZE,
+            )
+            sequence += len(chunk_batch)
+            if batch_number == 1 or batch_number % 10 == 0:
+                logger.info(
+                    "Indexed knowledge source '%s': batch %d/%d (%d chunks)",
+                    prepared.source_name,
+                    batch_number,
+                    batch_total,
+                    sequence,
+                )
+        cursor.execute(
+            ACTIVATE_KNOWLEDGE_SOURCE_SQL,
+            (Json(prepared.metadata), config.tenant_id, source_id),
         )
         cursor.execute(
-            """
-            UPDATE knowledge_sources
-            SET status = 'active', metadata = %s, updated_at = now()
-            WHERE tenant_id = %s AND id = %s
-            """,
-            (Json(metadata), config.tenant_id, source_id),
-        )
-        cursor.execute(
-            """
-            UPDATE ai_work_runs
-            SET status = 'completed', progress = 100, external_run_id = %s,
-                model_provider = %s, model_name = %s,
-                error_code = NULL, error_detail = NULL,
-                completed_at = now(), updated_at = now()
-            WHERE tenant_id = %s AND id = %s
-            """,
+            COMPLETE_INGESTION_RUN_SQL,
             (
                 dagster_run_id,
-                model_metadata["provider"],
-                model_metadata["model"],
+                prepared.model_metadata["provider"],
+                prepared.model_metadata["model"],
                 config.tenant_id,
                 work_run_id,
             ),
         )
 
 
+class KnowledgeIngestionProcessor:
+    """Coordinate one tenant-scoped knowledge-source ingestion."""
+
+    def __init__(
+        self,
+        pg: KnowledgePostgresResource,
+        config: KnowledgeIngestionConfig,
+        dagster_run_id: str,
+    ) -> None:
+        self.pg = pg
+        self.config = config
+        self.dagster_run_id = dagster_run_id
+
+    def run(self) -> dict[str, Any]:
+        source_name = self.config.source_id
+        try:
+            source = _mark_started(self.pg, self.config, self.dagster_run_id)
+            source_name = str(source.get("name") or self.config.source_id)
+            logger.info(
+                "Starting knowledge ingestion for source '%s' "
+                "(tenant=%s source_id=%s work_run_id=%s dagster_run_id=%s)",
+                source_name,
+                self.config.tenant_id,
+                self.config.source_id,
+                self.config.work_run_id,
+                self.dagster_run_id,
+            )
+            _publish(
+                self.config,
+                "processing",
+                dagster_run_id=self.dagster_run_id,
+                chunk_count=0,
+            )
+            prepared = _prepare_ingestion(self.config, source)
+            logger.info(
+                "Prepared knowledge source '%s': %d chunks",
+                source_name,
+                len(prepared.chunks),
+            )
+            _complete_ingestion(
+                self.pg,
+                self.config,
+                prepared,
+                self.dagster_run_id,
+            )
+            _publish(
+                self.config,
+                "active",
+                dagster_run_id=self.dagster_run_id,
+                chunk_count=len(prepared.chunks),
+            )
+            logger.info(
+                "Completed knowledge ingestion for source '%s': %d chunks",
+                source_name,
+                len(prepared.chunks),
+            )
+            return {
+                "source_id": self.config.source_id,
+                "work_run_id": self.config.work_run_id,
+                "status": "active",
+                "chunk_count": len(prepared.chunks),
+            }
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception(
+                "Knowledge ingestion failed for source '%s' (source_id=%s)",
+                source_name,
+                self.config.source_id,
+            )
+            _mark_failed(self.pg, self.config, error)
+            _publish(
+                self.config,
+                "failed",
+                dagster_run_id=self.dagster_run_id,
+                error=error,
+            )
+            raise
+
+
 @op(required_resource_keys={"pg"})
 def process_knowledge_source(
     context: OpExecutionContext, config: KnowledgeIngestionConfig
 ) -> dict[str, Any]:
-    dagster_run_id = context.run_id
-    pg = context.resources.pg
-    try:
-        source = _mark_started(pg, config, dagster_run_id)
-        _publish(
-            config,
-            "processing",
-            dagster_run_id=dagster_run_id,
-            chunk_count=0,
-        )
-        chunks, embeddings, metadata, model_metadata = _prepare_ingestion(
-            config, source
-        )
-        _complete_ingestion(
-            pg,
-            config,
-            chunks,
-            embeddings,
-            metadata,
-            model_metadata,
-            dagster_run_id,
-        )
-        _publish(
-            config,
-            "active",
-            dagster_run_id=dagster_run_id,
-            chunk_count=len(chunks),
-        )
-        return {
-            "source_id": config.source_id,
-            "work_run_id": config.work_run_id,
-            "status": "active",
-            "chunk_count": len(chunks),
-        }
-    except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
-        _mark_failed(pg, config, error)
-        _publish(
-            config,
-            "failed",
-            dagster_run_id=dagster_run_id,
-            error=error,
-        )
-        raise
+    return KnowledgeIngestionProcessor(
+        context.resources.pg,
+        config,
+        context.run_id,
+    ).run()
 
 
 @job(resource_defs={"pg": KnowledgePostgresResource(dsn=EnvVar("PGSQL_DB_URL"))})

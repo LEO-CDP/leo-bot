@@ -1,4 +1,6 @@
 from types import SimpleNamespace
+import logging
+import threading
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -7,6 +9,10 @@ import pytest
 from dags_pipelines import knowledge_ingestion_pipeline as pipeline
 from dags_pipelines.knowledge_ingestion_pipeline import KnowledgeIngestionConfig
 from leoai import knowledge_ingestion_events as events
+from leoai.knowledge_document_utils import (
+    MAX_KNOWLEDGE_UPLOAD_BYTES,
+    validate_uploaded_document_metadata,
+)
 
 
 def test_processing_op_uses_postgres_as_resource_not_graph_input():
@@ -14,7 +20,9 @@ def test_processing_op_uses_postgres_as_resource_not_graph_input():
     assert pipeline.process_knowledge_source.required_resource_keys == {"pg"}
 
 
-def test_prepare_ingestion_extracts_chunks_and_embeds_only_in_worker(monkeypatch):
+def test_prepare_ingestion_extracts_and_chunks_without_retaining_embeddings(
+    monkeypatch,
+):
     extractor = Mock(return_value="Approved document content")
     embed_model = Mock()
     embed_model.dimensions = 768
@@ -39,14 +47,125 @@ def test_prepare_ingestion_extracts_chunks_and_embeds_only_in_worker(monkeypatch
         "metadata": {"document": {"file_name": "brief.txt"}},
     }
 
-    chunks, embeddings, metadata, model = pipeline._prepare_ingestion(config, source)
+    prepared = pipeline._prepare_ingestion(config, source)
 
     extractor.assert_called_once_with("brief.txt", b"content")
-    embed_model.encode.assert_called_once()
-    assert chunks == ["Approved document"]
-    assert len(embeddings[0]) == 768
-    assert metadata["document"]["chunk_count"] == 1
-    assert model == {"provider": "test", "model": "test-embed"}
+    embed_model.encode.assert_not_called()
+    assert prepared.chunks == ["Approved document"]
+    assert prepared.metadata["document"]["chunk_count"] == 1
+    assert prepared.model_metadata == {
+        "provider": "test",
+        "model": "test-embed",
+    }
+
+
+def test_embedding_rows_preserve_batch_boundaries(monkeypatch):
+    monkeypatch.setattr(pipeline, "EMBEDDING_BATCH_SIZE", 2)
+    model = Mock()
+    model.encode.side_effect = lambda chunks, **_kwargs: [
+        [1.0] + [0.0] * 767 for _ in chunks
+    ]
+    chunks = ["one", "two", "three", "four", "five"]
+
+    embeddings = []
+    for batch in pipeline._iter_batches(
+        chunks, pipeline.EMBEDDING_BATCH_SIZE
+    ):
+        embeddings.extend(pipeline._embedding_rows(model, batch))
+
+    assert len(embeddings) == 5
+    assert [call.args[0] for call in model.encode.call_args_list] == [
+        ["one", "two"],
+        ["three", "four"],
+        ["five"],
+    ]
+
+
+def test_concurrent_embedding_batcher_bounds_and_overlaps_work(monkeypatch):
+    monkeypatch.setattr(pipeline, "EMBEDDING_BATCH_SIZE", 2)
+    lock = threading.Lock()
+    release = threading.Event()
+    active = 0
+    maximum_active = 0
+    started_batches = 0
+
+    model = Mock()
+
+    def encode(chunks, **_kwargs):
+        nonlocal active, maximum_active, started_batches
+        with lock:
+            active += 1
+            started_batches += 1
+            maximum_active = max(maximum_active, active)
+            if started_batches >= 2:
+                release.set()
+        assert release.wait(timeout=2)
+        result = [[1.0] + [0.0] * 767 for _ in chunks]
+        with lock:
+            active -= 1
+        return result
+
+    model.encode.side_effect = encode
+    chunks = ["one", "two", "three", "four"]
+
+    batches = list(pipeline.ConcurrentEmbeddingBatcher(
+        model,
+        chunks,
+        batch_size=2,
+        max_workers=2,
+    ))
+
+    assert [batch[0] for batch in batches] == [1, 2]
+    assert maximum_active == 2
+
+
+def test_upload_limit_supports_documents_larger_than_twenty_megabytes():
+    byte_size = 21 * 1024 * 1024
+
+    assert MAX_KNOWLEDGE_UPLOAD_BYTES >= byte_size
+    assert validate_uploaded_document_metadata(
+        "large-document.pdf", "application/pdf", byte_size
+    ) == ("large-document.pdf", "application/pdf")
+
+
+def test_processor_logs_knowledge_source_name_before_processing(
+    monkeypatch, caplog,
+):
+    config = KnowledgeIngestionConfig(
+        tenant_id="enterprise",
+        source_id="00000000-0000-7000-8000-000000000001",
+        work_run_id="00000000-0000-7000-8000-000000000002",
+        staged_path="ignored.txt",
+    )
+    prepared = pipeline.PreparedKnowledgeDocument(
+        chunks=["chunk"],
+        metadata={},
+        model=Mock(),
+        model_metadata={"provider": "test", "model": "test"},
+        source_name="Financial Report.pdf",
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "_mark_started",
+        Mock(return_value={"name": "Financial Report.pdf"}),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "_prepare_ingestion",
+        Mock(return_value=prepared),
+    )
+    monkeypatch.setattr(pipeline, "_complete_ingestion", Mock())
+    monkeypatch.setattr(pipeline, "_publish", Mock())
+
+    with caplog.at_level(logging.INFO):
+        result = pipeline.KnowledgeIngestionProcessor(
+            Mock(), config, "dagster-1"
+        ).run()
+
+    assert result["chunk_count"] == 1
+    assert "Starting knowledge ingestion for source 'Financial Report.pdf'" in (
+        caplog.text
+    )
 
 
 def test_processing_op_marks_failure_and_publishes_terminal_event(monkeypatch):
