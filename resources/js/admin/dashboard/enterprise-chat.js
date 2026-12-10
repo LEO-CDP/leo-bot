@@ -151,7 +151,13 @@
       }[agentType] || "internalDataAgent");
     }
 
-    appendMessage(role, text, evidence = [], agentType = "auto") {
+    appendMessage(
+      role,
+      text,
+      evidence = [],
+      agentType = "auto",
+      entityResolution = null
+    ) {
       const template = document.createElement("template");
       template.innerHTML = this.render("enterprise-chat-message", {
         messageClass: `enterprise-message enterprise-message-${role}${agentType === "auto" ? "" : ` enterprise-agent-${agentType}`}`,
@@ -181,6 +187,9 @@
       if (role === "assistant" && evidence.length) {
         article.appendChild(this.createEvidence(evidence));
       }
+      if (role === "assistant" && entityResolution?.primary_entity) {
+        article.appendChild(this.createEntityResolution(entityResolution));
+      }
       const messages = this.dom.byId("enterprise-chat-messages");
       messages.classList.add("has-conversation");
       messages.appendChild(article);
@@ -203,6 +212,33 @@
         })),
       });
       return template.content.firstElementChild;
+    }
+
+    createEntityResolution(resolution) {
+      const primary = resolution.primary_entity;
+      const sources = resolution.knowledge_sources || [];
+      const section = document.createElement("section");
+      section.className = "enterprise-entity-resolution";
+      const heading = document.createElement("strong");
+      heading.textContent = this.t("entityResolved");
+      const body = document.createElement("div");
+      const labels = [primary.code, primary.title, primary.location]
+        .filter(Boolean);
+      body.textContent = labels.join(" · ");
+      section.append(heading, body);
+      if (sources.length) {
+        const sourceLine = document.createElement("small");
+        sourceLine.textContent = `${this.t("linkedKnowledgeSources")}: `
+          + sources.map(source => source.name || source.code_name).join(", ");
+        section.appendChild(sourceLine);
+      }
+      if (resolution.ambiguous) {
+        const warning = document.createElement("small");
+        warning.className = "enterprise-entity-resolution-warning";
+        warning.textContent = this.t("entityResolutionAmbiguous");
+        section.appendChild(warning);
+      }
+      return section;
     }
 
     appendLoading(agentType = "auto") {
@@ -249,7 +285,8 @@
           "assistant",
           result.answer,
           result.evidence || [],
-          result.agent_type
+          result.agent_type,
+          result.entity_resolution || null
         );
       } catch (error) {
         loading.remove();

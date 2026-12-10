@@ -10,6 +10,30 @@
   --leo-sidebar-compact-width: 76px;
 }
 
+.enterprise-entity-resolution {
+  display: grid;
+  gap: .2rem;
+  margin-top: .75rem;
+  padding: .7rem .8rem;
+  border: 1px solid #d0e0ff;
+  border-radius: .65rem;
+  background: #f5f8ff;
+  color: var(--leo-ink);
+  font-size: .78rem;
+}
+
+.enterprise-entity-resolution strong {
+  color: var(--leo-blue-strong);
+}
+
+.enterprise-entity-resolution small {
+  color: var(--leo-muted);
+}
+
+.enterprise-entity-resolution-warning {
+  color: #b54708 !important;
+}
+
 .survey-kpi-card {
   border-color: var(--leo-border);
   box-shadow: 0 4px 16px rgba(23, 32, 51, 0.04);

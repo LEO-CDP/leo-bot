@@ -413,16 +413,19 @@ sequenceDiagram
     participant U as User
     participant UI as Dashboard
     participant A as Authorization
+    participant E as Entity Resolution
     participant R as RAG / Data
     participant M as AI Model
 
     U->>UI: Câu hỏi / prompt
     UI->>A: Tenant + role + permissions
     A-->>UI: Scope được phép
-    UI->>R: Structured records + approved knowledge
-    R-->>M: Internal Facts + evidence
-    M-->>UI: Câu trả lời
-    UI-->>U: Answer + citations + agent label
+    UI->>E: Câu hỏi + specialist agent
+    E->>R: Match tên, code, địa điểm và liên kết knowledge
+    R-->>E: Primary entity + candidate + related source IDs
+    E-->>M: Optimized prompt + resolved scope + Internal Facts
+    M-->>UI: Câu trả lời có căn cứ
+    UI-->>U: Answer + entity resolution + citations + agent label
 ```
 
 Các specialist agent ví dụ:
@@ -432,10 +435,37 @@ Các specialist agent ví dụ:
 - Legal Entities.
 - Business KPIs.
 
+### 12.1 Entity Resolution Agent
+
+Trước khi gọi AI, hệ thống chuẩn hóa câu hỏi thành scope có thể kiểm chứng:
+
+1. Nhận diện specialist agent và entity domain được phép theo role.
+2. Trích cụm từ, mã định danh, tên, địa điểm; hỗ trợ tiếng Việt có dấu và dạng
+   không dấu.
+3. Tìm candidate trong Legal Entities, Projects, Units, Opportunities và
+   Metrics bằng phrase-aware matching thay vì chỉ tách từ `OR`.
+4. Chấm điểm theo mã chính xác, tên đầy đủ, địa điểm và token overlap; giữ tối
+   đa một primary entity và tối đa 3 candidate có độ tin cậy đủ ngưỡng.
+5. Từ primary entity, liên kết knowledge source đã `active`, `approved`,
+   còn hiệu lực và thuộc `internal/partner/public` theo quyền user.
+6. Thu hẹp structured records, pipeline và retrieval vector vào entity/source
+   đã phân giải. Câu hỏi đã khớp một opportunity không được đưa toàn bộ
+   investment pipeline vào prompt.
+7. Sinh `optimized_question`, entity resolution summary và source plan để AI
+   dùng chung; UI hiển thị entity/code/location và nguồn tri thức liên quan.
+
+Khi câu hỏi thật sự là tổng quan và không có entity đủ tin cậy, agent giữ nguyên
+broad-search behavior. Khi nhiều bản ghi gần điểm nhau, UI đánh dấu ambiguous và
+AI phải ưu tiên bản ghi có confidence cao nhất, đồng thời nêu giới hạn thay vì
+ghép dữ liệu giữa các entity.
+
 Guardrails AI:
 
 - RAG không vượt quyền của user.
 - Agent và Knowledge Base phải có scope riêng.
+- Entity Resolution không được vượt quyền `view` của role; tên source cũng là
+  dữ liệu được kiểm soát và không được gửi cho user không có quyền
+  `knowledge-sources`.
 - Prompt hoặc nội dung tài liệu không được nâng quyền.
 - Agent không được tự thực hiện thay đổi nghiệp vụ nhạy cảm.
 - Câu hỏi, nguồn và version tri thức cần lưu theo chính sách bảo mật/audit.

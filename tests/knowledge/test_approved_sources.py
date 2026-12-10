@@ -499,7 +499,7 @@ def test_ingestion_events_replays_terminal_redis_state(monkeypatch):
     assert '"chunk_count":3' in response.text
 
 
-def test_sales_custom_manage_grant_allows_source_creation(monkeypatch):
+def test_sales_cannot_manage_sources_even_with_custom_manage_grant(monkeypatch):
     principal = {
         "tenant_id": "enterprise",
         "subject": "sales@example.test",
@@ -513,7 +513,7 @@ def test_sales_custom_manage_grant_allows_source_creation(monkeypatch):
         json={"name": "Sales source"},
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 403
 
 
 @pytest.mark.parametrize(

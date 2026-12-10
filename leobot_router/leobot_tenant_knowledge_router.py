@@ -117,9 +117,15 @@ def _require_view_access(
 
 
 def _require_source_manage_access(identity: TenantIdentity) -> ExecutiveRole:
-    return _require_view_access(
+    role = _require_view_access(
         identity, "knowledge-sources", action="manage"
     )
+    if role not in KNOWLEDGE_APPROVER_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="This role cannot manage knowledge sources.",
+        )
+    return role
 
 
 def _require_source_approval_access(identity: TenantIdentity) -> None:

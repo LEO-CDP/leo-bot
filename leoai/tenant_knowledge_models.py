@@ -639,6 +639,7 @@ class DataManagementModel(BaseModel):
 
 
 RESPONSIBLE_TEAM_ALIASES = {
+    "Executive Office": "CEO / Executive",
     "Khối Kinh doanh": "Sales",
     "Khối Đầu tư": "CEO / Executive",
     "Khối Đầu tư & Kinh doanh": "Business Director",
@@ -1457,12 +1458,21 @@ class EnterpriseChatEvidence(BaseModel):
     snippet: str = Field(max_length=500)
 
 
+class EntityResolutionSummary(BaseModel):
+    optimized_question: str
+    primary_entity: dict[str, Any] | None = None
+    entities: list[dict[str, Any]] = Field(default_factory=list)
+    knowledge_sources: list[dict[str, Any]] = Field(default_factory=list)
+    ambiguous: bool = False
+
+
 class EnterpriseChatResponse(BaseModel):
     tenant_id: str
     question: str
     agent_type: EnterpriseAgentType
     answer: str
     evidence: list[EnterpriseChatEvidence] = Field(default_factory=list)
+    entity_resolution: EntityResolutionSummary | None = None
     generated_at: datetime
 
 

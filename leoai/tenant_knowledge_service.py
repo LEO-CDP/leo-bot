@@ -19,6 +19,10 @@ from leoai.ai_core import AIClient, get_embedding_model
 from leoai.dashboard_overview_cache import DashboardOverviewCache
 from leoai.db_utils import DEFAULT_EMBED_DIM, validate_embedding
 from leoai.enterprise_chat_cache import EnterpriseChatCache
+from leoai.enterprise_entity_resolver import (
+    EnterpriseEntityResolver,
+    EntityResolutionResult,
+)
 from leoai.agent_base_data.enterprise_chat import (
     ENTERPRISE_AGENT_CONFIG,
     ENTERPRISE_CHAT_SYSTEM_INSTRUCTION,
@@ -46,6 +50,7 @@ from leoai.tenant_knowledge_models import (
     DataImportResult,
     EnterpriseAgentType,
     EnterpriseChatEvidence,
+    EntityResolutionSummary,
     ExecutiveQuestionPreferences,
     EnterpriseChatResponse,
     ExecutiveRole,
@@ -1130,12 +1135,16 @@ class EnterpriseChatService:
         ai_client: AIClient | None = None,
         cache: EnterpriseChatCache | None = None,
         data_query: EnterpriseDataQuery | None = None,
+        entity_resolver: EnterpriseEntityResolver | None = None,
     ):
         self.repository = repository or TenantKnowledgeRepository()
         self.embedding_model = embedding_model
         self.ai_client = ai_client
         self.cache = cache or EnterpriseChatCache()
         self.data_query = data_query or EnterpriseDataQuery()
+        self.entity_resolver = entity_resolver or EnterpriseEntityResolver(
+            self.repository
+        )
 
     async def answer(
         self,
@@ -1240,11 +1249,33 @@ class EnterpriseChatService:
                         tenant_id,
                     )
         terms = self._search_terms(clean_question)
+        entity_resolution = EntityResolutionResult(
+            original_question=clean_question,
+            optimized_question=clean_question,
+        )
+        related_source_ids: list[str] = []
         try:
+            if not document_scoped:
+                allowed_resources = {
+                    resource
+                    for resource in ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"]
+                    if identity_can_access(identity, resource)
+                }
+                entity_resolution = await self.entity_resolver.resolve(
+                    tenant_id,
+                    clean_question,
+                    ENTERPRISE_AGENT_CONFIG[selected_agent]["resources"],
+                    allowed_resources,
+                    include_knowledge_sources=identity_can_access(
+                        identity, "knowledge-sources"
+                    ),
+                )
+                if identity_can_access(identity, "knowledge-sources"):
+                    related_source_ids = entity_resolution.knowledge_source_ids
             retrieval_query = (
                 self._retrieval_query(clean_question)
                 if document_scoped
-                else clean_question
+                else entity_resolution.optimized_question
             )
             embedding_model = self.embedding_model or get_embedding_model()
             embedding = await asyncio.to_thread(
@@ -1261,7 +1292,7 @@ class EnterpriseChatService:
                 tenant_id,
                 embedding_values,
                 retrieval_query,
-                source_ids=selected_source_ids,
+                source_ids=selected_source_ids or related_source_ids,
             )
             agent_data: dict[str, Any] = {}
             if not document_scoped:
@@ -1270,6 +1301,7 @@ class EnterpriseChatService:
                     selected_agent,
                     terms,
                     question_id,
+                    entity_resolution=entity_resolution,
                 )
         except Exception as exc:
             logger.exception(
@@ -1313,6 +1345,9 @@ class EnterpriseChatService:
                     agent_type=selected_agent,
                     answer=answer,
                     evidence=[],
+                    entity_resolution=self._entity_resolution_summary(
+                        entity_resolution
+                    ),
                     generated_at=datetime.now(timezone.utc),
                 ),
             )
@@ -1338,6 +1373,9 @@ class EnterpriseChatService:
                     agent_type=selected_agent,
                     answer=deterministic_answer,
                     evidence=evidence,
+                    entity_resolution=self._entity_resolution_summary(
+                        entity_resolution
+                    ),
                     generated_at=datetime.now(timezone.utc),
                 ),
             )
@@ -1354,6 +1392,7 @@ class EnterpriseChatService:
             selected_agent,
             facts,
             active_role,
+            entity_resolution,
         )
         system_instruction = (
             ENTERPRISE_CHAT_SYSTEM_INSTRUCTION
@@ -1426,6 +1465,9 @@ class EnterpriseChatService:
             agent_type=selected_agent,
             answer=answer,
             evidence=evidence,
+            entity_resolution=self._entity_resolution_summary(
+                entity_resolution
+            ),
             generated_at=datetime.now(timezone.utc),
         )
         persisted = await self._cache_response(
@@ -1672,6 +1714,7 @@ class EnterpriseChatService:
         agent_type: EnterpriseAgentType,
         terms: list[str],
         question_id: str | None = None,
+        entity_resolution: EntityResolutionResult | None = None,
     ) -> dict[str, Any]:
         resources = ENTERPRISE_AGENT_CONFIG[agent_type]["resources"]
         limits = {
@@ -1682,26 +1725,41 @@ class EnterpriseChatService:
             "metrics": 12,
         }
         search_terms = [] if agent_type == "legal_entities" else terms
+        resolved_groups = (
+            entity_resolution.record_groups
+            if entity_resolution is not None
+            else {}
+        )
+        record_tasks = [
+            (
+                asyncio.sleep(0, result=resolved_groups[resource])
+                if resource in resolved_groups
+                else self.repository.search_enterprise_records(
+                    tenant_id,
+                    resource,
+                    search_terms,
+                    limit=limits.get(resource, 5),
+                )
+            )
+            for resource in resources
+        ]
         tasks: list[Any] = [
             self.repository.overview(tenant_id),
-            asyncio.gather(
-                *[
-                    self.repository.search_enterprise_records(
-                        tenant_id,
-                        resource,
-                        search_terms,
-                        limit=limits.get(resource, 5),
-                    )
-                    for resource in resources
-                ]
-            ),
+            asyncio.gather(*record_tasks),
         ]
         names = ["overview", "record_groups"]
-        analytics_queries = self.data_query.compile(
-            " ".join(terms),
-            ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"],
-            EXECUTIVE_QUESTION_ANALYTICS.get(question_id, ()),
-        )
+        analytics_queries = ()
+        if not (
+            entity_resolution
+            and entity_resolution.primary_entity
+            and entity_resolution.primary_entity.resource == "opportunities"
+            and not entity_resolution.ambiguous
+        ):
+            analytics_queries = self.data_query.compile(
+                " ".join(terms),
+                ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"],
+                EXECUTIVE_QUESTION_ANALYTICS.get(question_id, ()),
+            )
         analytics_runner = getattr(
             self.repository, "enterprise_analytics", None
         )
@@ -1762,6 +1820,33 @@ class EnterpriseChatService:
             names.extend(("executive_brief", "project_performance", "metric_values"))
         values = await asyncio.gather(*tasks)
         loaded = dict(zip(names, values))
+        if entity_resolution and entity_resolution.primary_entity:
+            primary = entity_resolution.primary_entity
+            if loaded.get("investment_pipeline"):
+                loaded["investment_pipeline"] = [
+                    row
+                    for row in loaded["investment_pipeline"]
+                    if (
+                        str(row.get("id") or "") == primary.record_id
+                        or (
+                            primary.code
+                            and str(row.get("opportunity_code") or "")
+                            == primary.code
+                        )
+                    )
+                ]
+            if loaded.get("project_performance"):
+                project_ids = {
+                    entity.record_id
+                    for entity in entity_resolution.entities
+                    if entity.resource == "projects"
+                }
+                if project_ids:
+                    loaded["project_performance"] = [
+                        row
+                        for row in loaded["project_performance"]
+                        if str(row.get("id") or "") in project_ids
+                    ]
         if "analytics_queries" in loaded:
             loaded["analytics"] = [
                 {
@@ -1865,6 +1950,7 @@ class EnterpriseChatService:
         agent_type: EnterpriseAgentType,
         facts: list[dict[str, Any]],
         executive_role: ExecutiveRole | None,
+        entity_resolution: EntityResolutionResult | None = None,
     ) -> str:
         target_language = "Vietnamese" if language == "vi" else "English"
         authenticated_role = (
@@ -1876,6 +1962,16 @@ class EnterpriseChatService:
 Authenticated executive role: {authenticated_role}
 Requested language: {target_language}
 Selected specialist agent: {agent_type}
+
+### Entity resolution
+{json.dumps(
+    entity_resolution.as_prompt_context()
+    if entity_resolution
+    else {"primary_entity": None, "entities": [], "knowledge_sources": []},
+    ensure_ascii=False,
+    indent=2,
+    default=str,
+)}
 
 ### Internal Facts
 {json.dumps(facts, ensure_ascii=False, indent=2, default=str)}
@@ -1889,6 +1985,37 @@ identify the data needed. Lead directly with the substantive answer and do not
 use generic or bilingual headings. Finish every paragraph, bullet, and table row.
 Prefer a bounded executive summary over enumerating every retrieved record.
 """
+
+    @staticmethod
+    def _entity_resolution_summary(
+        resolution: EntityResolutionResult,
+    ) -> EntityResolutionSummary | None:
+        if not resolution.entities and not resolution.knowledge_sources:
+            return None
+        return EntityResolutionSummary(
+            optimized_question=resolution.optimized_question,
+            primary_entity=(
+                resolution.primary_entity.model_dump(mode="json")
+                if resolution.primary_entity
+                else None
+            ),
+            entities=[
+                entity.model_dump(mode="json")
+                for entity in resolution.entities
+            ],
+            knowledge_sources=[
+                {
+                    "id": str(source["id"]),
+                    "name": source.get("name"),
+                    "code_name": source.get("code_name"),
+                    "source_type": str(source.get("source_type") or ""),
+                    "uri": source.get("uri"),
+                }
+                for source in resolution.knowledge_sources
+                if source.get("id")
+            ],
+            ambiguous=resolution.ambiguous,
+        )
 
     @staticmethod
     def _build_evidence(

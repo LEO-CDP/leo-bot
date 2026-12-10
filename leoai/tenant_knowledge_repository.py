@@ -1292,6 +1292,8 @@ class TenantKnowledgeUnitOfWork:
 
 
 class TenantKnowledgeRepository:
+    supports_entity_resolution_cache = True
+
     def __init__(
         self,
         engine: AsyncEngine | None = None,
@@ -2121,6 +2123,105 @@ class TenantKnowledgeRepository:
             .where(and_(*clauses))
             .order_by(*definition.order_by)
             .limit(max(1, min(10, limit)))
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(statement)
+            return [dict(row) for row in result.mappings()]
+
+    async def find_related_enterprise_sources(
+        self,
+        tenant_id: str,
+        *,
+        entities: Sequence[dict[str, Any]],
+        search_phrases: Sequence[str],
+        limit: int = 6,
+    ) -> list[dict[str, Any]]:
+        opportunity_ids = [
+            UUID(str(entity["record_id"]))
+            for entity in entities
+            if entity.get("resource") == "opportunities"
+            and entity.get("record_id")
+        ]
+        project_ids = [
+            UUID(str(entity["record_id"]))
+            for entity in entities
+            if entity.get("resource") == "projects"
+            and entity.get("record_id")
+        ]
+        legal_entity_codes = [
+            str(entity["code"])
+            for entity in entities
+            if entity.get("resource") == "legal-entities"
+            and entity.get("code")
+        ]
+        relationship_filters: list[ColumnElement[bool]] = []
+        if opportunity_ids:
+            relationship_filters.append(
+                knowledge_sources.c.opportunity_id.in_(opportunity_ids)
+            )
+        if project_ids:
+            relationship_filters.append(
+                knowledge_sources.c.project_id.in_(project_ids)
+            )
+        if legal_entity_codes:
+            relationship_filters.append(
+                knowledge_sources.c.legal_entity_code.in_(legal_entity_codes)
+            )
+        phrases = [
+            phrase[:MAX_FILTER_LENGTH]
+            for phrase in search_phrases
+            if len(phrase.strip()) >= 3
+        ][:8]
+        if not relationship_filters and not phrases:
+            return []
+        lexical_filter = or_(
+            *[
+                cast(column, String).ilike(
+                    f"%{self.query_builder._escape_like(phrase)}%",
+                    escape="\\",
+                )
+                for phrase in phrases
+                for column in (
+                    knowledge_sources.c.name,
+                    knowledge_sources.c.code_name,
+                    knowledge_sources.c.source_type,
+                )
+            ]
+        ) if phrases else None
+        source_filters = list(relationship_filters)
+        if lexical_filter is not None:
+            source_filters.append(lexical_filter)
+        statement = (
+            select(
+                knowledge_sources.c.id,
+                knowledge_sources.c.name,
+                knowledge_sources.c.code_name,
+                knowledge_sources.c.source_type,
+                knowledge_sources.c.uri,
+                knowledge_sources.c.legal_entity_code,
+                knowledge_sources.c.project_id,
+                knowledge_sources.c.opportunity_id,
+                knowledge_sources.c.updated_at,
+            )
+            .where(
+                knowledge_sources.c.tenant_id == tenant_id,
+                knowledge_sources.c.status == "active",
+                knowledge_sources.c.approval_status == "approved",
+                knowledge_sources.c.visibility_scope.in_(
+                    ["internal", "partner", "public"]
+                ),
+                or_(*source_filters),
+                or_(
+                    knowledge_sources.c.effective_from.is_(None),
+                    knowledge_sources.c.effective_from <= func.now(),
+                ),
+                or_(
+                    knowledge_sources.c.effective_until.is_(None),
+                    knowledge_sources.c.effective_until >= func.now(),
+                ),
+            )
+            .order_by(knowledge_sources.c.updated_at.desc())
+            .limit(max(1, min(12, limit)))
         )
         async with self.transaction(tenant_id) as unit:
             result = await unit.session.execute(statement)
