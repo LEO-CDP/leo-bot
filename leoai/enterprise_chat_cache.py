@@ -13,6 +13,7 @@ from leobot_apps.main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_D
 
 ENTERPRISE_CHAT_CACHE_TTL_SECONDS = 300
 ENTERPRISE_CHAT_CACHE_VERSION = "v4"
+ENTERPRISE_QUESTION_PREFERENCE_VERSION = "v1"
 
 STORE_SCRIPT = """
 if (redis.call('GET', KEYS[1]) or '0') ~= ARGV[1] then
@@ -127,3 +128,48 @@ class EnterpriseChatCache:
 
     async def invalidate_tenant(self, tenant_id: str) -> None:
         await asyncio.to_thread(self.client.incr, self.revision_key(tenant_id))
+
+    @classmethod
+    def preference_key(
+        cls, tenant_id: str, subject: str, role: str
+    ) -> str:
+        scope = hashlib.sha256(
+            f"{tenant_id}\0{subject}\0{role}".encode("utf-8")
+        ).hexdigest()
+        return (
+            "enterprise-questions:"
+            f"{ENTERPRISE_QUESTION_PREFERENCE_VERSION}:"
+            f"{scope}"
+        )
+
+    async def get_preferences(
+        self, tenant_id: str, subject: str, role: str
+    ) -> dict[str, Any]:
+        stored = await asyncio.to_thread(
+            self.client.get,
+            self.preference_key(tenant_id, subject, role),
+        )
+        if stored is None:
+            return {}
+        value = json.loads(stored)
+        if not isinstance(value, dict):
+            raise ValueError("Invalid enterprise question preferences.")
+        return value
+
+    async def set_preferences(
+        self,
+        tenant_id: str,
+        subject: str,
+        role: str,
+        preferences: dict[str, Any],
+    ) -> None:
+        await asyncio.to_thread(
+            self.client.set,
+            self.preference_key(tenant_id, subject, role),
+            json.dumps(
+                preferences,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                allow_nan=False,
+            ),
+        )

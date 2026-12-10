@@ -7309,6 +7309,46 @@ body.processing-jobs-active .content {
   overflow-y: auto;
 }
 
+.enterprise-question-tools {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 0.7rem;
+}
+
+.enterprise-question-role-order {
+  color: #7b8494;
+  font-size: 0.61rem;
+  line-height: 1.4;
+}
+
+.enterprise-agent-copy {
+  min-width: 0;
+}
+
+.enterprise-agent-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.enterprise-question-priority {
+  display: inline-flex;
+  min-width: 1.35rem;
+  height: 1.15rem;
+  align-items: center;
+  justify-content: center;
+  color: #2563eb;
+  font-size: 0.54rem;
+  font-weight: 800;
+  border-radius: 999px;
+  background: #eaf2ff;
+}
+
+.enterprise-agent-group-pinned {
+  border-color: #bfd2f7;
+  box-shadow: inset 3px 0 0 #3b82f6;
+}
+
 .enterprise-agent-group {
   overflow: hidden;
   border: 1px solid #e0e6ef;
@@ -7379,6 +7419,26 @@ body.processing-jobs-active .content {
   background: #d9772b;
 }
 
+.enterprise-agent-group[data-agent-type="executive_overview"] .enterprise-agent-icon {
+  background: #0f172a;
+}
+
+.enterprise-agent-group[data-agent-type="sales_project_performance"] .enterprise-agent-icon {
+  background: #0e7490;
+}
+
+.enterprise-agent-group[data-agent-type="unit_inventory"] .enterprise-agent-icon {
+  background: #7c3aed;
+}
+
+.enterprise-agent-group[data-agent-type="profiles"] .enterprise-agent-icon {
+  background: #db2777;
+}
+
+.enterprise-agent-group[data-agent-type="surveys"] .enterprise-agent-icon {
+  background: #4d7c0f;
+}
+
 .enterprise-agent-chevron {
   color: #98a2b3;
   font-size: 0.7rem;
@@ -7395,6 +7455,17 @@ body.processing-jobs-active .content {
   padding: 0.05rem 0.55rem 0.6rem;
 }
 
+.enterprise-prompt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.85rem;
+  gap: 0.25rem;
+}
+
+.enterprise-prompt-row.is-pinned .enterprise-prompt-pin {
+  color: #1d4ed8;
+  background: #eaf2ff;
+}
+
 .enterprise-agent-prompts .enterprise-prompt-button {
   padding: 0.58rem 0.62rem;
   color: #475467;
@@ -7402,6 +7473,42 @@ body.processing-jobs-active .content {
   line-height: 1.35;
   border-color: #e8ecf2;
   background: #fafbfc;
+}
+
+.enterprise-prompt-button small {
+  grid-column: 1;
+  color: #8a94a6;
+  font-size: 0.56rem;
+}
+
+.enterprise-prompt-pin {
+  display: grid;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin-top: 0.2rem;
+  padding: 0;
+  place-items: center;
+  color: #98a2b3;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: transparent;
+}
+
+.enterprise-prompt-pin:hover {
+  color: #2563eb;
+  border-color: #dbe3ee;
+  background: #f8fafc;
+}
+
+.enterprise-question-empty {
+  display: flex;
+  min-height: 8rem;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.5rem;
+  color: #7b8494;
+  font-size: 0.7rem;
 }
 
 .enterprise-agent-prompts .enterprise-prompt-button:hover {

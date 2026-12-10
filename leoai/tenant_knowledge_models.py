@@ -1199,10 +1199,15 @@ class LegalEntityRelationshipSummary(BaseModel):
 
 
 EnterpriseAgentType = Literal[
+    "executive_overview",
+    "sales_project_performance",
     "projects_inventory",
+    "unit_inventory",
     "investment_deals",
     "legal_entities",
     "business_kpis",
+    "profiles",
+    "surveys",
 ]
 ExecutiveRole = Literal[
     "Super Admin",
@@ -1429,6 +1434,7 @@ class EnterpriseChatRequest(BaseModel):
     agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
     role: str | None = None
     source_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    question_id: str | None = Field(default=None, max_length=100)
 
     @field_validator("role")
     @classmethod
@@ -1458,3 +1464,8 @@ class EnterpriseChatResponse(BaseModel):
     answer: str
     evidence: list[EnterpriseChatEvidence] = Field(default_factory=list)
     generated_at: datetime
+
+
+class ExecutiveQuestionPreferences(BaseModel):
+    pinned_ids: list[str] = Field(default_factory=list, max_length=100)
+    expanded_domains: list[str] = Field(default_factory=list, max_length=20)

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,7 +33,7 @@ from sqlalchemy.ext.asyncio import (
 from uuid6 import uuid7
 
 from leoai.db_utils import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
-from leoai.survey_models import customer_surveys
+from leoai.survey_models import customer_survey_responses, customer_surveys
 from leoai.tenant_knowledge_errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeNotFoundError,
@@ -1555,6 +1556,95 @@ class TenantKnowledgeRepository:
         async with self.transaction(tenant_id) as unit:
             result = await unit.session.execute(statement)
             return [dict(row) for row in result.mappings()]
+
+    async def enterprise_survey_summary(
+        self, tenant_id: str
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(
+                    customer_surveys.c.id,
+                    customer_surveys.c.code,
+                    customer_surveys.c.name,
+                    customer_surveys.c.status,
+                    func.count(customer_survey_responses.c.id).label(
+                        "response_count"
+                    ),
+                    func.count(customer_survey_responses.c.id).filter(
+                        customer_survey_responses.c.status == "submitted"
+                    ).label("submitted_count"),
+                )
+                .select_from(customer_surveys)
+                .outerjoin(
+                    customer_survey_responses,
+                    and_(
+                        customer_survey_responses.c.tenant_id
+                        == customer_surveys.c.tenant_id,
+                        customer_survey_responses.c.survey_id
+                        == customer_surveys.c.id,
+                    ),
+                )
+                .where(customer_surveys.c.tenant_id == tenant_id)
+                .group_by(
+                    customer_surveys.c.id,
+                    customer_surveys.c.code,
+                    customer_surveys.c.name,
+                    customer_surveys.c.status,
+                )
+                .order_by(customer_surveys.c.updated_at.desc())
+                .limit(12)
+            )
+            surveys = [dict(row) for row in result.mappings()]
+            answers_result = await unit.session.execute(
+                select(
+                    customer_survey_responses.c.survey_id,
+                    customer_survey_responses.c.answers_jsonb,
+                )
+                .where(
+                    customer_survey_responses.c.tenant_id == tenant_id,
+                    customer_survey_responses.c.status == "submitted",
+                )
+                .order_by(customer_survey_responses.c.submitted_at.desc())
+                .limit(200)
+            )
+            distributions: dict[UUID, dict[str, Counter[str]]] = {}
+            sample_sizes: Counter[UUID] = Counter()
+            for row in answers_result.mappings():
+                survey_id = row["survey_id"]
+                sample_sizes[survey_id] += 1
+                answers = row["answers_jsonb"]
+                if not isinstance(answers, dict):
+                    continue
+                survey_values = distributions.setdefault(survey_id, {})
+                for question, value in answers.items():
+                    if isinstance(value, list):
+                        values = value
+                    else:
+                        values = [value]
+                    counter = survey_values.setdefault(str(question), Counter())
+                    for item in values:
+                        if item is not None and str(item).strip():
+                            counter[str(item)] += 1
+        for survey in surveys:
+            survey_id = survey["id"]
+            survey["answer_sample_size"] = sample_sizes[survey_id]
+            survey["answer_distributions"] = {
+                question: [
+                    {"answer": answer, "count": count}
+                    for answer, count in values.most_common(5)
+                ]
+                for question, values in distributions.get(survey_id, {}).items()
+            }
+        return {
+            "surveys": surveys,
+            "survey_count": len(surveys),
+            "response_count": sum(
+                int(item["response_count"]) for item in surveys
+            ),
+            "submitted_count": sum(
+                int(item["submitted_count"]) for item in surveys
+            ),
+        }
 
     async def create_record(
         self,

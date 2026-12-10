@@ -14,3 +14,6 @@ filterwarnings = [
 
 [tool.setuptools.packages.find]
 include = ["leobot_apps*", "leobot_router*", "leoai*", "leocdp*"]
+
+[tool.setuptools.package-data]
+leoai = ["agent_base_data/*.json"]

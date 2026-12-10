@@ -39,6 +39,17 @@ from leoai.tenant_knowledge_service import (
     EnterpriseChatService,
     TenantKnowledgeService,
 )
+from leoai.agent_base_data.executive_questions import (
+    DATA_PATH,
+    ExecutiveQuestionDocument,
+    load_executive_question_data,
+)
+from leoai.agent_base_data.enterprise_chat import (
+    DATA_PATH as ENTERPRISE_CHAT_DATA_PATH,
+    ENTERPRISE_AGENT_CONFIG,
+    ENTERPRISE_CHAT_SYSTEM_INSTRUCTION,
+    load_enterprise_chat_data,
+)
 from leobot_router import leobot_admin_router as admin_routes
 from leobot_router.leobot_tenant_knowledge_router import router
 from leobot_router.leobot_admin_router import require_authenticated_admin
@@ -674,6 +685,7 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
         agent_type,
         executive_role,
         source_ids,
+        question_id,
     ):
         assert identity.tenant_id == "enterprise"
         assert identity.subject == "admin@example.test"
@@ -682,6 +694,7 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
         assert agent_type == "projects_inventory"
         assert executive_role == "CEO / Executive"
         assert source_ids == [source_id]
+        assert question_id is None
         return {
             "tenant_id": "enterprise",
             "question": question,
@@ -720,6 +733,71 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
     assert response.json()["tenant_id"] == "enterprise"
     assert response.json()["agent_type"] == "projects_inventory"
     assert response.json()["evidence"][0]["reference"] == "E1"
+
+
+@pytest.mark.asyncio
+async def test_executive_questions_cover_all_domains_in_role_order():
+    class Cache:
+        async def get_preferences(self, tenant, subject, role):
+            return {
+                "pinned_ids": ["kpi-scorecard"],
+                "expanded_domains": ["business_kpis"],
+                "history": [{"question_id": "kpi-scorecard", "use_count": 3}],
+            }
+
+    catalog = await EnterpriseChatService(cache=Cache()).question_catalog(
+        tenant_identity(), "CEO / Executive"
+    )
+
+    assert len(catalog["domains"]) == 9
+    assert catalog["domains"][0]["domain"] == "executive_overview"
+    assert {
+        group["domain"] for group in catalog["domains"]
+    } == {
+        "legal_entities",
+        "projects_inventory",
+        "unit_inventory",
+        "investment_deals",
+        "business_kpis",
+        "profiles",
+        "surveys",
+        "sales_project_performance",
+        "executive_overview",
+    }
+    kpi = next(
+        group for group in catalog["domains"]
+        if group["domain"] == "business_kpis"
+    )
+    assert kpi["questions"][0]["use_count"] == 3
+
+
+def test_executive_question_catalog_is_validated_json_package_data():
+    raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+    document = ExecutiveQuestionDocument.model_validate(raw)
+
+    assert document.version >= 1
+    assert len(document.groups) == 9
+    assert load_executive_question_data() is load_executive_question_data()
+    assert set(document.role_priorities) >= {
+        "Super Admin",
+        "CEO / Executive",
+        "Sales",
+        "Finance",
+        "Legal & Compliance",
+    }
+
+
+def test_enterprise_chat_configuration_is_validated_json_package_data():
+    document = load_enterprise_chat_data()
+
+    assert ENTERPRISE_CHAT_DATA_PATH.name == "enterprise_chat.json"
+    assert document.version >= 1
+    assert document.system_instruction.strip()
+    assert document.document_instruction.strip()
+    assert ENTERPRISE_CHAT_SYSTEM_INSTRUCTION == document.system_instruction
+    assert len(ENTERPRISE_AGENT_CONFIG) == len(document.agents) == 9
+    assert ENTERPRISE_AGENT_CONFIG["business_kpis"]["resources"] == ("metrics",)
+    assert ENTERPRISE_AGENT_CONFIG["surveys"]["view"] == "surveys"
 
 
 @pytest.mark.asyncio
@@ -1010,11 +1088,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     platform_position = response.text.index('data-i18n="platform"')
     workspace_position = response.text.index('data-i18n="ceoWorkspace"')
     assert platform_position < workspace_position
-    assert 'data-agent-type="projects_inventory"' in response.text
-    assert 'data-agent-type="investment_deals"' in response.text
-    assert 'data-agent-type="legal_entities"' in response.text
-    assert 'data-agent-type="business_kpis"' in response.text
-    assert response.text.count('class="enterprise-agent-group"') == 4
+    assert 'id="enterprise-question-groups"' in response.text
+    assert 'id="enterprise-question-search"' in response.text
     dashboard_js = (
         Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
     ).read_text()
@@ -1022,11 +1097,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         Path(__file__).parents[2]
         / "resources/templates/admin/views/dashboard-templates.html"
     ).read_text()
+    assert "dashboard-template-enterprise-question-groups" in dashboard_templates
     enterprise_chat_js = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/enterprise-chat.js"
     ).read_text()
-    assert '${apiBase}/enterprise-chat' not in dashboard_js
+    assert 'api(`${apiBase}/enterprise-chat`, {' not in dashboard_js
     assert '${this.apiBase}/enterprise-chat' in enterprise_chat_js
     assert '"enterprise-chat"' in dashboard_js
     assert "performance-summary-strip" in dashboard_templates

@@ -150,6 +150,13 @@
           loading: false,
           error: "",
         },
+        enterpriseQuestions: {
+          domains: [],
+          pinnedIds: new Set(),
+          expandedDomains: new Set(),
+          loaded: false,
+          loading: false,
+        },
         recordDetail: null,
         recordEditorMode: "view",
         recordEditorImage: null,
@@ -199,15 +206,25 @@
         effectivePermissions()[view]?.view ?? false;
       const canUseAgent = (agent) =>
         ({
+          executive_overview: "overview",
+          sales_project_performance: "project-performance",
           projects_inventory: "projects",
+          unit_inventory: "units",
           investment_deals: "opportunities",
           legal_entities: "legal-entities",
-          business_kpis: "metrics"
+          business_kpis: "metrics",
+          profiles: "customer-profiles",
+          surveys: "surveys"
         }[agent] ? canAccessView({
+          executive_overview: "overview",
+          sales_project_performance: "project-performance",
           projects_inventory: "projects",
+          unit_inventory: "units",
           investment_deals: "opportunities",
           legal_entities: "legal-entities",
-          business_kpis: "metrics"
+          business_kpis: "metrics",
+          profiles: "customer-profiles",
+          surveys: "surveys"
         }[agent]) : false);
       const canManageKnowledge = () =>
         effectivePermissions()["knowledge-sources"]?.manage === true;
@@ -330,6 +347,7 @@
         startNewEnterpriseChat();
         state.enterpriseKnowledge.loaded = false;
         state.enterpriseKnowledge.error = "";
+        state.enterpriseQuestions.loaded = false;
         applyRoleAccess();
         showView(state.view);
         toast(t("switchedLoginRole", {role}));
@@ -423,6 +441,134 @@
       const loadEnterpriseKnowledgeSources = () => enterpriseSources.load();
       const sendEnterpriseQuestion = agentType => enterpriseChat.send(agentType);
       const startNewEnterpriseChat = () => enterpriseChat.startNew();
+      async function loadExecutiveQuestions() {
+        if (state.enterpriseQuestions.loading) return;
+        state.enterpriseQuestions.loading = true;
+        try {
+          const data = await api(`${apiBase}/enterprise-chat/questions`);
+          state.enterpriseQuestions.domains = data.domains || [];
+          state.enterpriseQuestions.pinnedIds = new Set(
+            data.preferences?.pinned_ids || []
+          );
+          state.enterpriseQuestions.expandedDomains = new Set(
+            data.preferences?.expanded_domains || []
+          );
+          state.enterpriseQuestions.loaded = true;
+          renderExecutiveQuestions();
+        } catch (error) {
+          $("enterprise-question-groups").innerHTML = render("alert", {
+            className: "alert-warning mb-0",
+            icon: "bi-exclamation-circle",
+            message: error.message,
+          });
+          showError(error.message);
+        } finally {
+          state.enterpriseQuestions.loading = false;
+        }
+      }
+      function renderExecutiveQuestions() {
+        const query = ($("enterprise-question-search")?.value || "")
+          .trim()
+          .toLocaleLowerCase(locale());
+        const pinned = state.enterpriseQuestions.pinnedIds;
+        const expanded = state.enterpriseQuestions.expandedDomains;
+        const groups = state.enterpriseQuestions.domains
+          .map(group => {
+            const questions = group.questions
+              .filter(question => {
+                const text = state.language === "vi"
+                  ? question.text_vi
+                  : question.text;
+                return !query
+                  || text.toLocaleLowerCase(locale()).includes(query)
+                  || group.title.toLocaleLowerCase(locale()).includes(query)
+                  || group.title_vi.toLocaleLowerCase(locale()).includes(query);
+              })
+              .map(question => ({
+                ...question,
+                text: state.language === "vi"
+                  ? question.text_vi
+                  : question.text,
+                pinned: pinned.has(question.id),
+                pinIcon: pinned.has(question.id)
+                  ? "bi-pin-angle-fill"
+                  : "bi-pin-angle",
+                pinLabel: t(pinned.has(question.id) ? "unpinQuestion" : "pinQuestion"),
+                used: question.use_count > 0
+                  ? t("questionUsedCount", {count: compactNumber(question.use_count)})
+                  : "",
+              }));
+            return {
+              ...group,
+              title: state.language === "vi" ? group.title_vi : group.title,
+              questions,
+              pinned: questions.some(question => question.pinned),
+              open: expanded.has(group.domain)
+                || group.priority === 1
+                || questions.some(question => question.pinned),
+            };
+          })
+          .filter(group => group.questions.length);
+        $("enterprise-question-groups").innerHTML = render(
+          "enterprise-question-groups",
+          {
+            groups,
+            emptyLabel: t("noExecutiveQuestions"),
+          }
+        );
+        $("enterprise-question-role-order").textContent = t(
+          "questionsPrioritizedFor",
+          {role: state.role}
+        );
+        bindExecutiveQuestionActions();
+      }
+      function bindExecutiveQuestionActions() {
+        LeoAdminDom.all("[data-executive-question]", $("enterprise-question-groups"))
+          .forEach(button => button.addEventListener("click", () => {
+            const input = $("enterprise-chat-input");
+            input.value = button.dataset.questionText;
+            input.dataset.questionId = button.dataset.executiveQuestion;
+            input.dispatchEvent(new Event("input", {bubbles: true}));
+            input.focus();
+            void sendEnterpriseQuestion(button.dataset.enterpriseAgent);
+          }));
+        LeoAdminDom.all("[data-question-pin]", $("enterprise-question-groups"))
+          .forEach(button => button.addEventListener("click", () =>
+            toggleExecutiveQuestionPin(button.dataset.questionPin)
+          ));
+        LeoAdminDom.all("[data-agent-type]", $("enterprise-question-groups"))
+          .forEach(details => details.addEventListener("toggle", () => {
+            if (details.open) state.enterpriseQuestions.expandedDomains.add(
+              details.dataset.agentType
+            );
+            else state.enterpriseQuestions.expandedDomains.delete(
+              details.dataset.agentType
+            );
+            void persistExecutiveQuestionPreferences();
+          }));
+      }
+      async function toggleExecutiveQuestionPin(questionId) {
+        if (state.enterpriseQuestions.pinnedIds.has(questionId)) {
+          state.enterpriseQuestions.pinnedIds.delete(questionId);
+        } else {
+          state.enterpriseQuestions.pinnedIds.add(questionId);
+        }
+        renderExecutiveQuestions();
+        await persistExecutiveQuestionPreferences();
+      }
+      async function persistExecutiveQuestionPreferences() {
+        try {
+          await api(`${apiBase}/enterprise-chat/questions/preferences`, {
+            method: "PUT",
+            body: JSON.stringify({
+              pinned_ids: [...state.enterpriseQuestions.pinnedIds],
+              expanded_domains: [...state.enterpriseQuestions.expandedDomains],
+            }),
+          });
+        } catch (error) {
+          toast(t("questionPreferencesFailed", {message: error.message}), "warning");
+        }
+      }
       async function loadDashboardUsers() {
         clearError();
         const status = $("user-management-state");
@@ -3879,6 +4025,7 @@
           });
         } else if (isEnterpriseChat) {
           loadEnterpriseKnowledgeSources();
+          loadExecutiveQuestions();
         } else if (!isEnterpriseChat) {
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
@@ -4990,6 +5137,7 @@
         $("enterprise-chat-input").focus();
       });
       on("#enterprise-source-search", "input", renderEnterpriseSourcePicker);
+      on("#enterprise-question-search", "input", renderExecutiveQuestions);
       on("#enterprise-source-select-all", "change", event => {
         const query = $("enterprise-source-search").value.trim().toLocaleLowerCase();
         const visible = state.enterpriseKnowledge.items.filter(source => [
@@ -5069,10 +5217,6 @@
       on("#dashboard-user-reset-permissions", "click", () =>
         renderDashboardPermissions(rolePermissionPreset($("dashboard-user-role").value))
       );
-      jQuery(document).on("click", "[data-enterprise-prompt-key]", function () {
-        $("enterprise-chat-input").value = t(this.dataset.enterprisePromptKey);
-        sendEnterpriseQuestion(this.dataset.enterpriseAgent || "auto");
-      });
       jQuery(document).on("click", "[data-user-role-option]", function () {
         setRole(this.dataset.userRoleOption);
       });

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "role_priorities": {
+    "Super Admin": ["executive_overview", "sales_project_performance", "business_kpis", "investment_deals", "legal_entities", "projects_inventory", "unit_inventory", "profiles", "surveys"],
+    "CEO / Executive": ["executive_overview", "business_kpis", "sales_project_performance", "investment_deals", "legal_entities", "projects_inventory", "unit_inventory", "profiles", "surveys"],
+    "Business Director": ["sales_project_performance", "projects_inventory", "unit_inventory", "business_kpis", "investment_deals", "profiles", "surveys", "executive_overview", "legal_entities"],
+    "Sales": ["profiles", "sales_project_performance", "unit_inventory", "projects_inventory", "surveys", "business_kpis"],
+    "PR, Branding & Marketing": ["profiles", "surveys", "sales_project_performance", "projects_inventory", "business_kpis"],
+    "HR": ["profiles", "surveys", "executive_overview"],
+    "IT & Security": ["executive_overview"],
+    "Finance": ["business_kpis", "sales_project_performance", "investment_deals", "executive_overview", "projects_inventory"],
+    "Accounting": ["business_kpis", "sales_project_performance", "investment_deals", "unit_inventory", "projects_inventory"],
+    "Legal & Compliance": ["legal_entities", "investment_deals", "executive_overview", "projects_inventory", "unit_inventory"],
+    "Office Administration": ["unit_inventory", "projects_inventory", "surveys", "executive_overview"],
+    "Business Partner": ["projects_inventory", "unit_inventory", "investment_deals", "surveys"]
+  },
+  "groups": [
+    {
+      "id": "overview-priorities",
+      "domain": "executive_overview",
+      "title": "Executive Overview",
+      "title_vi": "Tổng quan điều hành",
+      "icon": "bi-grid-1x2",
+      "scope": "Decisions, risks and cross-business priorities",
+      "questions": [
+        {"id": "overview-daily", "text": "What needs executive attention today?", "text_vi": "Hôm nay những gì cần Ban điều hành chú ý?"},
+        {"id": "overview-cross-domain", "text": "Where are the biggest cross-functional blockers?", "text_vi": "Điểm nghẽn liên chức năng lớn nhất nằm ở đâu?"},
+        {"id": "overview-actions", "text": "Which 3 actions would improve business performance fastest?", "text_vi": "Ba hành động nào sẽ cải thiện hiệu quả kinh doanh nhanh nhất?"}
+      ]
+    },
+    {
+      "id": "legal",
+      "domain": "legal_entities",
+      "title": "Legal Entities",
+      "title_vi": "Pháp nhân",
+      "icon": "bi-building-check",
+      "scope": "Structure, registrations, ownership and exposure",
+      "questions": [
+        {"id": "entity-structure", "text": "Show the legal entity structure and ownership links.", "text_vi": "Cho tôi cơ cấu pháp nhân và liên kết sở hữu."},
+        {"id": "entity-gaps", "text": "Which entities have incomplete registrations or governance data?", "text_vi": "Pháp nhân nào thiếu dữ liệu đăng ký hoặc quản trị?"}
+      ]
+    },
+    {
+      "id": "projects",
+      "domain": "projects_inventory",
+      "title": "Projects & Inventory",
+      "title_vi": "Dự án & tồn kho",
+      "icon": "bi-kanban",
+      "scope": "Project lifecycle, approvals and delivery",
+      "questions": [
+        {"id": "project-risks", "text": "Which projects need management attention now?", "text_vi": "Dự án nào cần Ban quản lý ưu tiên ngay?"},
+        {"id": "project-blockers", "text": "What lifecycle or sales-approval blockers affect the portfolio?", "text_vi": "Điểm nghẽn phê duyệt hoặc vòng đời nào đang ảnh hưởng danh mục?"}
+      ]
+    },
+    {
+      "id": "units",
+      "domain": "unit_inventory",
+      "title": "Unit Inventory",
+      "title_vi": "Tồn kho căn",
+      "icon": "bi-box-seam",
+      "scope": "Availability, reservations, pricing and stale units",
+      "questions": [
+        {"id": "unit-mix", "text": "Compare available, held, reserved and sold units by project.", "text_vi": "So sánh căn còn bán, giữ chỗ, đã đặt và đã bán theo dự án."},
+        {"id": "unit-priority", "text": "Which units should sales prioritize this month?", "text_vi": "Nhóm căn nào nên được ưu tiên bán trong tháng này?"}
+      ]
+    },
+    {
+      "id": "deals",
+      "domain": "investment_deals",
+      "title": "Land & Investment Deals",
+      "title_vi": "Đất & giao dịch đầu tư",
+      "icon": "bi-bullseye",
+      "scope": "Pipeline, scenarios, economics and diligence",
+      "questions": [
+        {"id": "deal-pipeline", "text": "Summarize the land and investment deal pipeline.", "text_vi": "Tóm tắt pipeline đất và giao dịch đầu tư."},
+        {"id": "deal-diligence", "text": "Rank deals by verification risk and missing evidence.", "text_vi": "Xếp hạng giao dịch theo rủi ro xác minh và bằng chứng còn thiếu."}
+      ]
+    },
+    {
+      "id": "kpis",
+      "domain": "business_kpis",
+      "title": "Business KPIs",
+      "title_vi": "KPI kinh doanh",
+      "icon": "bi-bar-chart-line",
+      "scope": "Targets, trends, variances and data quality",
+      "questions": [
+        {"id": "kpi-scorecard", "text": "Compare current KPIs with target and prior period.", "text_vi": "So sánh KPI hiện tại với mục tiêu và kỳ trước."},
+        {"id": "kpi-actions", "text": "Which KPI variances need accountable action?", "text_vi": "Chênh lệch KPI nào cần giao việc và chịu trách nhiệm?"}
+      ]
+    },
+    {
+      "id": "profiles",
+      "domain": "profiles",
+      "title": "Profiles",
+      "title_vi": "Hồ sơ khách hàng & đối tác",
+      "icon": "bi-person-vcard",
+      "scope": "Customers, leads, partners, employees and anonymous visitors",
+      "questions": [
+        {"id": "profile-mix", "text": "Summarize profile volume by customer, lead, partner, employee and anonymous visitor.", "text_vi": "Tóm tắt số lượng hồ sơ theo khách hàng, lead, đối tác, nhân viên và khách ẩn danh."},
+        {"id": "profile-opportunity", "text": "Which profile segments need follow-up this week?", "text_vi": "Phân khúc hồ sơ nào cần chăm sóc trong tuần này?"}
+      ]
+    },
+    {
+      "id": "surveys",
+      "domain": "surveys",
+      "title": "Surveys",
+      "title_vi": "Khảo sát",
+      "icon": "bi-ui-checks-grid",
+      "scope": "Response volume, completion and answer analytics",
+      "questions": [
+        {"id": "survey-health", "text": "Summarize survey response and completion rates.", "text_vi": "Tóm tắt số phản hồi và tỷ lệ hoàn thành khảo sát."},
+        {"id": "survey-insights", "text": "What themes are emerging from recent survey responses?", "text_vi": "Xu hướng nào đang nổi lên từ phản hồi khảo sát gần đây?"}
+      ]
+    },
+    {
+      "id": "performance",
+      "domain": "sales_project_performance",
+      "title": "Sales & Project Performance",
+      "title_vi": "Hiệu suất bán hàng & dự án",
+      "icon": "bi-speedometer2",
+      "scope": "Demand, conversion, progress and accountable actions",
+      "questions": [
+        {"id": "performance-projects", "text": "Which projects are off sales or delivery plan?", "text_vi": "Dự án nào lệch kế hoạch bán hàng hoặc triển khai?"},
+        {"id": "performance-actions", "text": "What sales actions should each business unit own next?", "text_vi": "Đơn vị nào nên chịu trách nhiệm hành động bán hàng tiếp theo?"}
+      ]
+    }
+  ]
+}

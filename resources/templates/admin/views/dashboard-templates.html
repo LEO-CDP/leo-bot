@@ -466,6 +466,43 @@
   <div class="alert alert-danger m-0">{{message}}</div>
 </template>
 
+<template id="dashboard-template-enterprise-question-groups">
+  {{#each groups}}
+    <details class="enterprise-agent-group {{#if pinned}}enterprise-agent-group-pinned{{/if}}"
+      data-agent-type="{{domain}}" {{#if open}}open{{/if}}>
+      <summary>
+        <span class="enterprise-agent-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
+        <span class="enterprise-agent-copy">
+          <span class="enterprise-agent-title-row">
+            <strong>{{title}}</strong>
+            <span class="enterprise-question-priority">#{{priority}}</span>
+          </span>
+          <small>{{scope}}</small>
+        </span>
+        <i class="bi bi-chevron-down enterprise-agent-chevron" aria-hidden="true"></i>
+      </summary>
+      <div class="enterprise-agent-prompts">
+        {{#each questions}}
+          <div class="enterprise-prompt-row {{#if pinned}}is-pinned{{/if}}">
+            <button class="enterprise-prompt-button" type="button" data-executive-question="{{id}}"
+              data-enterprise-agent="{{../domain}}" data-question-text="{{text}}">
+              <span>{{text}}</span>
+              {{#if used}}<small><i class="bi bi-clock-history" aria-hidden="true"></i>{{used}}</small>{{/if}}
+              <i class="bi bi-arrow-up-right enterprise-prompt-arrow" aria-hidden="true"></i>
+            </button>
+            <button class="enterprise-prompt-pin" type="button" data-question-pin="{{id}}"
+              aria-label="{{pinLabel}}" title="{{pinLabel}}">
+              <i class="bi {{pinIcon}}" aria-hidden="true"></i>
+            </button>
+          </div>
+        {{/each}}
+      </div>
+    </details>
+  {{else}}
+    <div class="enterprise-question-empty"><i class="bi bi-search" aria-hidden="true"></i><span>{{emptyLabel}}</span></div>
+  {{/each}}
+</template>
+
 <template id="dashboard-template-list-head">
   <tr>
     {{#each columns}}

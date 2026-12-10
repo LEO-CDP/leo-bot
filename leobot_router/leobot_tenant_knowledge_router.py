@@ -1,4 +1,4 @@
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 import asyncio
 import json
@@ -27,6 +27,7 @@ from leoai.tenant_knowledge_models import (
     CustomerProfileUpdateRequest,
     EnterpriseChatRequest,
     EnterpriseChatResponse,
+    ExecutiveQuestionPreferences,
     GovernanceTransitionRequest,
     GovernanceTransitionResult,
     GovernanceAction,
@@ -823,6 +824,46 @@ async def enterprise_chat(
             payload.agent_type,
             payload.role,
             payload.source_ids,
+            payload.question_id,
         )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
+
+
+@router.get("/enterprise-chat/questions")
+async def enterprise_questions(
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "enterprise-chat")
+    role = cast(ExecutiveRole, identity.roles[0])
+    try:
+        return await enterprise_chat_service.question_catalog(identity, role)
+    except (TenantKnowledgeError, RedisError, ValueError) as exc:
+        if isinstance(exc, TenantKnowledgeError):
+            raise _error(exc) from exc
+        logger.warning("Enterprise question preferences unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Executive question preferences are temporarily unavailable.",
+        ) from exc
+
+
+@router.put("/enterprise-chat/questions/preferences")
+async def update_enterprise_question_preferences(
+    payload: ExecutiveQuestionPreferences,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "enterprise-chat")
+    role = cast(ExecutiveRole, identity.roles[0])
+    try:
+        return await enterprise_chat_service.save_question_preferences(
+            identity, role, payload
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+    except (RedisError, ValueError) as exc:
+        logger.warning("Enterprise question preferences unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Executive question preferences are temporarily unavailable.",
+        ) from exc

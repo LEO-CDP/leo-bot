@@ -46,10 +46,15 @@
         "Business Partner": "Time-limited external access to explicitly granted project resources."
       };
       const agentViews = {
+        executive_overview: "overview",
+        sales_project_performance: "project-performance",
         projects_inventory: "projects",
+        unit_inventory: "units",
         investment_deals: "opportunities",
         legal_entities: "legal-entities",
-        business_kpis: "metrics"
+        business_kpis: "metrics",
+        profiles: "customer-profiles",
+        surveys: "surveys"
       };
       this.roleCapabilities = Object.fromEntries(
         this.roleOrder.map(role => {

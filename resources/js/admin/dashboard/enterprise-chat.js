@@ -58,10 +58,15 @@
 
     agentLabel(agentType) {
       return this.t({
+        executive_overview: "executiveOverview",
+        sales_project_performance: "salesProjectPerformance",
         projects_inventory: "agentProjectsInventory",
+        unit_inventory: "unitInventory",
         investment_deals: "agentInvestmentDeals",
         legal_entities: "agentLegalEntities",
         business_kpis: "agentBusinessKpis",
+        profiles: "customerProfile",
+        surveys: "surveys",
       }[agentType] || "internalDataAgent");
     }
 
@@ -149,6 +154,7 @@
       this.clearError();
       this.appendMessage("user", question);
       input.value = "";
+      delete input.dataset.questionId;
       input.dispatchEvent(new Event("input", {bubbles: true}));
       button.disabled = true;
       this.dom.byId("enterprise-chat-form").setAttribute("aria-busy", "true");
@@ -166,6 +172,7 @@
             source_ids: this.state.enterpriseKnowledge.items.length
               ? [...this.state.enterpriseKnowledge.selectedIds]
               : undefined,
+            question_id: input.dataset.questionId || undefined,
           }),
         });
         loading.remove();
