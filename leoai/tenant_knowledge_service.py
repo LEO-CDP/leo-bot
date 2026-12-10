@@ -24,8 +24,10 @@ from leoai.agent_base_data.enterprise_chat import (
     ENTERPRISE_CHAT_SYSTEM_INSTRUCTION,
     ENTERPRISE_DOCUMENT_CHAT_INSTRUCTION,
 )
+from leoai.agent_base_data.enterprise_data_query import EnterpriseDataQuery
 from leoai.agent_base_data.executive_questions import (
     EXECUTIVE_QUESTION_CATALOG,
+    EXECUTIVE_QUESTION_ANALYTICS,
     EXECUTIVE_ROLE_QUESTION_PRIORITIES,
 )
 from leoai.tenant_knowledge_errors import (
@@ -1127,11 +1129,13 @@ class EnterpriseChatService:
         embedding_model: Any | None = None,
         ai_client: AIClient | None = None,
         cache: EnterpriseChatCache | None = None,
+        data_query: EnterpriseDataQuery | None = None,
     ):
         self.repository = repository or TenantKnowledgeRepository()
         self.embedding_model = embedding_model
         self.ai_client = ai_client
         self.cache = cache or EnterpriseChatCache()
+        self.data_query = data_query or EnterpriseDataQuery()
 
     async def answer(
         self,
@@ -1195,7 +1199,7 @@ class EnterpriseChatService:
         selected_source_ids = sorted({
             str(source_id) for source_id in source_ids
         })
-        document_scoped = bool(selected_source_ids)
+        document_scoped = bool(selected_source_ids) and question_id is None
         if not identity_can_access(
             identity, ENTERPRISE_AGENT_CONFIG[selected_agent]["view"]
         ):
@@ -1208,6 +1212,7 @@ class EnterpriseChatService:
             "language": language,
             "agent_type": selected_agent,
             "source_ids": selected_source_ids,
+            "question_id": question_id,
             "roles": [active_role] if active_role else sorted(identity.roles),
             "permissions": identity.permissions,
         }
@@ -1264,6 +1269,7 @@ class EnterpriseChatService:
                     tenant_id,
                     selected_agent,
                     terms,
+                    question_id,
                 )
         except Exception as exc:
             logger.exception(
@@ -1288,6 +1294,7 @@ class EnterpriseChatService:
             metric_values=agent_data.get("metric_values", []),
             profiles=agent_data.get("profiles"),
             surveys=agent_data.get("surveys"),
+            analytics=agent_data.get("analytics", []),
         )
         if document_scoped and not chunks:
             answer = (
@@ -1306,6 +1313,31 @@ class EnterpriseChatService:
                     agent_type=selected_agent,
                     answer=answer,
                     evidence=[],
+                    generated_at=datetime.now(timezone.utc),
+                ),
+            )
+            if question_id:
+                await self.record_question_use(
+                    identity, active_role, question_id
+                )
+            return response
+
+        deterministic_answer = self._deterministic_analytics_answer(
+            selected_agent,
+            clean_question,
+            language,
+            facts,
+        )
+        if deterministic_answer is not None:
+            response = await self._cache_response(
+                tenant_id,
+                cache_payload,
+                EnterpriseChatResponse(
+                    tenant_id=tenant_id,
+                    question=clean_question,
+                    agent_type=selected_agent,
+                    answer=deterministic_answer,
+                    evidence=evidence,
                     generated_at=datetime.now(timezone.utc),
                 ),
             )
@@ -1406,6 +1438,79 @@ class EnterpriseChatService:
                 identity, active_role, question_id
             )
         return persisted
+
+    @staticmethod
+    def _deterministic_analytics_answer(
+        agent_type: EnterpriseAgentType,
+        question: str,
+        language: str,
+        facts: list[dict[str, Any]],
+    ) -> str | None:
+        if agent_type != "profiles":
+            return None
+        normalized = question.casefold()
+        count_terms = (
+            "how many", "count", "volume", "summarize profile",
+            "số lượng", "tóm tắt", "bao nhiêu",
+        )
+        if not any(term in normalized for term in count_terms):
+            return None
+        report_fact = next(
+            (
+                fact for fact in facts
+                if fact.get("resource") == "customer_profile"
+                and isinstance(fact.get("content"), dict)
+                and fact["content"].get("rows") is not None
+            ),
+            None,
+        )
+        if report_fact is None:
+            return None
+        rows = report_fact["content"]["rows"]
+        required = {"customer", "lead", "partner", "employee", "anonymous"}
+        by_kind = {
+            str(row.get("segment")): int(row.get("record_count") or 0)
+            for row in rows
+            if isinstance(row, dict) and row.get("segment") is not None
+        }
+        if not required.issubset(by_kind):
+            return None
+        labels = (
+            {
+                "customer": "Khách hàng",
+                "lead": "Lead",
+                "partner": "Đối tác",
+                "employee": "Nhân viên",
+                "anonymous": "Khách ẩn danh",
+            }
+            if language == "vi"
+            else {
+                "customer": "Customers",
+                "lead": "Leads",
+                "partner": "Partners",
+                "employee": "Employees",
+                "anonymous": "Anonymous visitors",
+            }
+        )
+        order = ("customer", "lead", "partner", "employee", "anonymous")
+        reference = report_fact["reference"]
+        total = sum(by_kind[kind] for kind in order)
+        heading = "Tổng số hồ sơ theo loại" if language == "vi" else "Profile totals by type"
+        total_label = "Tổng cộng" if language == "vi" else "Total"
+        lines = [
+            f"### {heading}",
+            "",
+            *[
+                f"- **{labels[kind]}:** {by_kind[kind]:,}"
+                for kind in order
+            ],
+            f"- **{total_label}:** {total:,}",
+            "",
+            f"Dữ liệu từ báo cáo tổng hợp hồ sơ {reference}."
+            if language == "vi"
+            else f"Counts come from the profile aggregate report {reference}.",
+        ]
+        return "\n".join(lines)
 
     async def _cache_response(
         self,
@@ -1566,6 +1671,7 @@ class EnterpriseChatService:
         tenant_id: str,
         agent_type: EnterpriseAgentType,
         terms: list[str],
+        question_id: str | None = None,
     ) -> dict[str, Any]:
         resources = ENTERPRISE_AGENT_CONFIG[agent_type]["resources"]
         limits = {
@@ -1591,6 +1697,22 @@ class EnterpriseChatService:
             ),
         ]
         names = ["overview", "record_groups"]
+        analytics_queries = self.data_query.compile(
+            " ".join(terms),
+            ENTERPRISE_AGENT_CONFIG[agent_type]["data_entities"],
+            EXECUTIVE_QUESTION_ANALYTICS.get(question_id, ()),
+        )
+        analytics_runner = getattr(
+            self.repository, "enterprise_analytics", None
+        )
+        if callable(analytics_runner):
+            tasks.append(asyncio.gather(*[
+                analytics_runner(tenant_id, query)
+                for query in analytics_queries
+            ]))
+            names.append("analytics_queries")
+        else:
+            analytics_queries = ()
         if agent_type in {"projects_inventory", "investment_deals", "business_kpis"}:
             tasks.append(self.repository.executive_brief(tenant_id))
             names.append("executive_brief")
@@ -1639,7 +1761,20 @@ class EnterpriseChatService:
             ))
             names.extend(("executive_brief", "project_performance", "metric_values"))
         values = await asyncio.gather(*tasks)
-        return dict(zip(names, values))
+        loaded = dict(zip(names, values))
+        if "analytics_queries" in loaded:
+            loaded["analytics"] = [
+                {
+                    **report,
+                    "rows": self.data_query.sanitize_rows(
+                        query, report.get("rows", [])
+                    ),
+                }
+                for query, report in zip(
+                    analytics_queries, loaded.pop("analytics_queries")
+                )
+            ]
+        return loaded
 
     async def invalidate_tenant(self, tenant_id: str) -> None:
         await self.cache.invalidate_tenant(tenant_id)
@@ -1767,6 +1902,7 @@ Prefer a bounded executive summary over enumerating every retrieved record.
         metric_values: Any,
         profiles: Any = None,
         surveys: Any = None,
+        analytics: Any = None,
     ) -> tuple[list[dict[str, Any]], list[EnterpriseChatEvidence]]:
         facts: list[dict[str, Any]] = []
         evidence: list[EnterpriseChatEvidence] = []
@@ -1868,6 +2004,17 @@ Prefer a bounded executive summary over enumerating every retrieved record.
                 content=surveys,
                 resource="surveys",
             )
+        if analytics:
+            for report in analytics:
+                add_fact(
+                    kind="record",
+                    title=f"SQL analytics: {report['title']}",
+                    content={
+                        "entity": report["entity"],
+                        "rows": report["rows"],
+                    },
+                    resource=report["entity"],
+                )
         for resource, records in record_groups:
             for record in records:
                 title = (

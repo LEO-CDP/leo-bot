@@ -146,7 +146,7 @@
       return article;
     }
 
-    async send(agentType = "auto") {
+    async send(agentType = "auto", questionId = undefined) {
       const input = this.dom.byId("enterprise-chat-input");
       const button = this.dom.byId("enterprise-chat-send");
       const question = input.value.trim();
@@ -154,7 +154,6 @@
       this.clearError();
       this.appendMessage("user", question);
       input.value = "";
-      delete input.dataset.questionId;
       input.dispatchEvent(new Event("input", {bubbles: true}));
       button.disabled = true;
       this.dom.byId("enterprise-chat-form").setAttribute("aria-busy", "true");
@@ -169,10 +168,10 @@
             role: this.userRoles.includes(this.state.role)
               ? this.state.role
               : undefined,
-            source_ids: this.state.enterpriseKnowledge.items.length
+            source_ids: this.state.enterpriseKnowledge.documentScoped
               ? [...this.state.enterpriseKnowledge.selectedIds]
               : undefined,
-            question_id: input.dataset.questionId || undefined,
+            question_id: questionId || undefined,
           }),
         });
         loading.remove();

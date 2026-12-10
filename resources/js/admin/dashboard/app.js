@@ -146,6 +146,7 @@
           items: [],
           selectedIds: new Set(),
           draftIds: new Set(),
+          documentScoped: false,
           loaded: false,
           loading: false,
           error: "",
@@ -253,6 +254,7 @@
         humanize,
         metricName,
         compactNumber,
+        finiteNumber,
         formatMoney,
         formatDate,
         formatDateOnly,
@@ -439,7 +441,8 @@
       const renderEnterpriseSourcePicker = () => enterpriseSources.renderPicker();
       const setEnterpriseSourcePicker = open => enterpriseSources.setPickerOpen(open);
       const loadEnterpriseKnowledgeSources = () => enterpriseSources.load();
-      const sendEnterpriseQuestion = agentType => enterpriseChat.send(agentType);
+      const sendEnterpriseQuestion = (agentType, questionId) =>
+        enterpriseChat.send(agentType, questionId);
       const startNewEnterpriseChat = () => enterpriseChat.startNew();
       async function loadExecutiveQuestions() {
         if (state.enterpriseQuestions.loading) return;
@@ -527,10 +530,12 @@
           .forEach(button => button.addEventListener("click", () => {
             const input = $("enterprise-chat-input");
             input.value = button.dataset.questionText;
-            input.dataset.questionId = button.dataset.executiveQuestion;
             input.dispatchEvent(new Event("input", {bubbles: true}));
             input.focus();
-            void sendEnterpriseQuestion(button.dataset.enterpriseAgent);
+            void sendEnterpriseQuestion(
+              button.dataset.enterpriseAgent,
+              button.dataset.executiveQuestion
+            );
           }));
         LeoAdminDom.all("[data-question-pin]", $("enterprise-question-groups"))
           .forEach(button => button.addEventListener("click", () =>
@@ -3547,17 +3552,17 @@
         const projectStats = data.projects.map(project => {
           const inventory = project.inventory_summary || {};
           const total = Object.values(inventory).reduce(
-            (sum, value) => sum + Number(value || 0),
+            (sum, value) => sum + (finiteNumber(value) ?? 0),
             0
           );
-          const available = Number(inventory.available || 0);
+          const available = finiteNumber(inventory.available) ?? 0;
           const reserved = ["reserved", "booking"].reduce(
-            (sum, status) => sum + Number(inventory[status] || 0),
+            (sum, status) => sum + (finiteNumber(inventory[status]) ?? 0),
             0
           );
-          const contracted = Number(inventory.contracted || 0);
-          const sold = Number(inventory.sold || 0);
-          const hold = Number(inventory.hold || 0);
+          const contracted = finiteNumber(inventory.contracted) ?? 0;
+          const sold = finiteNumber(inventory.sold) ?? 0;
+          const hold = finiteNumber(inventory.hold) ?? 0;
           const committed = reserved + contracted + sold;
           return {
             project,
@@ -3597,9 +3602,9 @@
           ["hold", selectedStats.hold, "hold"],
         ];
         const performanceTone = (metric) => {
-          if (metric.target_value == null || metric.value == null) return "neutral";
-          const actual = Number(metric.value);
-          const target = Number(metric.target_value);
+          const actual = finiteNumber(metric.value);
+          const target = finiteNumber(metric.target_value);
+          if (actual == null || target == null) return "neutral";
           return metric.direction === "lower"
             ? actual <= target ? "positive" : "warning"
             : metric.direction === "higher"
@@ -3671,9 +3676,11 @@
           })),
           noMetricsLabel: t("noProjectKpis"),
           metrics: (selected.metrics || []).map(metric => {
-            const variance = metric.target_value == null || metric.value == null
+            const actual = finiteNumber(metric.value);
+            const target = finiteNumber(metric.target_value);
+            const variance = actual == null || target == null
               ? null
-              : Number(metric.value) - Number(metric.target_value);
+              : actual - target;
             return {
               tone: performanceTone(metric),
               name: metricName(metric),
@@ -3681,9 +3688,12 @@
               value: formatMetricValue(metric),
               targetLabel: t("targetValue"),
               target: formatMetricValue(metric, "target_value"),
-              hasVariance: variance != null,
-              varianceIcon: variance >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right",
-              variance: formatDecimal(Math.abs(variance ?? 0), 1),
+              hasVariance: variance != null && Number.isFinite(variance),
+              varianceIcon: (variance ?? 0) >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right",
+              variance: formatDecimal(
+                Number.isFinite(variance) ? Math.abs(variance) : null,
+                1
+              ),
               date: formatDate(metric.as_of),
               source: metric.source_system || "—",
             };
@@ -3870,7 +3880,7 @@
 
       function formatMetricValue(metric, field = "value") {
         const value = metric[field];
-        if (value == null) return t("missingValue");
+        if (finiteNumber(value) == null) return t("missingValue");
         if (metric.unit === "percent") return `${formatDecimal(value)}%`;
         if (metric.currency) return formatMoney(value, metric.currency);
         return `${formatDecimal(value)}${metric.unit && metric.unit !== "count" ? ` ${metric.unit}` : ""}`;

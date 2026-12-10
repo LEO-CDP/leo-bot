@@ -163,9 +163,11 @@
     }
 
     apply() {
-      this.state.enterpriseKnowledge.selectedIds = new Set(
-        this.state.enterpriseKnowledge.draftIds
+      const knowledge = this.state.enterpriseKnowledge;
+      knowledge.selectedIds = new Set(
+        knowledge.draftIds
       );
+      knowledge.documentScoped = true;
       this.setPickerOpen(false);
       this.renderSelection();
     }
@@ -187,6 +189,7 @@
         knowledge.items = result.items || [];
         knowledge.selectedIds = new Set(knowledge.items.map(source => String(source.id)));
         knowledge.draftIds = new Set(knowledge.selectedIds);
+        knowledge.documentScoped = false;
         knowledge.loaded = true;
       } catch (error) {
         knowledge.error = this.t("knowledgeSourcesLoadFailed", {message: error.message});

@@ -1,6 +1,5 @@
 import hashlib
 import json
-from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -33,6 +32,7 @@ from sqlalchemy.ext.asyncio import (
 from uuid6 import uuid7
 
 from leoai.db_utils import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
+from leoai.agent_base_data.enterprise_data_query import EnterpriseAnalyticsQuery
 from leoai.survey_models import customer_survey_responses, customer_surveys
 from leoai.tenant_knowledge_errors import (
     TenantKnowledgeConflictError,
@@ -1607,33 +1607,32 @@ class TenantKnowledgeRepository:
                 .order_by(customer_survey_responses.c.submitted_at.desc())
                 .limit(200)
             )
-            distributions: dict[UUID, dict[str, Counter[str]]] = {}
-            sample_sizes: Counter[UUID] = Counter()
+            sample_sizes: dict[UUID, int] = {}
+            answered_question_counts: dict[UUID, dict[str, int]] = {}
             for row in answers_result.mappings():
                 survey_id = row["survey_id"]
-                sample_sizes[survey_id] += 1
+                sample_sizes[survey_id] = sample_sizes.get(survey_id, 0) + 1
                 answers = row["answers_jsonb"]
                 if not isinstance(answers, dict):
                     continue
-                survey_values = distributions.setdefault(survey_id, {})
+                survey_values = answered_question_counts.setdefault(survey_id, {})
                 for question, value in answers.items():
-                    if isinstance(value, list):
-                        values = value
-                    else:
-                        values = [value]
-                    counter = survey_values.setdefault(str(question), Counter())
-                    for item in values:
-                        if item is not None and str(item).strip():
-                            counter[str(item)] += 1
+                    answered = (
+                        bool(value)
+                        if not isinstance(value, list)
+                        else any(item not in (None, "") for item in value)
+                    )
+                    if answered:
+                        key = str(question)
+                        survey_values[key] = survey_values.get(key, 0) + 1
         for survey in surveys:
             survey_id = survey["id"]
-            survey["answer_sample_size"] = sample_sizes[survey_id]
-            survey["answer_distributions"] = {
-                question: [
-                    {"answer": answer, "count": count}
-                    for answer, count in values.most_common(5)
-                ]
-                for question, values in distributions.get(survey_id, {}).items()
+            survey["answer_sample_size"] = sample_sizes.get(survey_id, 0)
+            survey["answered_question_counts"] = {
+                question: count
+                for question, count in sorted(
+                    answered_question_counts.get(survey_id, {}).items()
+                )[:50]
             }
         return {
             "surveys": surveys,
@@ -2160,6 +2159,23 @@ class TenantKnowledgeRepository:
         async with self.transaction(tenant_id) as unit:
             result = await unit.session.execute(statement)
             return [dict(row) for row in result.mappings()]
+
+    async def enterprise_analytics(
+        self,
+        tenant_id: str,
+        query: EnterpriseAnalyticsQuery,
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                query.statement,
+                {"tenant_id": tenant_id},
+            )
+            rows = list(result.mappings())
+        return {
+            "entity": query.data_entity,
+            "title": query.title,
+            "rows": rows,
+        }
 
     async def executive_brief(
         self, tenant_id: str

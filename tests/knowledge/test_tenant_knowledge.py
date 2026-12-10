@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
+from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
 
@@ -49,6 +50,12 @@ from leoai.agent_base_data.enterprise_chat import (
     ENTERPRISE_AGENT_CONFIG,
     ENTERPRISE_CHAT_SYSTEM_INSTRUCTION,
     load_enterprise_chat_data,
+)
+from leoai.agent_base_data.enterprise_data_query import EnterpriseDataQuery
+from leoai.agent_base_data.entity_sql_queries import (
+    DATA_PATH as ENTITY_SQL_QUERY_DATA_PATH,
+    EntitySqlQueryDocument,
+    load_entity_sql_query_data,
 )
 from leobot_router import leobot_admin_router as admin_routes
 from leobot_router.leobot_tenant_knowledge_router import router
@@ -320,6 +327,20 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
                 }
             ]
 
+        async def enterprise_analytics(self, tenant_id, query):
+            captured.setdefault("analytics", []).append(
+                (tenant_id, query.data_entity)
+            )
+            return {
+                "entity": query.data_entity,
+                "title": query.title,
+                "rows": [{
+                    "segment": "available",
+                    "record_count": 12,
+                    "aggregate_list_price": 24000000000,
+                }] if query.data_entity == "real_estate_units" else [],
+            }
+
     class Client:
         def generate_content(self, prompt, **kwargs):
             captured["prompt"] = prompt
@@ -369,6 +390,11 @@ async def test_enterprise_chat_is_grounded_and_tenant_scoped():
     ]["system_instruction"]
     assert any(item.kind == "knowledge" for item in result.evidence)
     assert any(item.kind == "record" for item in result.evidence)
+    assert any(
+        item.title.startswith("SQL analytics:")
+        for item in result.evidence
+    )
+    assert captured["analytics"]
     assert {call[1] for call in captured["record_calls"]} == {"projects", "units"}
     assert captured["cache_store"][2]["agent_type"] == "projects_inventory"
     assert captured["cache_store"][1]["source_ids"] == []
@@ -513,6 +539,93 @@ async def test_enterprise_chat_selected_sources_do_not_fall_back_to_records():
 
     assert "không có nội dung" in result.answer.lower()
     assert result.evidence == []
+
+
+@pytest.mark.asyncio
+async def test_executive_question_with_selected_sources_still_runs_analytics():
+    source_id = uuid4()
+    captured: dict[str, Any] = {}
+
+    class Embedding:
+        dimensions = 768
+
+        def encode(self, *_args, **_kwargs):
+            return SimpleNamespace(tolist=lambda: [1.0] + [0.0] * 767)
+
+    class Repository:
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query, *, source_ids=()
+        ):
+            captured["source_ids"] = source_ids
+            return [{
+                "id": uuid4(),
+                "content": "Approved profile definitions.",
+                "source_name": "Profile guide",
+            }]
+
+        async def overview(self, tenant_id):
+            return SimpleNamespace(counts={})
+
+        async def enterprise_analytics(self, tenant_id, query):
+            captured["analytics_title"] = query.title
+            captured["analytics_entity"] = query.data_entity
+            return {
+                "entity": query.data_entity,
+                "title": query.title,
+                "rows": [
+                    {"segment": "customer", "detail": "all", "record_count": 3},
+                    {"segment": "lead", "detail": "all", "record_count": 2},
+                    {"segment": "partner", "detail": "all", "record_count": 1},
+                    {"segment": "employee", "detail": "all", "record_count": 0},
+                    {"segment": "anonymous", "detail": "all", "record_count": 4},
+                ],
+            }
+
+        async def search_enterprise_records(self, *_args, **_kwargs):
+            return []
+
+        async def customer_profiles(self, *_args, **_kwargs):
+            return SimpleNamespace(items=[], total=0)
+
+    class Client:
+        def generate_content(self, *_args, **_kwargs):
+            raise AssertionError("deterministic profile count answer should run")
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            captured["cache_payload"] = payload
+            return None
+
+        async def set(self, *_args):
+            return True
+
+        async def get_preferences(self, *_args):
+            return {}
+
+        async def set_preferences(self, *_args):
+            return True
+
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client(), Cache()
+    ).answer(
+        tenant_identity(),
+        "Summarize profile volume by customer, lead, partner, employee and anonymous visitor.",
+        "en",
+        "profiles",
+        "CEO",
+        [source_id],
+        "profile-mix",
+    )
+
+    assert captured["source_ids"] == [str(source_id)]
+    assert captured["analytics_entity"] == "customer_profile"
+    assert captured["cache_payload"]["question_id"] == "profile-mix"
+    assert "**Customers:** 3" in result.answer
+    assert "**Total:** 10" in result.answer
+    assert any(
+        item.title.startswith("SQL analytics:")
+        for item in result.evidence
+    )
 
 
 @pytest.mark.parametrize(
@@ -775,7 +888,7 @@ def test_executive_question_catalog_is_validated_json_package_data():
     raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
     document = ExecutiveQuestionDocument.model_validate(raw)
 
-    assert document.version >= 1
+    assert document.version >= 2
     assert len(document.groups) == 9
     assert load_executive_question_data() is load_executive_question_data()
     assert set(document.role_priorities) >= {
@@ -797,7 +910,135 @@ def test_enterprise_chat_configuration_is_validated_json_package_data():
     assert ENTERPRISE_CHAT_SYSTEM_INSTRUCTION == document.system_instruction
     assert len(ENTERPRISE_AGENT_CONFIG) == len(document.agents) == 9
     assert ENTERPRISE_AGENT_CONFIG["business_kpis"]["resources"] == ("metrics",)
+    assert ENTERPRISE_AGENT_CONFIG["investment_deals"]["data_entities"] == (
+        "investment_opportunities",
+        "investment_scenarios",
+    )
+    assert "sales_leads" in ENTERPRISE_AGENT_CONFIG["profiles"]["data_entities"]
     assert ENTERPRISE_AGENT_CONFIG["surveys"]["view"] == "surveys"
+
+
+def test_every_executive_question_has_runnable_safe_analytics_sql():
+    document = load_executive_question_data()
+    agent_config = ENTERPRISE_AGENT_CONFIG
+
+    for group in document.groups:
+        for question in group.questions:
+            plans = EnterpriseDataQuery.compile(
+                question.text,
+                agent_config[group.domain]["data_entities"],
+                question.analytics,
+            )
+            assert plans, question.id
+            assert len(plans) == len(question.analytics), question.id
+            for index, plan in enumerate(plans):
+                sql = str(plan.statement).lower()
+                assert ":tenant_id" in sql
+                assert plan.data_entity in agent_config[group.domain]["data_entities"]
+                assert not set(plan.safe_columns) & EnterpriseDataQuery.SENSITIVE_FIELDS
+                assert "select" in sql
+                assert plan.data_entity == EnterpriseDataQuery.QUERY_ENTITIES[
+                    question.analytics[index]
+                ]
+
+
+def test_entity_sql_queries_are_validated_json_package_data():
+    document = load_entity_sql_query_data()
+
+    assert ENTITY_SQL_QUERY_DATA_PATH.name == "entity_sql_queries.json"
+    assert document.version >= 1
+    assert set(document.queries) == set(EnterpriseDataQuery.ENTITY_QUERIES)
+    assert set(document.entity_defaults) == {
+        query_entity
+        for query_entity in EnterpriseDataQuery.QUERY_ENTITIES.values()
+    }
+    for query_name, definition in document.queries.items():
+        assert document.query_entities[query_name] in document.entity_defaults
+        assert ":tenant_id" in definition.sql
+        assert not set(definition.safe_columns) & set(
+            document.sensitive_fields
+        )
+    with pytest.raises(TypeError):
+        EnterpriseDataQuery.ENTITY_QUERIES["test"] = object()
+
+
+def test_entity_sql_query_configuration_rejects_unsafe_catalog_edits():
+    raw = json.loads(ENTITY_SQL_QUERY_DATA_PATH.read_text(encoding="utf-8"))
+    raw["queries"]["investment_scenarios"]["sql"] = (
+        "DELETE FROM investment_scenarios WHERE tenant_id = :tenant_id"
+    )
+
+    with pytest.raises(ValidationError, match="must start with SELECT or WITH"):
+        EntitySqlQueryDocument.model_validate(raw)
+
+
+def test_enterprise_data_query_compiles_only_aggregate_allowlisted_sql():
+    reports = EnterpriseDataQuery.compile(
+        "Rank investment scenarios by margin",
+        ("investment_opportunities", "investment_scenarios"),
+    )
+
+    assert reports[0].data_entity == "investment_scenarios"
+    sql = " ".join(str(report.statement) for report in reports).lower()
+    assert ":tenant_id" in sql
+    assert "select" in sql and "count(" in sql
+    assert "delete " not in sql and "drop " not in sql
+    sanitized = EnterpriseDataQuery.sanitize_rows(
+        reports[0],
+        [{
+            "segment": "approved",
+            "detail": "financial-engine-v1",
+            "record_count": 4,
+            "average_margin_pct": 31.5,
+            "created_by": "secret-user@example.test",
+            "content": {"private": True},
+        }],
+    )
+    assert sanitized == [{
+        "segment": "approved",
+        "detail": "financial-engine-v1",
+        "record_count": 4,
+        "average_margin_pct": 31.5,
+    }]
+
+
+def test_profile_mix_query_materializes_all_profile_kinds():
+    [query] = EnterpriseDataQuery.compile(
+        "Summarize profile volume",
+        ("customer_profile",),
+    )
+    sql = str(query.statement)
+
+    assert "WITH profile_kinds(segment) AS" in sql
+    assert "'customer'" in sql and "'anonymous'" in sql
+    assert "LEFT JOIN customer_profile" in sql
+
+
+def test_deterministic_profile_count_answer_uses_sql_rows():
+    answer = EnterpriseChatService._deterministic_analytics_answer(
+        "profiles",
+        "Tóm tắt số lượng hồ sơ theo khách hàng, lead, đối tác, nhân viên và khách ẩn danh.",
+        "vi",
+        [{
+            "reference": "E3",
+            "resource": "customer_profile",
+            "content": {
+                "rows": [
+                    {"segment": "customer", "record_count": 350},
+                    {"segment": "lead", "record_count": 650},
+                    {"segment": "partner", "record_count": 0},
+                    {"segment": "employee", "record_count": 0},
+                    {"segment": "anonymous", "record_count": 0},
+                ],
+            },
+        }],
+    )
+
+    assert answer is not None
+    assert "**Khách hàng:** 350" in answer
+    assert "**Lead:** 650" in answer
+    assert "**Đối tác:** 0" in answer
+    assert "**Tổng cộng:** 1,000" in answer
 
 
 @pytest.mark.asyncio
@@ -1084,6 +1325,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="enterprise-source-picker"' in response.text
     assert 'id="enterprise-source-search"' in response.text
     assert 'id="enterprise-knowledge-summary-panel"' in response.text
+    assert "enterprise-knowledge-summary-compact" in response.text
+    assert "enterprise-open-sources" in response.text
     assert 'data-view-link="enterprise-chat"' in response.text
     platform_position = response.text.index('data-i18n="platform"')
     workspace_position = response.text.index('data-i18n="ceoWorkspace"')
@@ -1107,6 +1350,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '"enterprise-chat"' in dashboard_js
     assert "performance-summary-strip" in dashboard_templates
     assert "performanceActionAvailability" in dashboard_js
+    app_utils_js = Path(__file__).parents[2].joinpath(
+        "resources/js/admin/dashboard/app.utils.js"
+    ).read_text(encoding="utf-8")
+    assert "finiteNumber(value)" in app_utils_js
+    assert 'formatMetricValue(metric, "target_value")' in dashboard_js
+    assert "Number(metric.value) - Number(metric.target_value)" not in dashboard_js
     assert "knowledgeSourceAnalytics" in dashboard_js
     assert "overview-module-card {{variantClass}}" in dashboard_templates
     assert "performance-project-select" in dashboard_js
@@ -1208,7 +1457,15 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
     assert "/resources/js/admin/dashboard/knowledge-sources.js" in response.text
     assert "/resources/js/admin/dashboard/enterprise-chat.js" in response.text
-    assert "source_ids: this.state.enterpriseKnowledge.items.length" in enterprise_chat_js
+    assert "source_ids: this.state.enterpriseKnowledge.documentScoped" in enterprise_chat_js
+    assert "knowledge.documentScoped = false" in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/knowledge-sources.js"
+    ).read_text()
+    assert "knowledge.documentScoped = true" in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/knowledge-sources.js"
+    ).read_text()
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
     dashboard_config_js = (

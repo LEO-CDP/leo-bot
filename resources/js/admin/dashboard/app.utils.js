@@ -32,16 +32,25 @@
           character => character.toUpperCase()
         );
     };
-    const compactNumber = value => new Intl.NumberFormat(locale()).format(
-      Number(value || 0)
-    );
+    const finiteNumber = value => {
+      if (value == null || value === "") return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
+    const compactNumber = (value, fallback = "—") => {
+      const number = finiteNumber(value);
+      return number == null
+        ? fallback
+        : new Intl.NumberFormat(locale()).format(number);
+    };
     const formatMoney = (value, currency = "VND") => {
-      if (value == null) return getMissingValue();
+      const number = finiteNumber(value);
+      if (number == null) return getMissingValue();
       return new Intl.NumberFormat(locale(), {
         style: "currency",
         currency,
         maximumFractionDigits: 0,
-      }).format(Number(value));
+      }).format(number);
     };
     const formatDate = value => value
       ? new Intl.DateTimeFormat(locale(), {
@@ -54,13 +63,14 @@
         dateStyle: "medium",
       }).format(new Date(value))
       : EMPTY_VALUE;
-    const formatDecimal = (value, maximumFractionDigits = 2) => value == null
-      ? EMPTY_VALUE
-      : new Intl.NumberFormat(locale(), {maximumFractionDigits}).format(
-        Number(value)
-      );
-    const formatArea = value => value == null
-      ? EMPTY_VALUE
+    const formatDecimal = (value, maximumFractionDigits = 2) => {
+      const number = finiteNumber(value);
+      return number == null
+        ? getMissingValue()
+        : new Intl.NumberFormat(locale(), {maximumFractionDigits}).format(number);
+    };
+    const formatArea = value => finiteNumber(value) == null
+      ? getMissingValue()
       : `${formatDecimal(value)} m²`;
     const metricName = metric =>
       getValueTexts()?.[metric.metric_code]
@@ -87,6 +97,7 @@
       locale,
       humanize,
       metricName,
+      finiteNumber,
       compactNumber,
       formatMoney,
       formatDate,

@@ -7,10 +7,14 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from leoai.agent_base_data.entity_sql_queries import ENTITY_SQL_QUERY_DATA
+
+
 class EnterpriseAgentDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     resources: list[str]
+    data_entities: list[str] = Field(min_length=1)
     view: str = Field(min_length=1)
     keywords: list[str] = Field(min_length=1)
     instructions: str = Field(min_length=1)
@@ -24,6 +28,8 @@ class EnterpriseAgentDefinition(BaseModel):
             raise ValueError("Enterprise agent keywords must be unique.")
         if len(self.resources) != len(set(self.resources)):
             raise ValueError("Enterprise agent resources must be unique.")
+        if len(self.data_entities) != len(set(self.data_entities)):
+            raise ValueError("Enterprise agent data entities must be unique.")
         return self
 
 
@@ -61,6 +67,15 @@ class EnterpriseChatDocument(BaseModel):
                     f"Enterprise agent {name} references unknown resources: "
                     f"{sorted(unknown)}."
                 )
+            unknown_entities = (
+                set(agent.data_entities)
+                - set(ENTITY_SQL_QUERY_DATA.entity_defaults)
+            )
+            if unknown_entities:
+                raise ValueError(
+                    f"Enterprise agent {name} references unsupported data entities: "
+                    f"{sorted(unknown_entities)}."
+                )
         return self
 
 
@@ -88,6 +103,7 @@ ENTERPRISE_DOCUMENT_CHAT_INSTRUCTION = ENTERPRISE_CHAT_DATA.document_instruction
 ENTERPRISE_AGENT_CONFIG: dict[str, dict[str, Any]] = {
     name: {
         "resources": tuple(agent.resources),
+        "data_entities": tuple(agent.data_entities),
         "view": agent.view,
         "keywords": tuple(agent.keywords),
         "instructions": agent.instructions,

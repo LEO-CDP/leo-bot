@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from leoai.agent_base_data.entity_sql_queries import ENTITY_SQL_QUERY_DATA
+
 
 class ExecutiveQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -14,6 +16,7 @@ class ExecutiveQuestion(BaseModel):
     id: str = Field(min_length=1, max_length=100)
     text: str = Field(min_length=1)
     text_vi: str = Field(min_length=1)
+    analytics: list[str] = Field(min_length=1)
 
 
 class ExecutiveQuestionGroup(BaseModel):
@@ -50,6 +53,15 @@ class ExecutiveQuestionDocument(BaseModel):
             raise ValueError("Executive question domains must be unique.")
         if len(question_ids) != len(set(question_ids)):
             raise ValueError("Executive question IDs must be unique.")
+        known_analytics = set(ENTITY_SQL_QUERY_DATA.queries)
+        for group in self.groups:
+            for question in group.questions:
+                unknown = set(question.analytics) - known_analytics
+                if unknown:
+                    raise ValueError(
+                        f"Executive question {question.id} references unknown "
+                        f"analytics: {sorted(unknown)}."
+                    )
         known_domains = set(domains)
         for role, priority in self.role_priorities.items():
             if len(priority) != len(set(priority)):
@@ -104,5 +116,14 @@ def executive_question_role_priorities() -> dict[str, tuple[str, ...]]:
     }
 
 
+def executive_question_analytics() -> dict[str, tuple[str, ...]]:
+    return {
+        question.id: tuple(question.analytics)
+        for group in load_executive_question_data().groups
+        for question in group.questions
+    }
+
+
 EXECUTIVE_QUESTION_CATALOG = executive_question_catalog()
 EXECUTIVE_ROLE_QUESTION_PRIORITIES = executive_question_role_priorities()
+EXECUTIVE_QUESTION_ANALYTICS = executive_question_analytics()

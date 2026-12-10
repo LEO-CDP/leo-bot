@@ -138,23 +138,22 @@
 
             <aside class="col-12 col-xl-4 col-xxl-3">
               <section id="enterprise-knowledge-summary-panel" class="panel enterprise-knowledge-summary mb-3" aria-labelledby="enterprise-knowledge-summary-title">
-                <div class="panel-header">
-                  <div class="enterprise-guide-heading">
+                <div class="enterprise-knowledge-summary-compact">
+                  <div class="enterprise-guide-heading enterprise-knowledge-summary-heading">
                     <span class="enterprise-guide-icon"><i class="bi bi-database-check" aria-hidden="true"></i></span>
-                    <div>
+                    <div class="min-w-0">
                       <h2 id="enterprise-knowledge-summary-title" class="h6 mb-1" data-i18n="knowledgeSources">Knowledge Sources</h2>
                       <p id="enterprise-knowledge-summary-subtitle" class="mb-0" data-i18n="knowledgeSourcesChatHint">Choose the evidence available to chat.</p>
                     </div>
                   </div>
-                </div>
-                <div class="panel-body">
                   <div class="enterprise-knowledge-metrics">
-                    <div><strong id="enterprise-knowledge-active-count">0</strong><span data-i18n="activeSources">Active</span></div>
-                    <div><strong id="enterprise-knowledge-selected-count">0</strong><span data-i18n="selectedSources">Selected</span></div>
+                    <span><strong id="enterprise-knowledge-active-count">0</strong><small data-i18n="activeSources">Active</small></span>
+                    <span><strong id="enterprise-knowledge-selected-count">0</strong><small data-i18n="selectedSources">Selected</small></span>
                   </div>
-                  <button id="enterprise-open-sources" class="btn btn-outline-primary w-100" type="button" data-go-view="knowledge-sources">
-                    <span data-i18n="openKnowledgeSources">Open Knowledge Sources</span>
-                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                  <button id="enterprise-open-sources" class="btn btn-sm btn-light border enterprise-open-sources" type="button"
+                    data-go-view="knowledge-sources" aria-label="Open Knowledge Sources"
+                    data-i18n-aria-label="openKnowledgeSources" title="Open Knowledge Sources">
+                    <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
                   </button>
                 </div>
               </section>
