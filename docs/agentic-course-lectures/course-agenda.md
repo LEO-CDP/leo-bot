@@ -99,9 +99,9 @@ Secure → Test → Deliver**
 - Agentic software khác gì so với một hàm gọi model một lần.
 - Phân biệt application layer, orchestration layer, AI integration, state,
   knowledge và infrastructure trong LEO Bot.
-- Trace `create_app()` từ [main_app.py](../../main_app.py) qua các router và
+- Trace `create_app()` từ [main_app.py](../../leobot_apps/main_app.py) qua các router và
   `leobot_lifespan`.
-- Đọc cấu hình runtime trong [main_config.py](../../main_config.py),
+- Đọc cấu hình runtime trong [main_config.py](../../leobot_apps/main_config.py),
   [pyproject.toml](../../pyproject.toml) và [requirements.txt](../../requirements.txt).
 - Xác định boundary giữa website chat, document chat, nearby-place search,
   Facebook Messenger và Zalo OA.
@@ -523,7 +523,7 @@ thay vì chỉ trình bày một prompt demo.
 
 | Chủ đề | Source of truth |
 | --- | --- |
-| Application startup và configuration | [main_app.py](../../main_app.py), [main_config.py](../../main_config.py) |
+| Application startup và configuration | [main_app.py](../../leobot_apps/main_app.py), [main_config.py](../../leobot_apps/main_config.py) |
 | Agent workflow | [leoai/rag_agent.py](../../leoai/rag_agent.py) |
 | AI providers và embeddings | [leoai/ai_core.py](../../leoai/ai_core.py) |
 | Context và prompt rules | [leoai/rag_context_manager.py](../../leoai/rag_context_manager.py), [leoai/rag_prompt_builder.py](../../leoai/rag_prompt_builder.py) |

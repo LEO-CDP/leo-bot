@@ -236,7 +236,7 @@ failure evidence và khả năng bàn giao.
 
 | Chủ đề | Source of truth |
 |---|---|
-| Startup/configuration | [`main_app.py`](../../main_app.py), [`main_config.py`](../../main_config.py) |
+| Startup/configuration | [`main_app.py`](../../leobot_apps/main_app.py), [`main_config.py`](../../leobot_apps/main_config.py) |
 | Agent workflow | [`leoai/rag_agent.py`](../../leoai/rag_agent.py) |
 | Providers/embeddings | [`leoai/ai_core.py`](../../leoai/ai_core.py) |
 | Context/prompt | [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py), [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py) |

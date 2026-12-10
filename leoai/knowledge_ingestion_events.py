@@ -11,7 +11,7 @@ from redis.maint_notifications import MaintNotificationsConfig
 
 from leoai.chat_response_cache import CHAT_CACHE_REVISION_KEY
 from leoai.enterprise_chat_cache import EnterpriseChatCache
-from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
+from leobot_apps.main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 
 EVENT_TTL_SECONDS = 3600
 TERMINAL_STATUSES = {"active", "failed"}

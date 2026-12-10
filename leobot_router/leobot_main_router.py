@@ -46,7 +46,7 @@ from leoai.rag_agent_utils import (
 )
 from leoai.ai_core import is_ai_model_ready
 
-from main_config import (
+from leobot_apps.main_config import (
     CDP_TRACKING,
     GOOGLE_CLIENT_ID,
     GOOGLE_REDIRECT_URI,

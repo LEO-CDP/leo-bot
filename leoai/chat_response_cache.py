@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from redis import Redis
 
-from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
+from leobot_apps.main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 
 CHAT_CACHE_TTL_SECONDS = 300
 CHAT_CACHE_REVISION_KEY = "chat-response:v1:places-revision"

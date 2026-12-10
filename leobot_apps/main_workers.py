@@ -1,15 +1,16 @@
 import asyncio
 
 import structlog
+
+from leobot_apps.main_config import setup_logging
 from leocdp.profile_worker import ProfileJobWorker
-from main_config import setup_logging
 
 
 logger = structlog.get_logger(__name__)
 
 
 async def start_worker(worker_instance):
-    """Wrapper để start một worker bất kỳ."""
+    """Start a worker and report failures with its worker name."""
     name = worker_instance.__class__.__name__
     logger.info("worker.starting", worker=name)
 
@@ -23,22 +24,15 @@ async def main():
     setup_logging()
     logger.info("system.booting", message="Worker system initializing")
 
-    # Add any worker classes here
     workers = [
         ProfileJobWorker(),
-        # EventJobWorker(),
-        # IdentityJobWorker(),
-        # CustomerScoreWorker(),
-        # EmailQueueWorker(),
-        # v.v...
     ]
+    tasks = [asyncio.create_task(start_worker(worker)) for worker in workers]
 
-    tasks = [asyncio.create_task(start_worker(w)) for w in workers]
-
-    logger.info("system.running", workers=[
-                w.__class__.__name__ for w in workers])
-
-    # loop forever
+    logger.info(
+        "system.running",
+        workers=[worker.__class__.__name__ for worker in workers],
+    )
     await asyncio.gather(*tasks)
 
 

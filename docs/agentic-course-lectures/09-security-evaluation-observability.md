@@ -98,7 +98,7 @@ thêm expected dataset.
 Đọc cả response, status code, log và side effect DB/queue.
 
 Code:
-[`main_config.py`](../../main_config.py),
+[`main_config.py`](../../leobot_apps/main_config.py),
 [`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py).
 
 ---
@@ -121,7 +121,7 @@ ngẫu nhiên của model như bằng chứng duy nhất.
 
 - API/rate limit: [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py)
 - Prompt safety: [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py)
-- Logging/config: [`main_config.py`](../../main_config.py)
+- Logging/config: [`main_config.py`](../../leobot_apps/main_config.py)
 
 **Bài tập:** thêm 3 test cho một feature, gồm happy path, thiếu evidence và
 unauthorized/invalid input; ghi metric và expected log.

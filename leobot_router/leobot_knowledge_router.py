@@ -12,7 +12,7 @@ from leoai.ai_knowledge_models import KnowledgeSourceType
 from leoai.rag_knowledge_manager import (
     KnowledgeCreator, KnowledgeFetchError, KnowledgeInputError, KnowledgeUpdateResult,
 )
-from main_config import require_data_enrichment_key
+from leobot_apps.main_config import require_data_enrichment_key
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

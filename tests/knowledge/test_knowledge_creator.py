@@ -23,7 +23,7 @@ from leoai.rag_knowledge_manager import (
     KnowledgeRetriever, KnowledgeUpdateResult, PublicWebPageFetcher, WebDocument,
     _WebPageParser,
 )
-import main_config
+from leobot_apps import main_config
 
 
 URL = "https://www.bigdatavietnam.org/2026/04/rag-vs-cag-giai-quyet-iem-mu-cua-ai-voi.html"
@@ -433,7 +433,7 @@ def test_update_api_surfaces_errors_without_exposing_internal_details(api, error
 
 
 def test_application_mounts_the_knowledge_endpoint():
-    from main_app import create_app
+    from leobot_apps.main_app import create_app
 
     schema = create_app().openapi()
     assert "/_leoai/update-knowledge" in schema["paths"]

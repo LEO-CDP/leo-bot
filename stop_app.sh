@@ -16,7 +16,8 @@ fi
 DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
 PID_DIR="${LEOBOT_PID_DIR:-$DAGSTER_PID_DIR}"
 LOG_DIR="${LEOBOT_LOG_DIR:-$SCRIPT_DIR/logs}"
-APP_MODULE="main_app:leobot"
+APP_MODULE="leobot_apps.main_app:leobot"
+APP_MODULE_MATCH="main_app:leobot"
 STOP_FAILED=false
 
 mkdir -p "$LOG_DIR"
@@ -105,7 +106,7 @@ stop_pid_file() {
 }
 
 log INFO "Stopping chatbot and Dagster cluster."
-stop_pid_file "$PID_DIR/chatbot.pid" "LEO chatbot" "uvicorn" "$APP_MODULE"
+stop_pid_file "$PID_DIR/chatbot.pid" "LEO chatbot" "uvicorn" "$APP_MODULE_MATCH"
 stop_pid_file \
   "$PID_DIR/dagster-cluster.pid" \
   "Dagster cluster supervisor" \
@@ -129,7 +130,8 @@ stop_pid_file \
 legacy_chatbot_pids="$(pgrep -f '[u]vicorn.*main_app:leobot' || true)"
 if [[ -n "$legacy_chatbot_pids" ]]; then
   while IFS= read -r pid; do
-    stop_pid "$pid" "legacy LEO chatbot" "uvicorn" "$APP_MODULE" || STOP_FAILED=true
+    stop_pid "$pid" "legacy LEO chatbot" "uvicorn" "$APP_MODULE_MATCH" \
+      || STOP_FAILED=true
   done <<< "$legacy_chatbot_pids"
 fi
 

@@ -17,7 +17,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from fastapi_keycloak import FastAPIKeycloak
 from fastapi_keycloak.exceptions import KeycloakError
-from main_config import HOSTNAME, LEOBOT_DEV_MODE, TEMPLATES_DIR, REDIS_CLIENT
+from leobot_apps.main_config import (
+    HOSTNAME,
+    LEOBOT_DEV_MODE,
+    REDIS_CLIENT,
+    TEMPLATES_DIR,
+)
 from leoai.dashboard_user_service import DashboardUserService
 from leoai.tenant_knowledge_models import (
     default_executive_permissions,

@@ -136,6 +136,7 @@ MANIFEST
 # ===========================
 *.log
 logs/
+backups/
 tmp/
 temp/
 *.tmp

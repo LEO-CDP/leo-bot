@@ -12,5 +12,5 @@ filterwarnings = [
     "ignore:The `update_forward_refs` method is deprecated:DeprecationWarning:fastapi_keycloak\\.model",
 ]
 
-[tool.setuptools]
-packages = ["leocdp"]
+[tool.setuptools.packages.find]
+include = ["leobot_apps*", "leobot_router*", "leoai*", "leocdp*"]

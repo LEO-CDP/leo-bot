@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from main_config import RESOURCES_DIR
+from leobot_apps.main_config import RESOURCES_DIR
 from leoai.db_utils import DEFAULT_TENANT_ID
 
 logger = logging.getLogger("leobot-assets")

@@ -44,10 +44,10 @@ Recommended order: P0 security and data integrity → P1 correctness/reliability
 
 # 2. APIs & Backend Logic
 
-**Scope:** `main_app.py`, `leobot_router/**`, `leoai/**`, `leocdp/**`, `gcloud_functions/**`.
+**Scope:** `leobot_apps/main_app.py`, `leobot_router/**`, `leoai/**`, `leocdp/**`, `gcloud_functions/**`.
 
-- [ ] **P0** Replace the wildcard CORS policy in `main_app.py` with an explicit environment-configured origin allowlist. Do not combine wildcard origins with credentialed requests.
-- [ ] **P0** Remove the hard-coded `admin/password` credential fallback in `main_config.py:get_current_user`; if the dependency is unused, delete it after confirming no route imports it. Authentication must fail closed when secrets are absent.
+- [ ] **P0** Replace the wildcard CORS policy in `leobot_apps/main_app.py` with an explicit environment-configured origin allowlist. Do not combine wildcard origins with credentialed requests.
+- [ ] **P0** Remove the hard-coded `admin/password` credential fallback in `leobot_apps/main_config.py:get_current_user`; if the dependency is unused, delete it after confirming no route imports it. Authentication must fail closed when secrets are absent.
 - [ ] **P0** Remove the hard-coded database credential from `leoai/db_utils.py:DEFAULT_DATABASE_URL`; require a secret-managed DSN outside local development and fail fast on missing production configuration.
 - [ ] **P0 [AUDIT]** Trace tenant identity from authenticated principal → router → service → repository → database connection for every tenant-scoped endpoint. Never accept an authoritative tenant ID from an untrusted request body/header.
 - [ ] **P0 [AUDIT]** Verify every admin, tenant-knowledge, survey-management, import/export, and enterprise-chat route has the correct authentication, role, permission, and tenant checks.
@@ -295,14 +295,14 @@ These are concrete observations from the reviewed files; validate exploitability
 
 | Priority | Observation | Source | Required action |
 |---|---|---|---|
-| P0 | CORS allows all origins while credentials are enabled. | `main_app.py` | Replace with explicit trusted origins and test browser behavior. |
-| P0 | A Basic Auth helper contains literal `admin` / `password` credentials. | `main_config.py:get_current_user` | Remove or make secret-backed; verify whether it is referenced. |
+| P0 | CORS allows all origins while credentials are enabled. | `leobot_apps/main_app.py` | Replace with explicit trusted origins and test browser behavior. |
+| P0 | A Basic Auth helper contains literal `admin` / `password` credentials. | `leobot_apps/main_config.py:get_current_user` | Remove or make secret-backed; verify whether it is referenced. |
 | P0 | A fallback PostgreSQL DSN embeds a literal username/password. | `leoai/db_utils.py` | Remove production fallback and fail closed. |
 | P0 | RLS schema comments explicitly warn that superuser/BYPASSRLS roles bypass isolation. | `sql_scripts/leo360_schema.sql` | Verify actual production roles and run cross-tenant tests. |
 | P1 | Keycloak helper logs an access-token prefix and raw userinfo response at debug level. | `leobot_router/leobot_admin_router.py` | Remove token/payload logging and redact identity data. |
 | P1 | Dependency declarations are broad/unpinned in multiple places; no lockfile appears in the repository tree. | `requirements.txt`, `pyproject.toml` | Lock dependencies and add automated update/security checks. |
-| P1 | The application lifespan currently logs startup/shutdown but does not visibly manage the Redis/database/provider lifecycle. | `main_config.py` | Define explicit app resource lifecycle and health checks. |
-| P1 | `main_workers.py` catches a worker exception, logs it, and returns; supervisor/restart semantics are not visible there. | `main_workers.py` | Define restart/backoff, cancellation, and worker health policy. |
+| P1 | The application lifespan currently logs startup/shutdown but does not visibly manage the Redis/database/provider lifecycle. | `leobot_apps/main_config.py` | Define explicit app resource lifecycle and health checks. |
+| P1 | `leobot_apps/main_workers.py` catches a worker exception, logs it, and returns; supervisor/restart semantics are not visible there. | `leobot_apps/main_workers.py` | Define restart/backoff, cancellation, and worker health policy. |
 | P2 | `RAGAgent` coordinates intent, location, context, retrieval, prompt, generation, and persistence in one large class. | `leoai/rag_agent.py` | Extract use cases with stable contracts and regression tests. |
 | P2 | Async PostgreSQL helper opens/closes a new connection per call. | `leoai/db_utils.py` | Benchmark and introduce bounded pooling where appropriate. |
 | P2 | Large frontend and tenant knowledge modules warrant responsibility and testability review. | `resources/js/admin/dashboard/app.js`, `leoai/tenant_knowledge_service.py`, `leoai/tenant_knowledge_repository.py` | Split by domain after mapping callers and contracts. |
@@ -312,7 +312,7 @@ These are concrete observations from the reviewed files; validate exploitability
 
 The backlog is intended to cover the repository's maintained code families:
 
-- Application entry/configuration: `main_app.py`, `main_config.py`, `main_workers.py`.
+- Application entry/configuration: `leobot_apps/main_app.py`, `leobot_apps/main_config.py`, `leobot_apps/main_workers.py`.
 - AI/RAG and enterprise knowledge: `leoai/**`.
 - HTTP/channel integration: `leobot_router/**`.
 - CDP clients and queue workers: `leocdp/**`.

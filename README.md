@@ -391,6 +391,9 @@ Production mode:
 
 ```bash
 ./start_app.sh
+# Optional fixed worker count. By default, UVICORN_WORKERS=auto is CPU-aware
+# and capped by UVICORN_MAX_WORKERS (8).
+./start_app.sh --workers 4
 ```
 
 This starts PostgreSQL, the Dagster **cluster** (webserver and daemon), and the
@@ -415,8 +418,9 @@ Stop or restart both the chatbot and Dagster cluster with:
 ./restart_app.sh
 ```
 
-Stopping the application leaves PostgreSQL running. `restart_app.sh` runs the
-lifecycle commands as the `leocdp` service account; set
+Stopping the application leaves PostgreSQL running. `restart_app.sh` prevents
+overlapping restarts with a file lock and runs the lifecycle command as the
+`leocdp` service account; set
 `LEOBOT_SERVICE_USER` to override it when needed. The scripts use the repository
 directory they are installed in and can be invoked from any working directory.
 
@@ -493,6 +497,33 @@ Development mode with sample place data:
 ```bash
 ./dev_start.sh --seed-data
 ```
+
+### Database health, backup, and restore
+
+Use [`database_ops.sh`](database_ops.sh) for full-database administration.
+It reads `PGSQL_DB_URL` from `.env` (or `LEO_ENV_FILE`) and prefers the local
+PostgreSQL 18 container so dump-tool and server major versions remain aligned.
+
+```bash
+# Verify PostgreSQL 18+, required extensions/schema, and current data size.
+./database_ops.sh --check
+
+# Create a compressed custom-format dump and SHA-256 checksum.
+./database_ops.sh --backup
+
+# Restore to the explicitly named database. Stop app and Dagster connections first.
+./database_ops.sh --restore backups/postgresql/leobot-leo360-20261210T120000Z.dump \
+  --confirm leo360
+```
+
+Backup retention defaults to 14 dump/checksum pairs and can be changed with
+`LEOBOT_BACKUP_RETENTION` or `--keep`. `LEOBOT_BACKUP_DIR` and `--output-dir`
+change the destination. Backups are ignored by Git and created with owner-only
+permissions. Restore validates the checksum and archive, creates an additional
+safety backup, refuses active database connections, and applies the dump in a
+single transaction. A failed restore therefore rolls back as one unit. These
+database dumps contain database-level objects and data, not cluster-wide roles
+or tablespaces; manage cluster globals separately for full-server recovery.
 
 ### Export and import geo-place data
 

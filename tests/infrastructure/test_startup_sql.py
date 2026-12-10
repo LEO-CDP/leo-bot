@@ -120,6 +120,33 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
 
 
+def test_shell_scripts_use_packaged_application_entrypoint():
+    assert 'APP_MODULE="leobot_apps.main_app:leobot"' in (
+        ROOT / "start_app.sh"
+    ).read_text()
+    assert 'FASTAPI_APP="leobot_apps.main_app:leobot"' in (
+        ROOT / "dev_start.sh"
+    ).read_text()
+    assert 'APP_MODULE="leobot_apps.main_app:leobot"' in (
+        ROOT / "stop_app.sh"
+    ).read_text()
+
+
+def test_production_startup_supports_multiple_uvicorn_workers():
+    production = (ROOT / "start_app.sh").read_text()
+    restart = (ROOT / "restart_app.sh").read_text()
+
+    assert 'UVICORN_WORKERS:-auto' in production
+    assert 'UVICORN_MAX_WORKERS:-8' in production
+    assert 'WORKERS="$(resolve_workers "$WORKERS")"' in production
+    assert '--workers "$WORKERS"' in production
+    assert '--timeout-graceful-shutdown "$GRACEFUL_SHUTDOWN_TIMEOUT"' in production
+    assert "ACTIVE_WORKERS" in production
+    assert 'flock -n 9' in restart
+    assert 'bash "$START_SCRIPT" "$@"' in restart
+    assert 'bash "$STOP_SCRIPT"' not in restart
+
+
 def test_python_shell_entrypoints_activate_repo_virtual_environment():
     activation_scripts = (
         "start_app.sh",

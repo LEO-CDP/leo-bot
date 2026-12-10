@@ -113,8 +113,8 @@ flowchart LR
 | Background | Dagster, profile worker | enrichment, ETL, retryable work |
 
 Startup và router registration nằm trong
-[main_app.py](../main_app.py); runtime configuration và Redis client nằm trong
-[main_config.py](../main_config.py).
+[main_app.py](../leobot_apps/main_app.py); runtime configuration và Redis client nằm trong
+[main_config.py](../leobot_apps/main_config.py).
 
 ---
 
@@ -583,8 +583,8 @@ Schema tham khảo:
 
 | Câu hỏi | File bắt đầu |
 |---|---|
-| App khởi động và register router ở đâu? | [main_app.py](../main_app.py) |
-| Runtime config/Redis/auth ở đâu? | [main_config.py](../main_config.py) |
+| App khởi động và register router ở đâu? | [main_app.py](../leobot_apps/main_app.py) |
+| Runtime config/Redis/auth ở đâu? | [main_config.py](../leobot_apps/main_config.py) |
 | Agent graph được build ở đâu? | [rag_agent.py](../leoai/rag_agent.py) |
 | Provider và embedding contract ở đâu? | [ai_core.py](../leoai/ai_core.py) |
 | Context summary ở đâu? | [rag_context_manager.py](../leoai/rag_context_manager.py) |

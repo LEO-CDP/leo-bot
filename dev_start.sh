@@ -86,7 +86,7 @@ KEYCLOAK_HEALTHCHECK="${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/.well-known/openi
 
 # App Config
 VENV_PATH="env/bin/activate"
-FASTAPI_APP="main_app:leobot"
+FASTAPI_APP="leobot_apps.main_app:leobot"
 FASTAPI_PORT="${FASTAPI_PORT:-8888}"
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
 DAGSTER_WEB_PORT="${DAGSTER_WEB_PORT:-3000}"

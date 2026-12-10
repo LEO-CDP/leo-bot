@@ -187,7 +187,7 @@ Mỗi test cần trả lời: ai được phép gọi, input nào hợp lệ, si
 
 # Takeaways & bài tập
 
-- Auth boundary: [`main_config.py`](../../main_config.py)
+- Auth boundary: [`main_config.py`](../../leobot_apps/main_config.py)
 - Enrichment trigger: [`leoai/rag_agent_utils.py`](../../leoai/rag_agent_utils.py)
 - Background tool: [`dags_pipelines/geo_places_pipeline.py`](../../dags_pipelines/geo_places_pipeline.py)
 

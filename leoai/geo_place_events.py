@@ -8,7 +8,7 @@ from redis import Redis
 from redis.asyncio import Redis as AsyncRedis
 from redis.asyncio.client import PubSub
 
-from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
+from leobot_apps.main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 from leoai.chat_response_cache import CHAT_CACHE_REVISION_KEY
 
 EVENT_TTL_SECONDS = 3600

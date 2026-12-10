@@ -10,7 +10,7 @@ from leobot_router.common.webhook_processor import (
     WebhookMessageProcessor,
 )
 from leobot_router.leobot_request_filter import RequestFilterUnavailable
-from main_config import ZALO_OA_ACCESS_TOKEN
+from leobot_apps.main_config import ZALO_OA_ACCESS_TOKEN
 
 logger = logging.getLogger("leobot-zalo")
 router = APIRouter()

@@ -1,7 +1,7 @@
 import json
 import redis.asyncio as redis
 import structlog
-from main_config import REDIS_HOST, REDIS_PORT
+from leobot_apps.main_config import REDIS_HOST, REDIS_PORT
 
 logger = structlog.get_logger(__name__)
 

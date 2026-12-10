@@ -3,7 +3,7 @@ from fastapi import APIRouter, Request, Depends
 from fastapi.responses import JSONResponse
 from leoai.email_sender import EmailSender
 from leoai.rag_context_utils import get_base_context
-from main_config import get_current_user
+from leobot_apps.main_config import get_current_user
 
 # Dedicated router for email-related endpoints
 logger = logging.getLogger("leobot-email")

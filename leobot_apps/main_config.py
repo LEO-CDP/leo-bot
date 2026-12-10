@@ -1,8 +1,12 @@
+import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
-import secrets
+
+import structlog
 from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import (
     HTTPAuthorizationCredentials,
     HTTPBasic,
@@ -10,12 +14,10 @@ from fastapi.security import (
     HTTPBearer,
 )
 from redis import Redis
-from fastapi import Depends, FastAPI, HTTPException
-import logging
-import structlog
 
-# Load environment variables from .env file
-load_dotenv(override=True)
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(BASE_DIR / ".env", override=True)
 
 # --- Logging ---
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").strip().upper()
@@ -35,7 +37,7 @@ def setup_logging():
     structlog.configure(
         processors=[
             structlog.processors.TimeStamper(fmt="iso"),
-            structlog.processors.JSONRenderer()
+            structlog.processors.JSONRenderer(),
         ]
     )
 
@@ -68,10 +70,15 @@ CHAT_MAX_VISITOR_ID_LENGTH = int(os.getenv("CHAT_MAX_VISITOR_ID_LENGTH", "255"))
 REDIS_HOST = os.getenv("REDIS_USER_SESSION_HOST") or "localhost"
 REDIS_PORT = int(os.getenv("REDIS_USER_SESSION_PORT") or 6379)
 REDIS_USER_SESSION_DB = int(os.getenv("REDIS_USER_SESSION_DB") or 0)
-REDIS_CLIENT = Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_USER_SESSION_DB, decode_responses=True)
+REDIS_CLIENT = Redis(
+    host=REDIS_HOST,
+    port=REDIS_PORT,
+    db=REDIS_USER_SESSION_DB,
+    decode_responses=True,
+)
 
 # --- Facebook Integration ---
-BASE_URL_FB_MSG = 'https://graph.facebook.com/v13.0/me/messages'
+BASE_URL_FB_MSG = "https://graph.facebook.com/v13.0/me/messages"
 FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN")
 FB_VERIFY_TOKEN = os.getenv("FB_VERIFY_TOKEN")
 
@@ -88,36 +95,30 @@ GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip() or (
 ZALO_OA_ACCESS_TOKEN = os.getenv("ZALO_OA_ACCESS_TOKEN")
 
 # --- File Paths ---
-BASE_DIR = Path(__file__).resolve().parent
 RESOURCES_DIR = BASE_DIR / "resources"
 TEMPLATES_DIR = RESOURCES_DIR / "templates"
 
-# lifespan of FastAPI app
+
 @asynccontextmanager
 async def leobot_lifespan(app: FastAPI):
     logger = logging.getLogger(__name__)
-    # Startup logic
     logger.info("🔄 Initializing LEO BOT and loading configs ...")
     logger.info(f" HOSTNAME: {HOSTNAME}")
     logger.info(f" LEOBOT_DEV_MODE: {LEOBOT_DEV_MODE}")
-    
-    # App runs here
-    yield  
-    
-    # Shutdown logic
+    yield
     logger.info("🛑 Shutting down LEO BOT ...")
-    
+
+
 security = HTTPBasic()
 
-# -----------------------------
-# Basic Auth dependency
-# -----------------------------
-def get_current_user(credentials: HTTPBasicCredentials = Depends(security)):
-    correct_username = "admin"  # replace with env var in production
-    correct_password = "password"  # replace with env var in production
 
-    is_valid = secrets.compare_digest(credentials.username, correct_username) and \
-               secrets.compare_digest(credentials.password, correct_password)
+def get_current_user(credentials: HTTPBasicCredentials = Depends(security)):
+    correct_username = "admin"
+    correct_password = "password"
+
+    is_valid = secrets.compare_digest(
+        credentials.username, correct_username
+    ) and secrets.compare_digest(credentials.password, correct_password)
 
     if not is_valid:
         raise HTTPException(
@@ -132,7 +133,9 @@ data_enrichment_bearer = HTTPBearer(auto_error=False)
 
 
 def require_data_enrichment_key(
-    credentials: HTTPAuthorizationCredentials | None = Depends(data_enrichment_bearer),
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        data_enrichment_bearer
+    ),
 ) -> None:
     """Require the configured bearer token for external knowledge ingestion."""
     if not LEO_DATA_ENRICHMENT_KEY:

@@ -325,7 +325,7 @@ pytest tests/places/test_nearby_places.py
 
 # Takeaways & bài tập
 
-- Entry point hiện tại: [`main_app.py`](../../main_app.py)
+- Entry point hiện tại: [`main_app.py`](../../leobot_apps/main_app.py)
 - Chat router: [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py)
 - Orchestrator: [`leoai/rag_agent.py`](../../leoai/rag_agent.py)
 - Test bắt đầu từ: [`tests/ai/test_document_chat.py`](../../tests/ai/test_document_chat.py)

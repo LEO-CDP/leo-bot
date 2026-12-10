@@ -9,7 +9,7 @@ from typing import Any
 
 from redis import Redis
 
-from main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
+from leobot_apps.main_config import REDIS_HOST, REDIS_PORT, REDIS_USER_SESSION_DB
 
 ENTERPRISE_CHAT_CACHE_TTL_SECONDS = 300
 ENTERPRISE_CHAT_CACHE_VERSION = "v4"

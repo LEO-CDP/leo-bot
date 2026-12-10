@@ -34,7 +34,7 @@ from leoai.rag_agent_utils import (
     selected_place_index,
     trigger_geo_places_enrichment,
 )
-from main_config import REDIS_CLIENT
+from leobot_apps.main_config import REDIS_CLIENT
 
 logger = logging.getLogger("RAGAgent")
 logger.setLevel(logging.INFO)

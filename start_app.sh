@@ -7,21 +7,53 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 APP_NAME="leobot"
-APP_MODULE="main_app:leobot"
+APP_MODULE="leobot_apps.main_app:leobot"
 VENV_PATH="$SCRIPT_DIR/env"
 HOST="${LEOBOT_HOST:-0.0.0.0}"
 PORT="${LEOBOT_PORT:-8888}"
-WORKERS="${UVICORN_WORKERS:-1}"
 SEED_DATA=false
 RESET_DB=false
+REQUESTED_WORKERS=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --seed-data) SEED_DATA=true ;;
-    --reset-db) RESET_DB=true ;;
+usage() {
+  cat <<'USAGE'
+Usage:
+  ./start_app.sh [--seed-data] [--reset-db] [--workers <count|auto>]
+
+Options:
+  --seed-data              Seed place data after PostgreSQL initialization.
+  --reset-db               Destructively reset the PostgreSQL application DB.
+  --workers <count|auto>   Uvicorn worker count. Defaults to
+                           UVICORN_WORKERS, or "auto" when unset.
+USAGE
+}
+
+while (($#)); do
+  case "$1" in
+    --seed-data)
+      SEED_DATA=true
+      shift
+      ;;
+    --reset-db)
+      RESET_DB=true
+      shift
+      ;;
+    --workers)
+      [[ -n "${2:-}" ]] || {
+        echo "--workers requires a positive integer or 'auto'." >&2
+        exit 2
+      }
+      REQUESTED_WORKERS="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
     *)
-      echo "Unknown option: $arg" >&2
-      exit 1
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
       ;;
   esac
 done
@@ -39,7 +71,9 @@ fi
 
 HOST="${LEOBOT_HOST:-$HOST}"
 PORT="${LEOBOT_PORT:-$PORT}"
-WORKERS="${UVICORN_WORKERS:-$WORKERS}"
+WORKERS="${REQUESTED_WORKERS:-${UVICORN_WORKERS:-auto}}"
+MAX_AUTO_WORKERS="${UVICORN_MAX_WORKERS:-8}"
+GRACEFUL_SHUTDOWN_TIMEOUT="${UVICORN_GRACEFUL_SHUTDOWN_TIMEOUT:-10}"
 LOG_DIR="${LEOBOT_LOG_DIR:-$SCRIPT_DIR/logs}"
 DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
 PID_DIR="${LEOBOT_PID_DIR:-$DAGSTER_PID_DIR}"
@@ -88,6 +122,41 @@ if [[ ! "$APP_STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
   log ERROR "LEOBOT_STARTUP_TIMEOUT must be a positive integer."
   exit 1
 fi
+if [[ ! "$MAX_AUTO_WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+  log ERROR "UVICORN_MAX_WORKERS must be a positive integer."
+  exit 1
+fi
+if [[ ! "$GRACEFUL_SHUTDOWN_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+  log ERROR "UVICORN_GRACEFUL_SHUTDOWN_TIMEOUT must be a positive integer."
+  exit 1
+fi
+
+resolve_workers() {
+  local requested="$1"
+  local cpu_count
+
+  if [[ "$requested" == "auto" ]]; then
+    cpu_count="$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)"
+    if [[ ! "$cpu_count" =~ ^[1-9][0-9]*$ ]]; then
+      cpu_count=2
+    fi
+    if (( cpu_count > MAX_AUTO_WORKERS )); then
+      printf '%s\n' "$MAX_AUTO_WORKERS"
+    else
+      printf '%s\n' "$cpu_count"
+    fi
+    return 0
+  fi
+
+  [[ "$requested" =~ ^[1-9][0-9]*$ ]] \
+    || {
+      echo "ERROR: UVICORN_WORKERS/--workers must be a positive integer or 'auto'." >&2
+      exit 2
+    }
+  printf '%s\n' "$requested"
+}
+
+WORKERS="$(resolve_workers "$WORKERS")"
 
 if [[ ! -x "$VENV_PATH/bin/python" ]]; then
   log INFO "Python virtual environment not found. Creating Python 3.12 environment at $VENV_PATH."
@@ -126,6 +195,7 @@ if [[ ! -x "$UVICORN" ]]; then
   exit 1
 fi
 log INFO "Using Python $PYTHON_MINOR."
+log INFO "Uvicorn concurrency: $WORKERS worker process(es); graceful shutdown: ${GRACEFUL_SHUTDOWN_TIMEOUT}s."
 
 log INFO "Stopping any existing managed chatbot and Dagster cluster."
 bash "$SCRIPT_DIR/stop_app.sh"
@@ -210,6 +280,7 @@ UVICORN_ARGS=(
   --host "$HOST"
   --port "$PORT"
   --workers "$WORKERS"
+  --timeout-graceful-shutdown "$GRACEFUL_SHUTDOWN_TIMEOUT"
 )
 if [[ -f "$ENV_FILE" ]]; then
   UVICORN_ARGS+=(--env-file "$ENV_FILE")
@@ -236,8 +307,19 @@ for ((attempt = 1; attempt <= APP_STARTUP_TIMEOUT; attempt++)); do
       "http://127.0.0.1:${PORT}/_leoai/ping" || true
   )"
   if [[ "$HTTP_STATUS" == "200" ]]; then
-    APP_READY=true
-    break
+    if (( WORKERS == 1 )); then
+      APP_READY=true
+      break
+    fi
+    ACTIVE_WORKERS="$(
+      grep -c '^INFO:     Started server process' "$APP_LOG_FILE" \
+        2>/dev/null || true
+    )"
+    if [[ "$ACTIVE_WORKERS" =~ ^[0-9]+$ ]] \
+        && (( ACTIVE_WORKERS >= WORKERS )); then
+      APP_READY=true
+      break
+    fi
   fi
   sleep 1
 done
@@ -249,6 +331,6 @@ if [[ "$APP_READY" != true ]]; then
   exit 1
 fi
 
-log INFO "$APP_NAME is ready at http://127.0.0.1:${PORT}/."
+log INFO "$APP_NAME is ready at http://127.0.0.1:${PORT}/ with $WORKERS worker(s)."
 log INFO "Chatbot PID: $APP_PID (log: $APP_LOG_FILE)"
 log INFO "Dagster cluster PID: $DAGSTER_MANAGER_PID (log: $DAGSTER_MANAGER_LOG)"

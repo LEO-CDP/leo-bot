@@ -37,7 +37,7 @@ from leobot_router.leobot_tenant_knowledge_router import (
     _identity,
     _require_view_access,
 )
-from main_config import (
+from leobot_apps.main_config import (
     REDIS_CLIENT,
     SURVEY_RATE_LIMIT_MAX_REQUESTS,
     SURVEY_RATE_LIMIT_WINDOW_SECONDS,

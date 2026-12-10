@@ -72,7 +72,7 @@ Hệ thống phải hỗ trợ:
 
 | Thành phần hiện có | Trạng thái đã xác minh | Cách tái sử dụng |
 | ----- | ----- | ----- |
-| FastAPI router | [`main_app.py`](../../main_app.py) đăng ký các router chat, knowledge và channel outbound | Thêm router `executive` và `real_estate` riêng; không nhồi endpoint nghiệp vụ vào [`leobot_main_router.py`](../../leobot_router/leobot_main_router.py). |
+| FastAPI router | [`main_app.py`](../../leobot_apps/main_app.py) đăng ký các router chat, knowledge và channel outbound | Thêm router `executive` và `real_estate` riêng; không nhồi endpoint nghiệp vụ vào [`leobot_main_router.py`](../../leobot_router/leobot_main_router.py). |
 | LangGraph RAG | [`rag_agent.py`](../../leoai/rag_agent.py) có graph trạng thái, intent route, context, prompt và lưu chat | Tạo graph riêng cho phân tích đầu tư, executive brief và tư vấn khách hàng; tái sử dụng tổ chức state/node. |
 | Intent detection | [`ai_intent_detection.py`](../../leoai/ai_intent_detection.py) đã khai báo `DATA_ANALYTICS_CHAT` và `PRODUCT_CATALOG_CHAT` | Thêm handler thực tế cho hai intent; hiện tại request handler vẫn fallback về general chat cho intent chưa có chuyên xử lý. |
 | Document RAG | [`rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py) lưu và truy xuất excerpt theo `tenant_id`, visitor và embedding 768 chiều | Dùng cho tài liệu dự án được duyệt và báo cáo điều hành; bổ sung scope/approval/version thay vì tạo một kho RAG thứ hai. |
@@ -143,7 +143,7 @@ Trước khi tuyên bố production-ready, vẫn phải audit môi trường Pos
 | Seed/demo data | **Hoàn thành** | Generator deterministic, có >10 row cho mỗi table domain, test seed pass và database có 12–16 row cho các entity chính. |
 | Data model Python | **Chưa triển khai cho domain mới** | Chỉ có model chat/knowledge hiện có; không có Pydantic model, enum hoặc DTO cho project/opportunity/metric/advisor. |
 | Repository/service | **Chưa triển khai** | Không có repository transaction/permission/citation validation cho các domain table mới. |
-| API | **Chưa triển khai cho real estate** | `main_app.py` không register router domain; endpoint thực tế chỉ chat/knowledge/channel. |
+| API | **Chưa triển khai cho real estate** | `leobot_apps/main_app.py` không register router domain; endpoint thực tế chỉ chat/knowledge/channel. |
 | Workflow/AI | **Chưa triển khai** | Không có investment graph, executive pipeline, real-estate advisor graph hoặc handler cho intent chuyên biệt. |
 | UI/UX | **Chưa triển khai** | Generic web chat/admin dashboard là bề mặt cũ; không có project picker, payment consent, source drill-down, approval hoặc handoff UI. |
 | Test | **PARTIAL** | Có test generator/startup. Chưa có contract API, repository, RLS, payment engine, financial engine, E2E và browser test cho Demo 1–3. |
