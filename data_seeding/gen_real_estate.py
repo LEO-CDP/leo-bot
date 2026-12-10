@@ -22,6 +22,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+from faker import Faker
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -48,6 +50,36 @@ PORTFOLIO_PROJECT_LOCATIONS = [
     ("Hà Đông Residence", "Hà Đông", "Hà Nội", 20.9700, 105.7800, "căn hộ gần trường học"),
     ("Gia Lâm Lake", "Gia Lâm", "Hà Nội", 21.0300, 105.9500, "căn hộ gần hồ cảnh quan"),
 ]
+PORTFOLIO_UNITS_PER_PROJECT = 120
+PROFILE_REGIONS = {
+    "Miền Bắc": ["Hà Nội", "Hải Phòng", "Quảng Ninh", "Bắc Ninh", "Thái Nguyên"],
+    "Miền Trung": ["Đà Nẵng", "Huế", "Nghệ An", "Quảng Nam", "Khánh Hòa"],
+    "Miền Nam": ["TP. Hồ Chí Minh", "Cần Thơ", "Đồng Nai", "Tây Ninh", "An Giang"],
+}
+PROFILE_GENDERS = ("Nam", "Nữ", "Khác")
+PROFILE_AGE_GROUPS = ((22, 30), (31, 40), (41, 50), (51, 65))
+PROFILE_OCCUPATIONS = (
+    "Kỹ sư phần mềm",
+    "Nhân viên ngân hàng",
+    "Giám đốc kinh doanh",
+    "Chủ doanh nghiệp",
+    "Bác sĩ",
+    "Giáo viên",
+    "Nhân viên văn phòng",
+    "Chuyên viên bất động sản",
+    "Nhà đầu tư",
+    "Freelancer",
+    "Nội trợ",
+    "Nghỉ hưu",
+)
+PROFILE_INCOME_LEVELS = (
+    "Dưới 15 triệu",
+    "15–30 triệu",
+    "30–50 triệu",
+    "50–100 triệu",
+    "100–200 triệu",
+    "Trên 200 triệu",
+)
 
 
 def configured_tenant_id() -> str:
@@ -145,6 +177,23 @@ def point(longitude: float, latitude: float) -> str:
     )
 
 
+def portfolio_unit_id(project_index: int, unit_position: int) -> uuid.UUID:
+    key = f"{project_index:02d}"
+    if unit_position == 1:
+        return stable_uuid(f"portfolio:unit:{key}")
+    return stable_uuid(f"portfolio:unit:{key}:{unit_position:03d}")
+
+
+def portfolio_unit_code(project_index: int, unit_position: int) -> str:
+    if unit_position == 1:
+        return f"A-{project_index + 5:02d}01"
+    return (
+        f"{'ABCD'[(unit_position - 1) % 4]}-"
+        f"{2 + ((unit_position - 1) % 24):02d}"
+        f"{unit_position:03d}"
+    )
+
+
 def legal_entities_sql() -> str:
     columns = (
         "id",
@@ -191,6 +240,44 @@ def legal_entities_sql() -> str:
             quote(PARENT_ENTITY_CODE),
             quote("active"),
             jsonb({"synthetic": True, "scope": "legal-entity"}),
+        ],
+        [
+            quote(str(stable_uuid("legal:dormant-spv"))),
+            quote(TENANT_ID),
+            quote("ENT_RE_DORMANT"),
+            quote("Công ty Cổ phần Phát triển Dự án ENTERPRISE Dormant Demo"),
+            quote("ENTERPRISE Dormant SPV"),
+            "NULL",
+            quote("DEMO-0311223344"),
+            quote("VN"),
+            quote(TIMEZONE),
+            quote("VND"),
+            quote(PARENT_ENTITY_CODE),
+            quote("inactive"),
+            jsonb({
+                "synthetic": True,
+                "scope": "dormant-project-company",
+                "governance_note": "Thiếu số đăng ký mới sau khi tái cấu trúc.",
+            }),
+        ],
+        [
+            quote(str(stable_uuid("legal:merged-spv"))),
+            quote(TENANT_ID),
+            quote("ENT_RE_MERGED"),
+            quote("Công ty TNHH Đầu tư ENTERPRISE Riverside Demo"),
+            quote("ENTERPRISE Riverside"),
+            quote("DEMO-0311223355"),
+            "NULL",
+            quote("VN"),
+            quote(TIMEZONE),
+            quote("VND"),
+            quote(LEGAL_ENTITY_CODE),
+            quote("merged"),
+            jsonb({
+                "synthetic": True,
+                "scope": "merged-project-company",
+                "successor_code": LEGAL_ENTITY_CODE,
+            }),
         ],
     ]
     return insert(
@@ -1698,6 +1785,7 @@ def public_chat_sql() -> str:
             "handoff_at",
             "accepted_at",
             "source_record_id",
+            "created_at",
         ),
         [[
             quote(str(lead_id)),
@@ -1727,6 +1815,7 @@ def public_chat_sql() -> str:
             quote(AS_OF),
             quote(AS_OF),
             quote("LEAD-WEB-DEMO-001"),
+            quote("2026-12-04T07:05:00+07:00"),
         ]],
         "ON CONFLICT (id) DO NOTHING",
     )
@@ -1827,10 +1916,50 @@ def portfolio_sql() -> str:
             "không phải chào bán thực tế."
         )
         checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        project_status, approval_status = (
+            ("selling", "approved"),
+            ("selling", "approved"),
+            ("planning", "pending_review"),
+            ("under_review", "pending_review"),
+            ("completed", "withdrawn"),
+            ("selling", "suspended"),
+            ("draft", "draft"),
+        )[(index - 1) % 7]
+        inventory_status = (
+            "available", "hold", "reserved", "booking", "blocked",
+            "sold", "contracted", "withdrawn", "draft",
+        )[(index - 1) % 9]
+        deal_status = (
+            "new", "screening", "needs_input", "ready_for_review",
+            "approved", "converted", "rejected", "archived",
+        )[(index - 1) % 8]
+        verification_status = (
+            "unverified", "partially_verified", "verified",
+            "conflicting", "stale",
+        )[(index - 1) % 5]
+        lead_status, qualification_status = (
+            ("new", None),
+            ("contacted", "nurture"),
+            ("qualified", "qualified"),
+            ("assigned", "qualified"),
+            ("meeting", "qualified"),
+            ("viewing", "sales_ready"),
+            ("proposal", "sales_ready"),
+            ("won", "converted"),
+            ("lost", "disqualified"),
+            ("closed", "unresponsive"),
+        )[(index - 1) % 10]
 
+        entity_status = ("active", "active", "inactive", "active", "merged", "archived")[
+            (index - 1) % 6
+        ]
         add("legal_entities", id=stable_uuid(f"portfolio:entity:{key}"),
             legal_entity_code=entity, legal_name=f"Công ty Cổ phần {project_name} Demo",
             trading_name=project_name, parent_legal_entity_code=PARENT_ENTITY_CODE,
+            registration_number=None if index % 4 == 0 else f"DEMO-{3100000000 + index:010d}",
+            tax_code=None if index % 5 == 0 else f"DEMO-{2100000000 + index:010d}",
+            country="VN", timezone=TIMEZONE, default_currency="VND",
+            status=entity_status,
             metadata={
                 "synthetic": True,
                 "scope": "project-company",
@@ -1850,29 +1979,114 @@ def portfolio_sql() -> str:
             metadata={"synthetic": True, "acquisition_channel": "website"})
         add("real_estate_projects", id=project, project_code=f"DEMO-PORTFOLIO-{key}",
             legal_entity_code=entity, name=project_name, project_type="apartment",
-            status="selling", address=f"{district}, {city}", district=district, city=city,
+            status=project_status, address=f"{district}, {city}", district=district, city=city,
             latitude=lat, longitude=lon, geom=("point", lon, lat), description=description,
             attributes={"synthetic": True, "handoff_year": 2028 + index % 3,
                         "public_notice": "Dữ liệu tổng hợp chỉ dành cho demo."},
-            sales_approval_status="approved", published_at="2026-11-20T09:00:00+07:00",
+            sales_approval_status=approval_status,
+            published_at="2026-11-20T09:00:00+07:00"
+            if approval_status == "approved" else None,
             source_system=SOURCE_SYSTEM, source_record_id=f"PROJECT-PORTFOLIO-{key}",
             source_updated_at=AS_OF)
-        add("real_estate_units", id=unit, project_id=project, unit_code=unit_code,
-            block_code="A", floor_number=index + 5, unit_type="apartment",
-            bedroom_count=bedrooms, bathroom_count=2, net_area_m2=area,
-            gross_area_m2=area + 7, orientation=("Đông", "Nam", "Đông Nam")[index % 3],
-            view_description=description, list_price=price, currency="VND",
-            price_version=1, inventory_status="available", status_as_of=AS_OF,
-            is_public=True, attributes={"synthetic": True, "delivery_condition": "Hoàn thiện cơ bản"},
-            source_system=SOURCE_SYSTEM, source_record_id=f"UNIT-PORTFOLIO-{key}",
-            source_updated_at=AS_OF)
+        unit_status_mix = [
+            "available", "available", "available", "available", "available",
+            "available", "available", "available", "hold", "reserved",
+            "reserved", "reserved", "booking", "contracted", "sold", "sold",
+            "sold", "blocked", "withdrawn", "draft",
+        ]
+        for unit_position in range(1, PORTFOLIO_UNITS_PER_PROJECT + 1):
+            generated_unit_id = portfolio_unit_id(index, unit_position)
+            generated_unit_code = portfolio_unit_code(index, unit_position)
+            generated_status = (
+                inventory_status
+                if unit_position == 1
+                else unit_status_mix[
+                    (unit_position * 7 + index * 3) % len(unit_status_mix)
+                ]
+            )
+            generated_type = (
+                "apartment", "apartment", "apartment", "apartment",
+                "duplex", "shophouse", "penthouse",
+            )[(unit_position + index - 2) % 7]
+            generated_bedrooms = (
+                0 if generated_type == "shophouse"
+                else 4 if generated_type in {"duplex", "penthouse"}
+                else (1, 2, 2, 3)[(unit_position - 1) % 4]
+            )
+            generated_area = (
+                36 + ((unit_position * 7 + index * 3) % 68)
+                if generated_type == "apartment"
+                else 92 + ((unit_position * 5) % 48)
+            )
+            generated_price = round(
+                (
+                    price
+                    + (generated_area - area) * 58_000_000
+                    + ((unit_position - 1) % 24) * 12_000_000
+                )
+                / 1_000_000
+            ) * 1_000_000
+            generated_floor = 2 + ((unit_position - 1) % 24)
+            add(
+                "real_estate_units",
+                id=generated_unit_id,
+                project_id=project,
+                unit_code=generated_unit_code,
+                block_code=generated_unit_code[0],
+                floor_number=generated_floor,
+                unit_type=generated_type,
+                bedroom_count=generated_bedrooms,
+                bathroom_count=(
+                    4 if generated_type in {"duplex", "penthouse"}
+                    else 3 if generated_type == "shophouse"
+                    else 1 + generated_bedrooms % 2
+                ),
+                net_area_m2=generated_area,
+                gross_area_m2=generated_area + (7 if generated_type == "apartment" else 16),
+                orientation=("Đông", "Nam", "Tây", "Bắc", "Đông Nam")[
+                    (unit_position + index) % 5
+                ],
+                view_description=(
+                    "Nội khu trung tâm"
+                    if unit_position % 3
+                    else description
+                ),
+                list_price=max(1_800_000_000, generated_price),
+                currency="VND",
+                price_version=1 + ((unit_position - 1) % 3),
+                inventory_status=generated_status,
+                status_as_of=f"2026-12-{1 + ((unit_position - 1) % 7):02d}T08:30:00+07:00",
+                is_public=generated_status in {"available", "reserved", "sold"},
+                attributes={
+                    "synthetic": True,
+                    "delivery_condition": (
+                        "Hoàn thiện cơ bản"
+                        if generated_type != "penthouse"
+                        else "Hoàn thiện cao cấp"
+                    ),
+                    "sales_priority": (
+                        "high"
+                        if generated_status in {"blocked", "hold", "reserved"}
+                        else "normal"
+                    ),
+                    "handoff_wave": 1 + ((unit_position - 1) % 4),
+                    "stale_days": (
+                        45 + ((unit_position * 11) % 180)
+                        if generated_status in {"hold", "blocked", "withdrawn"}
+                        else 0
+                    ),
+                },
+                source_system=SOURCE_SYSTEM,
+                source_record_id=f"UNIT-PORTFOLIO-{key}-{unit_position:03d}",
+                source_updated_at=AS_OF,
+            )
         add("investment_opportunities", id=opportunity, project_id=project,
             opportunity_code=f"LAND-DEMO-{key}",
             legal_entity_code=entity, name=f"Quỹ đất khảo sát {district} – demo {key}",
             address=f"{district}, {city}", latitude=lat, longitude=lon,
             geom=("point", lon, lat), land_area_m2=land_area, asking_price=asking,
             currency="VND", owner_subject="demo-investment-analyst", owner_unit="CEO / Executive",
-            status="ready_for_review", verification_status="partially_verified",
+            status=deal_status, verification_status=verification_status,
             source_system=SOURCE_SYSTEM, source_record_id=f"LAND-DEMO-{key}",
             attributes={"synthetic": True, "missing_information": [
                 "Hồ sơ pháp lý đất", "Xác nhận quy hoạch", "Giao dịch so sánh có kiểm chứng"]})
@@ -1885,13 +2099,21 @@ def portfolio_sql() -> str:
             progress=100, started_at="2026-12-04T07:00:00+07:00", completed_at=AS_OF)
         scenario = stable_uuid(f"portfolio:scenario:{key}")
         add("investment_scenarios", id=scenario, opportunity_id=opportunity,
-            scenario_code="base", version=1, calculation_version="financial-engine-demo-v1",
+            scenario_code=("base", "licensing_delay", "premium_exit")[(index - 1) % 3],
+            version=1,
+            calculation_version=(
+                "financial-engine-demo-v1",
+                "financial-engine-demo-v2",
+                "financial-engine-demo-legacy",
+            )[(index - 1) % 3],
             assumptions={"asking_price": asking, "development_cost": development,
                          "exit_value": exit_value, "holding_years": 5},
             results={"estimated_total_cost": total_cost, "estimated_nominal_margin": margin,
                      "estimated_margin_pct": round(margin / total_cost * 100, 2),
                      "warning": "Chưa tính chi phí vốn; không phải định giá."},
-            currency="VND", status="review", calculated_at=AS_OF,
+            currency="VND",
+            status=("draft", "review", "approved", "rejected", "superseded")[(index - 1) % 5],
+            calculated_at=AS_OF,
             created_by="demo-investment-analyst")
         add("investment_reports", id=report, opportunity_id=opportunity, version=1,
             analysis_run_id=investment_run, status="ready_for_review",
@@ -1923,25 +2145,36 @@ def portfolio_sql() -> str:
                       "visibility_scope": "public", "approval_status": "approved",
                       "source_url": f"demo://real-estate/{doc_code}", "synthetic": True,
                       "embedding_seed": "deterministic"})
+        quality_status = (
+            "fresh", "stale", "partial", "conflict", "failed", "fresh"
+        )[(index - 1) % 6]
+        data_status = (
+            "final", "provisional", "forecast", "missing", "restated"
+        )[(index - 1) % 5]
         add("business_metric_values", id=metric, metric_definition_id=stable_uuid("metric:available_units"),
             period_type="day", period_start="2026-12-04", period_end="2026-12-04",
-            legal_entity_code=entity, project_id=project, value=1, target_value=1,
-            unit="count", currency=None, data_status="final", quality_status="fresh", as_of=AS_OF,
+            legal_entity_code=entity, project_id=project,
+            value=None if data_status == "missing" else 1, target_value=1,
+            previous_value=index % 3, unit="count", currency=None,
+            data_status=data_status, quality_status=quality_status, as_of=AS_OF,
             source_system="crm_demo", source_record_id=f"INVENTORY-PORTFOLIO-{key}",
             source_updated_at=AS_OF, snapshot_version=1,
             lineage={"synthetic": True, "scope": "demo inventory only", "timezone": TIMEZONE})
         for value_id, code, value, target, unit_name, source_system, status in (
             (progress_metric, "project_progress", progress, progress_target,
-             "percent", "project_control_demo", "final"),
+             "percent", "project_control_demo",
+             ("final", "provisional", "forecast", "restated")[(index - 1) % 4]),
             (receivable_metric, "overdue_receivable", overdue, overdue_target,
-             "VND", "accounting_demo", "provisional"),
+             "VND", "accounting_demo",
+             ("provisional", "final", "restated", "forecast")[(index - 1) % 4]),
         ):
             add("business_metric_values", id=value_id,
                 metric_definition_id=stable_uuid(f"metric:{code}"), period_type="day",
                 period_start="2026-12-04", period_end="2026-12-04",
                 legal_entity_code=entity, project_id=project, value=value,
                 target_value=target, unit=unit_name, currency="VND" if unit_name == "VND" else None,
-                data_status=status, quality_status="fresh", as_of=AS_OF,
+                previous_value=value * (0.88 if index % 2 else 1.04),
+                data_status=status, quality_status=quality_status, as_of=AS_OF,
                 source_system=source_system, source_record_id=f"{code.upper()}-PORTFOLIO-{key}",
                 source_updated_at=AS_OF, snapshot_version=1,
                 lineage={"synthetic": True, "timezone": TIMEZONE, "source_batch": "DEMO-20261204-AM"})
@@ -2044,10 +2277,26 @@ def portfolio_sql() -> str:
             source_channel="webchat", source_campaign="demo_website_2026",
             requirements={"bedrooms": bedrooms, "desired_budget_max": price, "synthetic": True},
             budget_band=f"{price:,} VND", preferred_contact_time="18:00-20:00",
-            status="assigned", qualification_status="qualified", assigned_owner_subject=subject,
-            assigned_team="Khối Kinh doanh", consent_id=consent, duplicate_status="unique",
-            first_response_at=AS_OF, handoff_at=AS_OF, accepted_at=AS_OF,
-            source_record_id=f"LEAD-PORTFOLIO-{key}")
+            status=lead_status, qualification_status=qualification_status,
+            assigned_owner_subject=subject if lead_status not in {"new", "lost"} else None,
+            assigned_team="Khối Kinh doanh" if lead_status != "new" else None,
+            consent_id=consent,
+            duplicate_status=("unique", "unique", "possible_duplicate")[(index - 1) % 3],
+            first_response_at=(
+                f"2026-12-04T07:{5 + ((index * 7) % 50):02d}:00+07:00"
+                if lead_status != "new" else None
+            ),
+            handoff_at=AS_OF if lead_status in {"assigned", "meeting", "viewing", "proposal", "won", "closed"} else None,
+            accepted_at=AS_OF if lead_status in {"won", "closed"} else None,
+            closed_at=AS_OF if lead_status in {"won", "lost", "closed"} else None,
+            close_reason=(
+                "Đã chuyển đổi sau buổi xem dự án" if lead_status == "won"
+                else "Ngân sách không phù hợp" if lead_status == "lost"
+                else "Không phản hồi trong 14 ngày" if lead_status == "closed"
+                else None
+            ),
+            source_record_id=f"LEAD-PORTFOLIO-{key}",
+            created_at="2026-12-04T07:00:00+07:00")
 
     def sql_value(value: Any) -> str:
         if isinstance(value, (dict, list)):
@@ -2074,13 +2323,18 @@ def portfolio_sql() -> str:
 
 
 def customer_project_profiles_sql() -> str:
-    """Seed 1,000 synthetic customer profiles linked to real project records."""
+    """Seed diverse Faker personas linked to real projects, units and leads."""
     rng = random.Random(20261207)
-    surnames = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Vũ", "Đặng", "Bùi"]
-    middle_names = ["Minh", "Hoài", "Quốc", "Thuỳ", "Gia", "Thanh", "Ngọc", "Hải"]
-    given_names = ["An", "Anh", "Bảo", "Dương", "Hà", "Huy", "Linh", "Nam", "Nhi", "Phúc"]
-    kinds = ["lead"] * 65 + ["customer"] * 35
-    statuses = ["active"] * 91 + ["inactive"] * 7 + ["archived"] * 2
+    fake = Faker(["vi_VN", "en_US"])
+    fake.seed_instance(20261207)
+    kinds = (
+        ["lead"] * 55
+        + ["customer"] * 30
+        + ["partner"] * 6
+        + ["employee"] * 5
+        + ["anonymous"] * 4
+    )
+    statuses = ["active"] * 86 + ["inactive"] * 8 + ["archived"] * 4 + ["blocked"] * 2
     projects = [{
         "id": stable_uuid("project:river-park"),
         "code": "HCM_TP_RIVER_01",
@@ -2088,6 +2342,17 @@ def customer_project_profiles_sql() -> str:
         "district": "Bình Chánh",
         "city": "TP. Hồ Chí Minh",
         "property_type": "mixed_use",
+        "portfolio_index": 0,
+        "units": [
+            (stable_uuid(f"unit:{code}"), code, bedrooms, unit_type)
+            for code, unit_type, bedrooms in (
+                ("A-1205", "apartment", 2),
+                ("A-1808", "apartment", 3),
+                ("S-003", "shophouse", 0),
+                ("A-0902", "apartment", 2),
+                ("A-1501", "apartment", 3),
+            )
+        ],
     }]
     projects.extend({
         "id": stable_uuid(f"portfolio:project:{index:02d}"),
@@ -2096,21 +2361,59 @@ def customer_project_profiles_sql() -> str:
         "district": district,
         "city": city,
         "property_type": "apartment",
+        "portfolio_index": index,
+        "units": [
+            (
+                portfolio_unit_id(index, position),
+                portfolio_unit_code(index, position),
+                (
+                    0
+                    if (
+                        "apartment", "apartment", "apartment", "apartment",
+                        "duplex", "shophouse", "penthouse",
+                    )[(position + index - 2) % 7] == "shophouse"
+                    else 4
+                    if (
+                        "apartment", "apartment", "apartment", "apartment",
+                        "duplex", "shophouse", "penthouse",
+                    )[(position + index - 2) % 7] in {"duplex", "penthouse"}
+                    else (1, 2, 2, 3)[(position - 1) % 4]
+                ),
+                (
+                    "apartment", "apartment", "apartment", "apartment",
+                    "duplex", "shophouse", "penthouse",
+                )[(position + index - 2) % 7],
+            )
+            for position in range(1, PORTFOLIO_UNITS_PER_PROJECT + 1)
+        ],
     } for index, (name, district, city, *_rest) in enumerate(
         PORTFOLIO_PROJECT_LOCATIONS, 1
     ))
 
-    rows = []
+    rows: list[list[str]] = []
+    lead_rows: list[list[str]] = []
     for index in range(1, 1001):
         project = projects[(index - 1) % len(projects)]
+        unit_id, unit_code, unit_bedrooms, unit_type = project["units"][
+            (index * 7 + len(project["units"])) % len(project["units"])
+        ]
         profile_kind = rng.choice(kinds)
         profile_status = rng.choice(statuses)
-        full_name = (
-            f"{rng.choice(surnames)} {rng.choice(middle_names)} "
-            f"{rng.choice(given_names)}"
-        )
-        age = rng.randint(24, 62)
-        bedrooms = rng.choice([1, 2, 3, 4])
+        person_region = rng.choice(list(PROFILE_REGIONS))
+        person_city = rng.choice(PROFILE_REGIONS[person_region])
+        min_age, max_age = rng.choice(PROFILE_AGE_GROUPS)
+        person = {
+            "full_name": fake.name(),
+            "email": fake.email(),
+            "phone": fake.phone_number(),
+            "gender": rng.choice(PROFILE_GENDERS),
+            "age": rng.randint(min_age, max_age),
+            "region": person_region,
+            "city": person_city,
+            "occupation": rng.choice(PROFILE_OCCUPATIONS),
+            "income_level": rng.choice(PROFILE_INCOME_LEVELS),
+        }
+        bedrooms = unit_bedrooms if unit_bedrooms else rng.choice([1, 2, 3, 4])
         budget_min = rng.randint(25, 80) * 100_000_000
         budget_max = budget_min + rng.randint(8, 35) * 100_000_000
         acquisition = rng.choice(
@@ -2118,7 +2421,7 @@ def customer_project_profiles_sql() -> str:
             if profile_kind == "lead"
             else ["website", "showroom", "sales_referral", "event", "partner_channel"]
         )
-        is_anonymous = False
+        is_anonymous = profile_kind == "anonymous"
         profile_id = f"real-estate-profile-{index:04d}"
         if profile_kind == "customer":
             transaction = {
@@ -2127,7 +2430,8 @@ def customer_project_profiles_sql() -> str:
                 "status": rng.choice(["completed", "completed", "completed", "signed"]),
                 "amount_vnd": rng.randint(4, 40) * 100_000_000,
                 "transaction_date": f"2026-{rng.randint(1, 10):02d}-{rng.randint(1, 28):02d}",
-                "unit_code": f"{rng.choice(['A', 'B', 'C'])}-{rng.randint(1, 18):02d}{rng.randint(1, 20):02d}",
+                "unit_id": str(unit_id),
+                "unit_code": unit_code,
             }
             relationship = {
                 "lifecycle": "customer",
@@ -2136,7 +2440,7 @@ def customer_project_profiles_sql() -> str:
                 "lead_stage": "converted",
                 "converted_at": transaction["transaction_date"],
             }
-        else:
+        elif profile_kind == "lead":
             relationship = {
                 "lifecycle": "lead",
                 "has_transaction": False,
@@ -2149,20 +2453,60 @@ def customer_project_profiles_sql() -> str:
                     "remarketing_2026",
                 ]),
             }
+        elif profile_kind == "partner":
+            relationship = {
+                "lifecycle": "partner",
+                "has_transaction": False,
+                "partner_type": rng.choice(["broker", "bank", "construction", "consulting"]),
+                "collaboration_status": rng.choice(["active", "watchlist", "renewal"]),
+                "referred_leads": rng.randint(0, 18),
+                "partner_company": fake.company(),
+            }
+        elif profile_kind == "employee":
+            relationship = {
+                "lifecycle": "employee",
+                "has_transaction": False,
+                "employee_role": rng.choice([
+                    "Sales", "Sales", "Sales",
+                    "Finance", "Legal & Compliance",
+                    "Business Director", "IT & Security",
+                ]),
+                "employee_code": f"DEMO-EMP-{index:04d}",
+                "sales_team": (
+                    f"Sales {project['district']}"
+                    if project["portfolio_index"]
+                    else "Sales TP. Hồ Chí Minh"
+                ),
+                "employment_status": "active" if profile_status == "active" else profile_status,
+            }
+        else:
+            relationship = {
+                "lifecycle": "anonymous",
+                "has_transaction": False,
+                "visitor_segment": rng.choice(["first_visit", "returning", "campaign", "retargeting"]),
+                "identified": False,
+            }
         rows.append([
             quote(TENANT_ID),
             quote(profile_id),
             quote(profile_kind),
             quote(profile_status),
-            "NULL" if is_anonymous else quote(full_name),
-            "NULL" if is_anonymous else quote(f"customer-{index:04d}@example.invalid"),
-            "NULL" if is_anonymous else quote(f"09{index:08d}"),
+            "NULL" if is_anonymous else quote(str(person["full_name"])),
+            (
+                "NULL"
+                if is_anonymous
+                else quote(
+                    f"{re.sub(r'[^a-z0-9]+', '.', str(person['email']).split('@')[0].lower()).strip('.')}"
+                    f".{index:04d}@example.invalid"
+                )
+            ),
+            "NULL" if is_anonymous else quote(str(person["phone"])),
             quote("VN"),
-            str(age),
-            quote(rng.choice(["male", "female", "other"])),
-            quote("vi"),
+            "NULL" if is_anonymous else str(person["age"]),
+            "NULL" if is_anonymous else quote(str(person["gender"])),
+            quote("vi" if rng.random() < 0.86 else "en"),
             quote(f"2026-12-{rng.randint(1, 7):02d}T{rng.randint(8, 18):02d}:30:00+07:00"),
-            quote("confidential" if not is_anonymous else "internal"),
+            quote("internal" if profile_kind in {"anonymous", "partner"} else "confidential"),
             jsonb({
                 "synthetic": True,
                 "project_id": str(project["id"]),
@@ -2171,6 +2515,10 @@ def customer_project_profiles_sql() -> str:
                 "project_city": project["city"],
                 "project_district": project["district"],
                 "property_type": project["property_type"],
+                "unit_id": str(unit_id),
+                "unit_code": unit_code,
+                "unit_type": unit_type,
+                "unit_bedrooms": unit_bedrooms,
                 "preferred_bedrooms": bedrooms,
                 "budget_min_vnd": budget_min,
                 "budget_max_vnd": budget_max,
@@ -2179,11 +2527,89 @@ def customer_project_profiles_sql() -> str:
                     "second_home",
                 ]),
                 "acquisition_channel": acquisition,
+                "person_region": person["region"],
+                "person_city": person["city"],
+                "occupation": person["occupation"],
+                "income_level": person["income_level"],
                 **relationship,
             }),
             f"seed_vec768('customer-project-profile:{index:04d}')",
         ])
-    return insert(
+
+        if profile_kind in {"lead", "customer"}:
+            lead_status = (
+                "won"
+                if profile_kind == "customer"
+                else {
+                    "new": "new",
+                    "contacted": "contacted",
+                    "qualified": "qualified",
+                    "site_visit": "viewing",
+                    "negotiating": "proposal",
+                }[str(relationship["lead_stage"])]
+            )
+            first_response_at = (
+                f"2026-12-{1 + index % 7:02d}T"
+                f"{8 + index % 10:02d}:{15 + index % 40:02d}:00+07:00"
+                if lead_status != "new"
+                else None
+            )
+            assigned = lead_status != "new"
+            won = lead_status == "won"
+            lead_rows.append([
+                quote(str(stable_uuid(f"profile-sales-lead:{index:04d}"))),
+                quote(TENANT_ID),
+                quote(profile_id),
+                "NULL",
+                "NULL",
+                quote(str(project["id"])),
+                quote(str(unit_id)),
+                quote(
+                    "partner_referral"
+                    if acquisition == "partner_channel"
+                    else "crm_import"
+                    if profile_kind == "customer"
+                    else "webchat"
+                ),
+                quote(
+                    str(relationship.get("source_campaign", "customer_care_2026"))
+                ),
+                jsonb({
+                    "bedrooms": bedrooms,
+                    "unit_type": unit_type,
+                    "desired_budget_min": budget_min,
+                    "desired_budget_max": budget_max,
+                    "project_code": project["code"],
+                    "unit_code": unit_code,
+                    "synthetic": True,
+                }),
+                quote(f"{budget_min // 100_000_000 / 10:g}-{budget_max // 100_000_000 / 10:g} tỷ VND"),
+                quote(rng.choice(["08:00-12:00", "13:00-17:00", "18:00-20:00"])),
+                quote(lead_status),
+                quote("converted" if won else "qualified" if lead_status in {"qualified", "viewing", "proposal"} else "nurture"),
+                quote(
+                    "demo-sales-advisor"
+                    if not project["portfolio_index"]
+                    else f"demo-portfolio-advisor-{project['portfolio_index']:02d}"
+                ) if assigned else "NULL",
+                quote("Sales") if assigned else "NULL",
+                "NULL",
+                quote("unique"),
+                "NULL",
+                quote(first_response_at) if first_response_at else "NULL",
+                (
+                    quote(first_response_at)
+                    if first_response_at and lead_status in {"viewing", "proposal", "won"}
+                    else "NULL"
+                ),
+                quote(first_response_at) if won and first_response_at else "NULL",
+                quote(first_response_at) if won and first_response_at else "NULL",
+                quote("Đã hoàn tất giao dịch demo") if won else "NULL",
+                quote(f"PROFILE-LEAD-{index:04d}"),
+                quote("2026-12-01T08:00:00+07:00"),
+            ])
+
+    profiles_sql = insert(
         "customer_profile",
         (
             "tenant_id", "cdp_profile_id", "profile_kind", "profile_status",
@@ -2194,6 +2620,271 @@ def customer_project_profiles_sql() -> str:
         rows,
         "ON CONFLICT (tenant_id, cdp_profile_id) DO NOTHING",
     )
+    sales_leads_sql = insert(
+        "sales_leads",
+        (
+            "id", "tenant_id", "cdp_profile_id", "visitor_id", "chat_session_id",
+            "project_id", "unit_id", "source_channel", "source_campaign",
+            "requirements", "budget_band", "preferred_contact_time", "status",
+            "qualification_status", "assigned_owner_subject", "assigned_team",
+            "consent_id", "duplicate_status", "duplicate_group_id",
+            "first_response_at", "handoff_at", "accepted_at", "closed_at",
+            "close_reason", "source_record_id", "created_at",
+        ),
+        lead_rows,
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return profiles_sql + "\n" + sales_leads_sql
+
+
+def customer_surveys_sql() -> str:
+    """Seed survey lifecycle, completion, and answer-volume cases for analytics."""
+    rng = random.Random(20261210)
+    survey_specs = [
+        {
+            "key": "buyer-readiness",
+            "code": "BUYER_READINESS_2026",
+            "name": "Khảo sát nhu cầu mua bất động sản 2026",
+            "description": "Đo ngân sách, thời điểm mua và ưu tiên vị trí của khách hàng.",
+            "type": "customer",
+            "status": "published",
+            "questions": [
+                {"id": "purchase_timeline", "label": "Thời điểm dự kiến mua"},
+                {"id": "project_priority", "label": "Yếu tố ưu tiên khi chọn dự án"},
+                {"id": "budget_band", "label": "Khoảng ngân sách phù hợp"},
+            ],
+            "responses": 48,
+        },
+        {
+            "key": "viewing-feedback",
+            "code": "VIEWING_FEEDBACK_2026",
+            "name": "Phản hồi sau tham quan dự án",
+            "description": "Đánh giá trải nghiệm tham quan và mức độ quan tâm sau sự kiện.",
+            "type": "feedback",
+            "status": "published",
+            "questions": [
+                {"id": "visit_rating", "label": "Đánh giá chuyến tham quan"},
+                {"id": "next_action", "label": "Bước tiếp theo mong muốn"},
+                {"id": "improvement_note", "label": "Điểm cần cải thiện"},
+            ],
+            "responses": 31,
+        },
+        {
+            "key": "partner-pulse",
+            "code": "PARTNER_PULSE_Q4",
+            "name": "Khảo sát đối tác kinh doanh quý 4",
+            "description": "Đo mức sẵn sàng phối hợp của kênh đối tác.",
+            "type": "business",
+            "status": "archived",
+            "questions": [
+                {"id": "lead_quality", "label": "Chất lượng lead từ chiến dịch"},
+                {"id": "collaboration_score", "label": "Mức độ phối hợp"},
+            ],
+            "responses": 12,
+        },
+        {
+            "key": "employee-service",
+            "code": "EMPLOYEE_SERVICE_DRAFT",
+            "name": "Khảo sát chất lượng dịch vụ nội bộ",
+            "description": "Bản nháp dành cho đội vận hành và QC dữ liệu.",
+            "type": "assessment",
+            "status": "draft",
+            "questions": [
+                {"id": "response_sla", "label": "SLA phản hồi"},
+                {"id": "data_issue", "label": "Vấn đề dữ liệu gặp phải"},
+            ],
+            "responses": 0,
+        },
+    ]
+    survey_rows: list[list[str]] = []
+    version_rows: list[list[str]] = []
+    response_rows: list[list[str]] = []
+    survey_lead_rows: list[list[str]] = []
+    for survey_index, spec in enumerate(survey_specs, start=1):
+        survey_id = stable_uuid(f"survey:{spec['key']}")
+        version_id = stable_uuid(f"survey-version:{spec['key']}:1")
+        version_status = "draft" if spec["status"] == "draft" else "published"
+        published_at = (
+            "NULL"
+            if version_status == "draft"
+            else quote(f"2026-11-{10 + survey_index:02d}T09:00:00+07:00")
+        )
+        survey_rows.append([
+            quote(str(survey_id)),
+            quote(TENANT_ID),
+            quote(str(spec["code"])),
+            quote(str(spec["name"])),
+            quote(str(spec["description"])),
+            quote(str(spec["type"])),
+            quote(str(spec["status"])),
+            "1",
+            quote(str(version_id)) if version_status == "draft" else "NULL",
+            quote("demo-survey-owner"),
+            quote("demo-survey-owner"),
+            quote("2026-11-01T08:00:00+07:00"),
+            quote(AS_OF),
+        ])
+        markdown_lines = [f"# {spec['name']}", "", str(spec["description"]), ""]
+        for question in spec["questions"]:
+            markdown_lines.extend([
+                f"## {question['label']}",
+                f"- ID: `{question['id']}`",
+                "- Type: text",
+                "",
+            ])
+        schema = {
+            "title": spec["name"],
+            "sections": [{
+                "id": "main",
+                "title": "Nội dung khảo sát",
+                "questions": spec["questions"],
+            }],
+        }
+        version_rows.append([
+            quote(str(version_id)),
+            quote(TENANT_ID),
+            quote(str(survey_id)),
+            "1",
+            quote(version_status),
+            quote("\n".join(markdown_lines)),
+            jsonb(schema),
+            published_at,
+            quote("demo-survey-owner"),
+            quote("2026-11-01T08:00:00+07:00"),
+        ])
+        for response_index in range(1, int(spec["responses"]) + 1):
+            response_status = (
+                "submitted", "submitted", "submitted",
+                "in_progress", "submitted", "abandoned",
+            )[(response_index - 1) % 6]
+            profile_number = ((survey_index - 1) * 20 + response_index) % 1000 + 1
+            profile_id = f"real-estate-profile-{profile_number:04d}"
+            answers: dict[str, Any] = {}
+            if response_status == "submitted":
+                answers = {
+                    "purchase_timeline": rng.choice(["3 tháng", "6-12 tháng", "trên 1 năm"]),
+                    "project_priority": rng.choice(["vị trí", "pháp lý", "giá", "tiến độ"]),
+                    "budget_band": rng.choice(["2-4 tỷ", "4-6 tỷ", "6-10 tỷ"]),
+                    "visit_rating": rng.choice(["4/5", "5/5", "3/5"]),
+                    "next_action": rng.choice(["gặp tư vấn", "nhận báo giá", "chờ pháp lý"]),
+                    "improvement_note": rng.choice(["bến xe", "bảng giá", "thời gian giao nhà"]),
+                    "lead_quality": rng.choice(["tốt", "trung bình", "cần cải thiện"]),
+                    "collaboration_score": rng.choice(["cao", "trung bình"]),
+                }
+                question_ids = {item["id"] for item in spec["questions"]}
+                answers = {key: value for key, value in answers.items() if key in question_ids}
+                if response_index % 11 == 0:
+                    answers = {}
+            response_code = f"SUR-{survey_index:02d}-{response_index:03d}"
+            response_id = stable_uuid(f"survey-response:{spec['key']}:{response_index:03d}")
+            submitted_at = (
+                quote(f"2026-11-{15 + survey_index:02d}T{8 + response_index % 10:02d}:30:00+07:00")
+                if response_status == "submitted"
+                else "NULL"
+            )
+            response_rows.append([
+                quote(str(response_id)),
+                quote(TENANT_ID),
+                quote(str(survey_id)),
+                quote(str(version_id)),
+                quote(response_code),
+                quote(profile_id),
+                quote(f"Khách khảo sát {survey_index}-{response_index}"),
+                quote(f"survey-{survey_index}-{response_index}@example.invalid"),
+                quote(f"098{survey_index}{response_index:06d}"),
+                jsonb(answers),
+                quote(response_status),
+                quote(f"2026-11-{14 + survey_index:02d}T08:00:00+07:00"),
+                submitted_at,
+                quote("web_survey"),
+                jsonb({
+                    "synthetic": True,
+                    "language": "vi",
+                    "channel": "qr" if response_index % 3 == 0 else "web",
+                }),
+                quote(f"2026-11-{14 + survey_index:02d}T08:00:00+07:00"),
+                submitted_at if response_status == "submitted" else quote(AS_OF),
+            ])
+            if response_status == "submitted" and response_index % 7 == 0:
+                lead_status = ("new", "contacted", "qualified", "assigned")[
+                    (response_index // 7 - 1) % 4
+                ]
+                survey_lead_rows.append([
+                    quote(str(stable_uuid(f"survey-lead:{spec['key']}:{response_index:03d}"))),
+                    quote(TENANT_ID),
+                    quote(profile_id),
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                    quote("survey"),
+                    quote(str(spec["code"])),
+                    jsonb({"survey_response_code": response_code, "synthetic": True}),
+                    quote("Chưa xác định"),
+                    "NULL",
+                    quote(lead_status),
+                    quote("survey_qualified" if lead_status == "qualified" else None)
+                    if lead_status == "qualified" else "NULL",
+                    "NULL",
+                    quote("Sales"),
+                    "NULL",
+                    quote("unchecked"),
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                    quote(response_code),
+                    quote("2026-11-15T08:00:00+07:00"),
+                ])
+
+    surveys = insert(
+        "customer_surveys",
+        (
+            "id", "tenant_id", "code", "name", "description", "survey_type",
+            "status", "current_version", "draft_version_id", "created_by",
+            "updated_by", "created_at", "updated_at",
+        ),
+        survey_rows,
+        "ON CONFLICT (tenant_id, code) DO NOTHING",
+    )
+    versions = insert(
+        "customer_survey_versions",
+        (
+            "id", "tenant_id", "survey_id", "version", "status",
+            "markdown_content", "schema_json", "published_at", "created_by",
+            "created_at",
+        ),
+        version_rows,
+        "ON CONFLICT (tenant_id, survey_id, version) DO NOTHING",
+    )
+    responses = insert(
+        "customer_survey_responses",
+        (
+            "id", "tenant_id", "survey_id", "survey_version_id", "response_code",
+            "customer_profile_id", "respondent_name", "respondent_email",
+            "respondent_phone", "answers_jsonb", "status", "started_at",
+            "submitted_at", "source", "metadata_jsonb", "created_at", "updated_at",
+        ),
+        response_rows,
+        "ON CONFLICT (tenant_id, response_code) DO NOTHING",
+    )
+    survey_leads = insert(
+        "sales_leads",
+        (
+            "id", "tenant_id", "cdp_profile_id", "visitor_id", "chat_session_id",
+            "project_id", "unit_id", "source_channel", "source_campaign",
+            "requirements", "budget_band", "preferred_contact_time", "status",
+            "qualification_status", "assigned_owner_subject", "assigned_team",
+            "consent_id", "duplicate_status", "first_response_at", "handoff_at",
+            "accepted_at", "closed_at", "close_reason", "source_record_id",
+            "created_at",
+        ),
+        survey_lead_rows,
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return surveys + "\n" + versions + "\n" + responses + "\n" + survey_leads
+
 
 def validation_sql() -> str:
     tenant = quote(TENANT_ID)
@@ -2204,8 +2895,11 @@ DECLARE
     public_unit_count INTEGER;
     public_knowledge_count INTEGER;
     internal_opportunity_count INTEGER;
+    unit_count INTEGER;
     project_profile_count INTEGER;
     invalid_project_profile_count INTEGER;
+    invalid_project_unit_profile_count INTEGER;
+    linked_profile_lead_count INTEGER;
     table_name TEXT;
     row_count INTEGER;
 BEGIN
@@ -2226,6 +2920,9 @@ BEGIN
     SELECT count(*) INTO internal_opportunity_count
     FROM investment_opportunities
     WHERE tenant_id = {tenant};
+    SELECT count(*) INTO unit_count
+    FROM real_estate_units
+    WHERE tenant_id = {tenant};
     SELECT count(*) INTO project_profile_count
     FROM customer_profile
     WHERE tenant_id = {tenant}
@@ -2243,6 +2940,27 @@ BEGIN
             AND project.name = profile.metadata ->> 'project_name'
             AND project.city = profile.metadata ->> 'project_city'
       );
+    SELECT count(*) INTO invalid_project_unit_profile_count
+    FROM customer_profile AS profile
+    WHERE profile.tenant_id = {tenant}
+      AND profile.cdp_profile_id LIKE 'real-estate-profile-%'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM real_estate_units AS unit
+          JOIN real_estate_projects AS project
+            ON project.tenant_id = unit.tenant_id
+           AND project.id = unit.project_id
+          WHERE unit.tenant_id = profile.tenant_id
+            AND unit.id::text = profile.metadata ->> 'unit_id'
+            AND unit.unit_code = profile.metadata ->> 'unit_code'
+            AND project.id::text = profile.metadata ->> 'project_id'
+      );
+    SELECT count(DISTINCT cdp_profile_id) INTO linked_profile_lead_count
+    FROM sales_leads
+    WHERE tenant_id = {tenant}
+      AND cdp_profile_id LIKE 'real-estate-profile-%'
+      AND project_id IS NOT NULL
+      AND unit_id IS NOT NULL;
 
     IF public_project_count < 1 THEN
         RAISE EXCEPTION 'Real-estate seed has no approved public project.';
@@ -2278,6 +2996,79 @@ BEGIN
         RAISE EXCEPTION 'Real-estate seed has % profiles with invalid project links.',
             invalid_project_profile_count;
     END IF;
+    IF invalid_project_unit_profile_count <> 0 THEN
+        RAISE EXCEPTION
+            'Real-estate seed has % profiles with invalid project/unit links.',
+            invalid_project_unit_profile_count;
+    END IF;
+    IF linked_profile_lead_count < 700 THEN
+        RAISE EXCEPTION
+            'Real-estate seed expected at least 700 project/unit-linked leads, found %.',
+            linked_profile_lead_count;
+    END IF;
+    IF (SELECT count(DISTINCT profile_kind) FROM customer_profile WHERE tenant_id = {tenant}) < 5 THEN
+        RAISE EXCEPTION 'Real-estate seed must cover all five profile kinds.';
+    END IF;
+    IF (SELECT count(DISTINCT status) FROM legal_entities WHERE tenant_id = {tenant}) < 3 THEN
+        RAISE EXCEPTION 'Real-estate seed must cover active and inactive legal-entity states.';
+    END IF;
+    IF (SELECT count(DISTINCT status) FROM real_estate_projects WHERE tenant_id = {tenant}) < 4
+       OR (SELECT count(DISTINCT sales_approval_status) FROM real_estate_projects WHERE tenant_id = {tenant}) < 3 THEN
+        RAISE EXCEPTION 'Real-estate seed project lifecycle or approval coverage is incomplete.';
+    END IF;
+    IF (SELECT count(DISTINCT inventory_status) FROM real_estate_units WHERE tenant_id = {tenant}) < 7 THEN
+        RAISE EXCEPTION 'Real-estate seed unit inventory coverage is incomplete.';
+    END IF;
+    IF unit_count <= 1000 THEN
+        RAISE EXCEPTION 'Real-estate seed expected more than 1000 units, found %.',
+            unit_count;
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM real_estate_projects AS project
+        LEFT JOIN real_estate_units AS unit
+          ON unit.tenant_id = project.tenant_id
+         AND unit.project_id = project.id
+         AND project.project_code LIKE 'DEMO-PORTFOLIO-%'
+        WHERE project.tenant_id = {tenant}
+          AND project.project_code LIKE 'DEMO-PORTFOLIO-%'
+        GROUP BY project.id
+        HAVING count(unit.id) < {PORTFOLIO_UNITS_PER_PROJECT}
+    ) THEN
+        RAISE EXCEPTION
+            'Each portfolio project must have at least % seeded units.',
+            {PORTFOLIO_UNITS_PER_PROJECT};
+    END IF;
+    IF (SELECT count(DISTINCT status) FROM investment_opportunities WHERE tenant_id = {tenant}) < 6
+       OR (SELECT count(DISTINCT verification_status) FROM investment_opportunities WHERE tenant_id = {tenant}) < 4 THEN
+        RAISE EXCEPTION 'Real-estate seed investment pipeline or verification coverage is incomplete.';
+    END IF;
+    IF (SELECT count(DISTINCT status) FROM investment_scenarios WHERE tenant_id = {tenant}) < 4 THEN
+        RAISE EXCEPTION 'Real-estate seed investment scenario coverage is incomplete.';
+    END IF;
+    IF (SELECT count(DISTINCT quality_status) FROM business_metric_values WHERE tenant_id = {tenant}) < 4
+       OR (SELECT count(DISTINCT data_status) FROM business_metric_values WHERE tenant_id = {tenant}) < 4 THEN
+        RAISE EXCEPTION 'Real-estate seed KPI quality coverage is incomplete.';
+    END IF;
+    IF (SELECT count(DISTINCT status) FROM sales_leads WHERE tenant_id = {tenant}) < 8 THEN
+        RAISE EXCEPTION 'Real-estate seed sales funnel coverage is incomplete.';
+    END IF;
+    IF (SELECT count(*) FROM customer_surveys WHERE tenant_id = {tenant}) < 4 THEN
+        RAISE EXCEPTION 'Real-estate seed requires published, archived, and draft surveys.';
+    END IF;
+    IF (SELECT count(DISTINCT status) FROM customer_survey_responses WHERE tenant_id = {tenant}) < 3 THEN
+        RAISE EXCEPTION 'Real-estate seed survey response coverage is incomplete.';
+    END IF;
+    IF (
+        SELECT 1
+        FROM customer_survey_responses
+        WHERE tenant_id = {tenant}
+          AND status = 'submitted'
+          AND answers_jsonb <> '{{}}'::jsonb
+        LIMIT 1
+    ) IS NULL THEN
+        RAISE EXCEPTION 'Real-estate seed has no submitted survey responses with answers.';
+    END IF;
 
     FOREACH table_name IN ARRAY ARRAY[
         'legal_entities', 'system_users', 'customer_profile', 'real_estate_projects',
@@ -2287,7 +3078,8 @@ BEGIN
         'business_metric_values', 'executive_briefs', 'management_actions',
         'access_grants', 'persona_consents', 'persona_contexts', 'chat_sessions',
         'chat_messages', 'recommendation_items', 'recommendation_decisions',
-        'recommendation_outcomes', 'sales_leads'
+        'recommendation_outcomes', 'sales_leads',
+        'customer_survey_responses'
     ] LOOP
         EXECUTE format('SELECT count(*) FROM %I WHERE tenant_id = $1', table_name)
             INTO row_count USING {tenant};
@@ -2334,7 +3126,8 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("7. Demo 3 – anonymous chat, consent and sales handoff", public_chat_sql())
     body += section("8. Additional connected portfolio cases", portfolio_sql())
     body += section("9. Project-linked customer profiles", customer_project_profiles_sql())
-    body += section("10. Seed completeness checks", validation_sql())
+    body += section("10. Survey lifecycle and response analytics", customer_surveys_sql())
+    body += section("11. Seed completeness checks", validation_sql())
     body += "\nDROP FUNCTION seed_vec768(TEXT);\nCOMMIT;\n"
     return body
 
