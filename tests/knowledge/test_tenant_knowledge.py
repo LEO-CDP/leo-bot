@@ -1081,6 +1081,16 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '"Business Director"' in dashboard_js
     assert '"Legal & Compliance"' in dashboard_js
     assert "knowledge-source-summary-grid" in dashboard_templates
+    assert "dashboard-template-opportunity-map" in dashboard_templates
+    assert 'data-opportunity-map-iframe' in dashboard_templates
+    assert "https://www.google.com/maps?q=" in dashboard_js
+    assert 'renderOpportunityMap(record, true)' in dashboard_js
+    assert 'const opportunity = source && typeof source === "object" ? source : {};' in dashboard_js
+    assert 'map: renderOpportunityMap(opportunity)' in dashboard_js
+    assert 'id="opportunity-analysis-map"' in dashboard_templates
+    assert "frame-src 'self' https://www.google.com https://maps.google.com" in response.headers[
+        "content-security-policy"
+    ]
     assert "const appendAction = " in dashboard_js
     assert "knowledge-source-footer-actions" in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js

@@ -54,6 +54,7 @@ def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
         "default-src 'self'; "
         "base-uri 'self'; "
         "connect-src 'self' https://cdn.jsdelivr.net; "
+        "frame-src 'self' https://www.google.com https://maps.google.com; "
         "frame-ancestors 'none'; "
         "form-action 'self'; "
         "img-src 'self' data: https:; "

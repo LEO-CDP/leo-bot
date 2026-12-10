@@ -3313,6 +3313,144 @@ button.knowledge-source-metric:focus-visible {
   gap: 0.8rem;
 }
 
+.opportunity-map-panel {
+  overflow: hidden;
+  border: 1px solid #dfe6ef;
+  border-radius: 0.9rem;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(23, 32, 51, 0.04);
+}
+
+.opportunity-map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid #e8edf4;
+  background:
+    radial-gradient(circle at 95% 0%, rgba(37, 99, 235, 0.1), transparent 32%),
+    #fbfdff;
+}
+
+.opportunity-map-heading h3 {
+  margin: 0.15rem 0 0.2rem;
+  font-size: 0.95rem;
+  font-weight: 750;
+}
+
+.opportunity-map-heading p {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.opportunity-map-kicker {
+  color: #2563eb;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.opportunity-map-kicker i {
+  margin-right: 0.3rem;
+}
+
+.opportunity-map-frame {
+  position: relative;
+  min-height: 20rem;
+  background:
+    linear-gradient(135deg, rgba(226, 232, 240, 0.65), rgba(248, 250, 252, 0.9));
+}
+
+.opportunity-map-frame iframe {
+  display: block;
+  width: 100%;
+  height: 20rem;
+  border: 0;
+}
+
+.opportunity-map-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 2rem;
+  color: #64748b;
+  text-align: center;
+}
+
+.opportunity-map-empty i {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 0.25rem;
+  place-items: center;
+  color: #2563eb;
+  font-size: 1.25rem;
+  border-radius: 0.85rem;
+  background: #dbeafe;
+}
+
+.opportunity-map-empty strong {
+  color: #334155;
+  font-size: 0.82rem;
+}
+
+.opportunity-map-empty span {
+  max-width: 28rem;
+  font-size: 0.72rem;
+}
+
+.opportunity-map-coordinates {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  color: #64748b;
+  font-size: 0.7rem;
+  border-top: 1px solid #e8edf4;
+  background: #f8fafc;
+}
+
+#record-modal .data-management-form > .nav + .tab-content {
+  min-height: 15rem;
+}
+
+#record-modal .data-management-form .record-nav-tabs {
+  margin-bottom: 0.9rem !important;
+  padding-bottom: 0.15rem;
+}
+
+#record-modal .data-management-form .tab-pane > .row {
+  padding: 0.95rem;
+  border: 1px solid #dfe6ef;
+  border-radius: 0.85rem;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.025);
+}
+
+@media (max-width: 575.98px) {
+  .opportunity-map-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .opportunity-map-heading .btn {
+    width: 100%;
+  }
+
+  .opportunity-map-frame,
+  .opportunity-map-frame iframe {
+    min-height: 16rem;
+    height: 16rem;
+  }
+}
+
 .record-form-section {
   overflow: hidden;
   border: 1px solid #dfe6ef;

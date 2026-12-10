@@ -1261,6 +1261,18 @@
             maxlength: 255,
             step: type === "number",
             age: key === "age",
+            min: key === "latitude"
+              ? "-90"
+              : key === "longitude"
+                ? "-180"
+                : ["land_area_m2", "asking_price"].includes(key)
+                  ? "0"
+                  : "",
+            max: key === "latitude"
+              ? "90"
+              : key === "longitude"
+                ? "180"
+                : "",
           });
         }
         const fullWidth = ["textarea", "json", "address"].includes(type);
@@ -1274,7 +1286,11 @@
             ? t("unitTypeHint")
             : key === "orientation"
               ? t("orientationHint")
-              : "",
+              : ["latitude", "longitude"].includes(key)
+                ? t("coordinatesHint")
+                : key === "address" && view === "opportunities"
+                  ? t("mapAddressHint")
+                  : "",
         });
       }
       function recordEditorSections(view, fields) {
@@ -1302,6 +1318,29 @@
         }).filter(section => section.fields.length);
       }
       function renderRecordEditorSections(view, fields, record, relationOptions) {
+        if (view === "opportunities") {
+          const fieldNames = [
+            ["dealInformation", "bi-briefcase", ["opportunity_code", "name", "legal_entity_code", "project_id", "land_area_m2", "asking_price", "currency"]],
+            ["ownershipStatus", "bi-person-check", ["owner_subject", "owner_unit", "status", "verification_status"]],
+            ["locationMap", "bi-geo-alt", ["address", "latitude", "longitude"]],
+            ["dataLineage", "bi-diagram-3", ["source_system", "source_record_id", "attributes"]],
+          ];
+          const renderFields = names => render("record-field-row", {
+            fields: names.map(name => fields.find(field => field[0] === name))
+              .filter(Boolean)
+              .map(field => renderRecordFormField(view, field, record?.[field[0]], relationOptions))
+              .join(""),
+          });
+          return detailTabs(fieldNames.map(([labelKey, icon, names]) => ({
+            label: t(labelKey),
+            icon,
+            content: renderFields(names),
+          })).concat({
+            label: t("map"),
+            icon: "bi-map",
+            content: renderOpportunityMap(record, true),
+          }));
+        }
         if (!["projects", "units"].includes(view)) {
           return render("record-field-row", {fields: fields.map(field =>
             renderRecordFormField(view, field, record?.[field[0]], relationOptions)
@@ -1322,6 +1361,97 @@
             };
           }),
         });
+      }
+      function opportunityMapLocation(source = {}) {
+        const opportunity = source && typeof source === "object" ? source : {};
+        const latitudeValue = String(opportunity.latitude ?? "").trim();
+        const longitudeValue = String(opportunity.longitude ?? "").trim();
+        const latitude = Number(latitudeValue);
+        const longitude = Number(longitudeValue);
+        const coordinates = latitudeValue !== ""
+          && longitudeValue !== ""
+          && Number.isFinite(latitude)
+          && Number.isFinite(longitude)
+          && latitude >= -90
+          && latitude <= 90
+          && longitude >= -180
+          && longitude <= 180
+          ? `${latitude},${longitude}`
+          : "";
+        const address = String(opportunity.address || "").trim();
+        const query = coordinates || address;
+        return {
+          query,
+          coordinates,
+          embedUrl: query
+            ? `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=16&output=embed`
+            : "",
+          externalUrl: query
+            ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+            : "",
+        };
+      }
+      function renderOpportunityMap(record, isEditor = false) {
+        const location = opportunityMapLocation(record);
+        return render("opportunity-map", {
+          kicker: t("mapLocation"),
+          title: t(isEditor ? "mapPreview" : "location"),
+          description: isEditor
+            ? t("mapPreviewHint")
+            : record?.address || t("mapLocationUnavailable"),
+          emptyClass: location.embedUrl ? "d-none" : "",
+          emptyTitle: t("mapLocationUnavailable"),
+          emptyHint: t("locationMap"),
+          embedUrl: location.embedUrl,
+          externalUrl: location.externalUrl,
+          linkClass: location.externalUrl ? "" : "d-none",
+          openLabel: t("openInGoogleMaps"),
+          coordinates: location.coordinates,
+          coordinatesClass: location.coordinates ? "" : "d-none",
+        });
+      }
+      function bindOpportunityMapPreview(form) {
+        if (state.view !== "opportunities" || !form) return;
+        const latitude = form.elements?.namedItem("latitude");
+        const longitude = form.elements?.namedItem("longitude");
+        const address = form.elements?.namedItem("address");
+        if (!(address || (latitude && longitude))) return;
+        const iframe = LeoAdminDom.one("[data-opportunity-map-iframe]", form);
+        const empty = LeoAdminDom.one("[data-opportunity-map-empty]", form);
+        if (!iframe || !empty) return;
+        const refresh = () => {
+          const location = opportunityMapLocation({
+            latitude: latitude?.value,
+            longitude: longitude?.value,
+            address: address?.value,
+          });
+          iframe.classList.toggle("d-none", !location.embedUrl);
+          if (location.embedUrl) iframe.src = location.embedUrl;
+          else iframe.removeAttribute("src");
+          empty.classList.toggle("d-none", Boolean(location.embedUrl));
+          const link = LeoAdminDom.one("[data-opportunity-map-link]", form);
+          if (link) {
+            link.classList.toggle("d-none", !location.externalUrl);
+            if (location.externalUrl) link.href = location.externalUrl;
+            else link.removeAttribute("href");
+          }
+          const coordinates = LeoAdminDom.one("[data-opportunity-map-coordinates]", form);
+          if (coordinates) {
+            coordinates.textContent = location.coordinates;
+            coordinates.closest(".opportunity-map-coordinates")?.classList.toggle("d-none", !location.coordinates);
+          }
+        };
+        [latitude, longitude, address].filter(Boolean).forEach(control => {
+          control.addEventListener("input", refresh);
+          control.addEventListener("change", refresh);
+        });
+        form.addEventListener("invalid", event => {
+          const pane = event.target.closest?.(".tab-pane");
+          if (!pane?.id) return;
+          const trigger = LeoAdminDom.one(`[data-bs-target="#${CSS.escape(pane.id)}"]`, form);
+          if (trigger) bootstrap.Tab.getOrCreateInstance(trigger).show();
+        }, true);
+        refresh();
       }
       function renderRecordImageUploader(view, record) {
         if (!["projects", "units"].includes(view)) return "";
@@ -1568,6 +1698,7 @@
             saveLabel: record ? t("saveChanges") : t("createRecord"),
           });
           $("record-editor-form").addEventListener("submit", saveRecordEditor);
+          bindOpportunityMapPreview($("record-editor-form"));
           await bindRecordImageUploader(view);
           $("record-editor-cancel").addEventListener("click", () => {
             if (record) openRecord(record);
@@ -2994,6 +3125,8 @@
             ].join(""),
             scenariosLabel: t("scenarios"),
             reportsLabel: t("reports"),
+            mapLabel: t("map"),
+            map: renderOpportunityMap(opportunity),
             scenarioCount: detail.scenarios.length,
             reportCount: detail.reports.length,
             noScenariosLabel: t("noScenarios"),
@@ -3774,7 +3907,15 @@
           record.name,
           [record.opportunity_code, record.address].filter(Boolean).join(" · "),
           [record.status, record.verification_status]
-        ) + detailTabs([
+        ) + render("unit-detail-summary", {
+          fields: [
+            [t("askingPrice"), formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-coin"],
+            [t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"],
+            [t("ownerUnit"), record.owner_unit, "bi-people"],
+            [t("verification"), humanize(record.verification_status), "bi-patch-check"],
+          ].map(([label, value, icon]) => ({label, value: value ?? "—", icon})),
+          gallery: "",
+        }) + detailTabs([
           {
             label: t("investmentSnapshot"),
             icon: "bi-cash-stack",
@@ -3786,6 +3927,11 @@
               detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
               detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg"),
             ].join("")})
+          },
+          {
+            label: t("map"),
+            icon: "bi-map",
+            content: renderOpportunityMap(record)
           },
           {
             label: t("verificationDetails"),

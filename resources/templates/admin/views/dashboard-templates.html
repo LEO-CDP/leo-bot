@@ -248,7 +248,8 @@
 <template id="dashboard-template-form-input">
   <input id="{{id}}" class="form-control" name="{{name}}" type="{{type}}"
     value="{{value}}" {{#if required}}required{{/if}} {{#if step}}step="any"{{/if}}
-    {{#if age}}min="0" max="130"{{/if}} {{#if placeholder}}placeholder="{{placeholder}}"{{/if}}
+    {{#if age}}min="0" max="130"{{else}}{{#if min}}min="{{min}}"{{/if}} {{#if max}}max="{{max}}"{{/if}}{{/if}}
+    {{#if placeholder}}placeholder="{{placeholder}}"{{/if}}
     maxlength="{{maxlength}}">
 </template>
 
@@ -692,6 +693,10 @@
           <button class="nav-link" type="button" role="tab" data-bs-toggle="tab"
             data-bs-target="#opportunity-reports" aria-selected="false">{{reportsLabel}} <span class="badge text-bg-light ms-1">{{reportCount}}</span></button>
         </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" type="button" role="tab" data-bs-toggle="tab"
+            data-bs-target="#opportunity-analysis-map" aria-selected="false"><i class="bi bi-map me-1" aria-hidden="true"></i>{{mapLabel}}</button>
+        </li>
       </ul>
       <div class="tab-content">
         <div id="opportunity-scenarios" class="tab-pane fade show active" role="tabpanel">
@@ -729,6 +734,7 @@
             </div>
           {{else}}<p class="text-secondary">{{noReportsLabel}}</p>{{/each}}
         </div>
+        <div id="opportunity-analysis-map" class="tab-pane fade" role="tabpanel">{{{map}}}</div>
       </div>
     </div>
   </div>
@@ -904,6 +910,36 @@
   <div class="tab-content">
     {{#each tabs}}<div id="{{target}}" class="tab-pane fade {{paneClass}}" role="tabpanel">{{{content}}}</div>{{/each}}
   </div>
+</template>
+
+<template id="dashboard-template-opportunity-map">
+  <section class="opportunity-map-panel">
+    <div class="opportunity-map-heading">
+      <div>
+        <span class="opportunity-map-kicker"><i class="bi bi-pin-map-fill" aria-hidden="true"></i>{{kicker}}</span>
+        <h3>{{title}}</h3>
+        <p>{{description}}</p>
+      </div>
+      <a class="btn btn-sm btn-outline-primary {{linkClass}}" {{#if externalUrl}}href="{{externalUrl}}"{{/if}} target="_blank" rel="noopener noreferrer" data-opportunity-map-link>
+        <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{openLabel}}
+      </a>
+    </div>
+    <div class="opportunity-map-frame">
+      {{#if embedUrl}}
+        <iframe data-opportunity-map-iframe src="{{embedUrl}}" title="{{title}}" loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+      {{else}}
+        <iframe class="d-none" data-opportunity-map-iframe title="{{title}}" loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+      {{/if}}
+      <div class="opportunity-map-empty {{emptyClass}}" data-opportunity-map-empty>
+        <i class="bi bi-geo-alt" aria-hidden="true"></i>
+        <strong>{{emptyTitle}}</strong>
+        <span>{{emptyHint}}</span>
+      </div>
+    </div>
+    <div class="opportunity-map-coordinates {{coordinatesClass}}"><i class="bi bi-crosshair" aria-hidden="true"></i><span data-opportunity-map-coordinates>{{coordinates}}</span></div>
+  </section>
 </template>
 
 <template id="dashboard-template-detail-grid">
