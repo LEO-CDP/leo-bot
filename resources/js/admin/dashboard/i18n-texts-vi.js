@@ -4,8 +4,8 @@
   window.LeoDashboardTextsVi = Object.freeze({
   "skipToContent": "Chuyển đến nội dung chính",
   "dashboardHome": "Quay lại bảng điều hành",
-  "chatPlatform": "AI Platform",
-  "realEstateWorkspace": "Real Estate Knowledge Hub",
+  "chatPlatform": "AI Workspace",
+  "realEstateWorkspace": "Real Estate AI Assistant",
   "closeNavigation": "Đóng thanh điều hướng",
   "openNavigation": "Mở thanh điều hướng",
   "collapseSidebar": "Thu gọn thanh điều hướng",

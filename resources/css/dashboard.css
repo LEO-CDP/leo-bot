@@ -6508,7 +6508,7 @@ body.processing-jobs-active .content {
 }
 
 .enterprise-message {
-  width: min(88%, 720px);
+  width: min(94%, 920px);
   padding: 0.8rem 0.9rem;
   line-height: 1.55;
   border-radius: 0.85rem;
@@ -6542,6 +6542,24 @@ body.processing-jobs-active .content {
   border-top-right-radius: 0.25rem;
   background: #245fc7;
   box-shadow: 0 5px 16px rgba(36, 99, 235, 0.16);
+}
+
+.enterprise-message-assistant.enterprise-response-short {
+  width: fit-content;
+  max-width: min(78%, 620px);
+}
+
+.enterprise-message-assistant.enterprise-response-long {
+  width: min(96%, 960px);
+}
+
+.enterprise-message-assistant.enterprise-response-table,
+.enterprise-message-assistant.enterprise-response-mermaid {
+  width: min(96%, 980px);
+}
+
+.enterprise-response-long .enterprise-message-body {
+  column-gap: 2rem;
 }
 
 .enterprise-message-meta {
@@ -6596,12 +6614,67 @@ body.processing-jobs-active .content {
 
 .enterprise-message-body ul,
 .enterprise-message-body ol {
-  margin: 0.3rem 0 0.6rem;
-  padding-left: 1.15rem;
+  margin: 0.4rem 0 0.7rem;
+  padding-left: 1.2rem;
+}
+
+.enterprise-message-body li {
+  padding-left: 0.12rem;
 }
 
 .enterprise-message-body li + li {
-  margin-top: 0.22rem;
+  margin-top: 0.3rem;
+}
+
+.enterprise-message-body li > p {
+  margin: 0;
+}
+
+.enterprise-message-body li::marker {
+  color: #6b8fc7;
+  font-weight: 700;
+}
+
+.enterprise-response-list .enterprise-message-body > ul,
+.enterprise-response-list .enterprise-message-body > ol {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.55rem 0 0.8rem;
+  padding-left: 0;
+  list-style: none;
+  counter-reset: enterprise-list;
+}
+
+.enterprise-response-list .enterprise-message-body > ul > li,
+.enterprise-response-list .enterprise-message-body > ol > li {
+  position: relative;
+  margin: 0;
+  padding: 0.5rem 0.65rem 0.5rem 2rem;
+  color: #344054;
+  border: 1px solid #e8edf4;
+  border-radius: 0.55rem;
+  background: #fbfcfe;
+}
+
+.enterprise-response-list .enterprise-message-body > ul > li::before,
+.enterprise-response-list .enterprise-message-body > ol > li::before {
+  position: absolute;
+  top: 0.48rem;
+  left: 0.62rem;
+  width: 0.9rem;
+  color: #4779bd;
+  font-size: 0.68rem;
+  font-weight: 750;
+  text-align: center;
+  content: "\2022";
+}
+
+.enterprise-response-list .enterprise-message-body > ol > li {
+  counter-increment: enterprise-list;
+}
+
+.enterprise-response-list .enterprise-message-body > ol > li::before {
+  content: counter(enterprise-list);
 }
 
 .enterprise-message-body strong {
@@ -6630,43 +6703,137 @@ body.processing-jobs-active .content {
   background: #f8fafc;
 }
 
-.enterprise-message-body table {
-  display: block;
+.enterprise-chat-table-wrap {
   width: 100%;
   margin: 0.55rem 0 0.75rem;
-  overflow-x: auto;
+  overflow: auto;
   color: #475467;
   font-size: 0.69rem;
   border: 1px solid #e4e9f2;
-  border-collapse: separate;
-  border-spacing: 0;
   border-radius: 0.55rem;
   background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  scrollbar-color: #b8c5d9 #f1f5f9;
+  scrollbar-width: thin;
+}
+
+.enterprise-chat-table-wrap:focus-visible {
+  outline: 3px solid rgba(36, 99, 235, 0.2);
+  outline-offset: 2px;
+}
+
+.enterprise-message-body .enterprise-chat-table {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  color: inherit;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: inherit;
 }
 
 .enterprise-message-body th,
 .enterprise-message-body td {
   padding: 0.45rem 0.55rem;
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
   border-bottom: 1px solid #edf0f5;
+  line-height: 1.35;
 }
 
 .enterprise-message-body th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   color: #344054;
   font-size: 0.62rem;
   font-weight: 750;
   letter-spacing: 0.02em;
   white-space: nowrap;
   background: #f8fafc;
+  box-shadow: inset 0 -1px 0 #e4e9f2;
 }
 
-.enterprise-message-body tbody tr:last-child td {
+.enterprise-message-body td {
+  max-width: 17rem;
+  min-width: 5rem;
+  white-space: nowrap;
+}
+
+.enterprise-message-body td:first-child {
+  min-width: 12rem;
+  max-width: 20rem;
+  white-space: normal;
+}
+
+.enterprise-message-body td.is-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.enterprise-message-body .enterprise-chat-table code {
+  padding: 0;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: normal;
+}
+
+.enterprise-message-body .enterprise-chat-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.enterprise-message-body tbody tr:hover td {
+.enterprise-message-body .enterprise-chat-table tbody tr:hover td {
   background: #fbfcfe;
+}
+
+.enterprise-mermaid-card {
+  position: relative;
+  width: 100%;
+  margin: 0.7rem 0 0.85rem;
+  padding: 0.85rem;
+  overflow: auto;
+  border: 1px solid #dbe5f2;
+  border-radius: 0.7rem;
+  background:
+    linear-gradient(rgba(219, 229, 242, 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(219, 229, 242, 0.22) 1px, transparent 1px),
+    #fbfdff;
+  background-size: 20px 20px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.enterprise-mermaid {
+  width: max-content;
+  min-width: min(100%, 36rem);
+  margin: 0 auto;
+  color: #1d2939;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.enterprise-mermaid svg {
+  display: block;
+  max-width: none;
+  height: auto;
+  margin: 0 auto;
+}
+
+.enterprise-mermaid-error {
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem;
+  overflow-x: auto;
+  color: #7a271a;
+  border: 1px solid #fecdca;
+  border-radius: 0.45rem;
+  background: #fffbfa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  white-space: pre-wrap;
 }
 
 .enterprise-evidence {
@@ -7982,6 +8149,18 @@ body.processing-jobs-active .content {
 
   .enterprise-message {
     width: 94%;
+  }
+
+  .enterprise-message-assistant.enterprise-response-short,
+  .enterprise-message-assistant.enterprise-response-long,
+  .enterprise-message-assistant.enterprise-response-table,
+  .enterprise-message-assistant.enterprise-response-mermaid {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .enterprise-mermaid-card {
+    padding: 0.65rem;
   }
 
   .enterprise-chat-privacy {

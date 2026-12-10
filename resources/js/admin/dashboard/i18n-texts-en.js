@@ -4,8 +4,8 @@
   window.LeoDashboardTextsEn = Object.freeze({
   "skipToContent": "Skip to main content",
   "dashboardHome": "Return to the dashboard",
-  "chatPlatform": "AI Platform",
-  "realEstateWorkspace": "Real Estate Knowledge Hub",
+  "chatPlatform": "AI Workspace",
+  "realEstateWorkspace": "Real Estate AI Assistant",
   "closeNavigation": "Close navigation",
   "openNavigation": "Open navigation",
   "collapseSidebar": "Compact sidebar",

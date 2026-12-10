@@ -423,6 +423,7 @@
         userRoles,
         translate: t,
         humanize,
+        renderTemplate: render,
         clearError,
         showError,
       });

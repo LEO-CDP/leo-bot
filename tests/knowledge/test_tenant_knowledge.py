@@ -1341,6 +1341,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         / "resources/templates/admin/views/dashboard-templates.html"
     ).read_text()
     assert "dashboard-template-enterprise-question-groups" in dashboard_templates
+    assert "dashboard-template-enterprise-chat-message" in dashboard_templates
+    assert "dashboard-template-enterprise-chat-loading" in dashboard_templates
+    assert "dashboard-template-enterprise-chat-evidence" in dashboard_templates
     enterprise_chat_js = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/enterprise-chat.js"
@@ -1350,6 +1353,12 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '"enterprise-chat"' in dashboard_js
     assert "performance-summary-strip" in dashboard_templates
     assert "performanceActionAvailability" in dashboard_js
+    assert 'wrapper.className = "enterprise-chat-table-wrap"' in enterprise_chat_js
+    assert 'table.classList.add("enterprise-chat-table")' in enterprise_chat_js
+    assert "pre > code.language-mermaid" in enterprise_chat_js
+    assert "window.mermaid.run" in enterprise_chat_js
+    assert "enterprise-response-" in enterprise_chat_js
+    assert "<li" not in enterprise_chat_js
     app_utils_js = Path(__file__).parents[2].joinpath(
         "resources/js/admin/dashboard/app.utils.js"
     ).read_text(encoding="utf-8")
@@ -1399,6 +1408,11 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "--bs-tooltip-border-radius: 6px" in dashboard_css
     assert "--bs-tooltip-max-width: 240px" in dashboard_css
     assert "font-weight: 500" in dashboard_css
+    assert ".enterprise-chat-table-wrap" in dashboard_css
+    assert ".enterprise-message-body td.is-numeric" in dashboard_css
+    assert "width: min(94%, 920px)" in dashboard_css
+    assert ".enterprise-response-list" in dashboard_css
+    assert ".enterprise-mermaid-card" in dashboard_css
     assert "canAccessView" in dashboard_js
     assert "openRecordEditor" in dashboard_js
     assert "openDataImport" in dashboard_js

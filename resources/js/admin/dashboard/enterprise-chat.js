@@ -10,6 +10,7 @@
       userRoles,
       translate,
       humanize,
+      renderTemplate,
       clearError,
       showError,
     }) {
@@ -20,6 +21,7 @@
       this.userRoles = userRoles;
       this.t = translate;
       this.humanize = humanize;
+      this.render = renderTemplate;
       this.clearError = clearError;
       this.showError = showError;
     }
@@ -53,7 +55,86 @@
         target: "_blank",
         rel: "noopener noreferrer",
       });
-      return fragment.body;
+      this.dom.select("pre > code.language-mermaid", fragment).each((_, code) => {
+        const pre = code.parentElement;
+        const chart = document.createElement("div");
+        chart.className = "enterprise-mermaid-card";
+        const surface = document.createElement("div");
+        surface.className = "mermaid enterprise-mermaid";
+        surface.textContent = code.textContent;
+        chart.appendChild(surface);
+        pre.replaceWith(chart);
+      });
+      this.dom.select("table", fragment).each((_, table) => {
+        const wrapper = document.createElement("div");
+        wrapper.className = "enterprise-chat-table-wrap";
+        wrapper.tabIndex = 0;
+        wrapper.setAttribute("role", "region");
+        wrapper.setAttribute("aria-label", "Scrollable analytics table");
+        table.classList.add("enterprise-chat-table");
+        table.parentNode.insertBefore(wrapper, table);
+        wrapper.appendChild(table);
+        this.dom.select("tbody td", table).each((_, cell) => {
+          const text = cell.textContent.trim();
+          if (
+            /^(?:[+-]?\d[\d.,]*(?:\s*(?:%|VND|USD|đ))?|\d[\d.,]*\s*-\s*\d[\d.,]*)$/i
+              .test(text)
+          ) {
+            cell.classList.add("is-numeric");
+          }
+        });
+      });
+      return {
+        content: fragment.body,
+        types: this.responseTypes(fragment.body, source),
+      };
+    }
+
+    responseTypes(content, source) {
+      const types = [];
+      const textLength = content.textContent.trim().length;
+      const hasTable = Boolean(content.querySelector("table"));
+      const hasList = Boolean(content.querySelector("ul, ol"));
+      const hasMermaid = Boolean(content.querySelector(".enterprise-mermaid"));
+      if (hasTable) types.push("table");
+      if (hasList) types.push("list");
+      if (hasMermaid) types.push("mermaid");
+      if (!hasTable && !hasList && !hasMermaid && textLength <= 320) {
+        types.push("short");
+      } else if (!hasTable && !hasList && !hasMermaid
+        && (textLength > 900 || source.split(/\n\s*\n/).length > 4)) {
+        types.push("long");
+      }
+      return types;
+    }
+
+    async renderMermaid(body) {
+      const charts = this.dom.select(".enterprise-mermaid", body).toArray();
+      if (!charts.length || !window.mermaid?.run) return;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: "base",
+        themeVariables: {
+          fontFamily: "Inter, system-ui, sans-serif",
+          primaryColor: "#eaf2ff",
+          primaryTextColor: "#1d2939",
+          primaryBorderColor: "#93b4ea",
+          lineColor: "#64748b",
+          secondaryColor: "#f8fafc",
+          tertiaryColor: "#f1f5f9",
+        },
+      });
+      await Promise.all(charts.map(async chart => {
+        const source = chart.textContent;
+        try {
+          await window.mermaid.run({nodes: [chart]});
+        } catch (error) {
+          chart.classList.add("enterprise-mermaid-error");
+          chart.textContent = source;
+          console.warn("Unable to render enterprise Mermaid chart.", error);
+        }
+      }));
     }
 
     agentLabel(agentType) {
@@ -71,28 +152,31 @@
     }
 
     appendMessage(role, text, evidence = [], agentType = "auto") {
-      const article = document.createElement("article");
-      article.className = `enterprise-message enterprise-message-${role}${agentType === "auto" ? "" : ` enterprise-agent-${agentType}`}`;
-      const meta = document.createElement("div");
-      meta.className = "enterprise-message-meta";
-      const author = document.createElement("span");
-      author.textContent = role === "user" ? this.t("you") : "LEO";
-      const channel = document.createElement("span");
-      channel.textContent = role === "user"
-        ? this.t("executiveWorkspaceLabel", {role: this.state.role})
-        : this.agentLabel(agentType);
-      meta.append(author, channel);
-
-      const body = document.createElement("div");
-      body.className = "enterprise-message-body";
+      const template = document.createElement("template");
+      template.innerHTML = this.render("enterprise-chat-message", {
+        messageClass: `enterprise-message enterprise-message-${role}${agentType === "auto" ? "" : ` enterprise-agent-${agentType}`}`,
+        author: role === "user" ? this.t("you") : "LEO",
+        channel: role === "user"
+          ? this.t("executiveWorkspaceLabel", {role: this.state.role})
+          : this.agentLabel(agentType),
+      });
+      const article = template.content.firstElementChild;
+      const body = this.dom.one(".enterprise-message-body", article);
       if (role === "assistant") {
         const rendered = this.renderMarkdown(text);
-        if (typeof rendered === "string") body.textContent = rendered;
-        else while (rendered.firstChild) body.appendChild(rendered.firstChild);
+        if (typeof rendered === "string") {
+          body.textContent = rendered;
+        } else {
+          rendered.types.forEach(type => article.classList.add(
+            `enterprise-response-${type}`
+          ));
+          while (rendered.content.firstChild) {
+            body.appendChild(rendered.content.firstChild);
+          }
+        }
       } else {
         body.textContent = text;
       }
-      article.append(meta, body);
 
       if (role === "assistant" && evidence.length) {
         article.appendChild(this.createEvidence(evidence));
@@ -100,37 +184,25 @@
       const messages = this.dom.byId("enterprise-chat-messages");
       messages.classList.add("has-conversation");
       messages.appendChild(article);
+      if (role === "assistant") void this.renderMermaid(body);
       messages.scrollTop = messages.scrollHeight;
       return article;
     }
 
     createEvidence(evidence) {
-      const details = this.dom.create("details", {class: "enterprise-evidence"});
-      const summary = this.dom.create("summary");
-      summary.textContent = this.t("evidenceReferences", {count: evidence.length});
-      const list = this.dom.create("ul", {class: "enterprise-evidence-list"});
-      evidence.forEach(item => {
-        const row = this.dom.create("li", {
-          class: "enterprise-evidence-item card border-0",
-        });
-        row.innerHTML = `
-          <div class="card-body p-2 d-flex align-items-start gap-2">
-            <span class="enterprise-evidence-reference"></span>
-            <div class="min-w-0 flex-grow-1">
-              <strong></strong>
-              <span class="enterprise-evidence-source badge text-bg-light border"></span>
-              <p></p>
-            </div>
-          </div>`;
-        this.dom.one(".enterprise-evidence-reference", row).textContent = item.reference;
-        this.dom.one("strong", row).textContent = item.title;
-        this.dom.one(".enterprise-evidence-source", row).textContent =
-          item.resource ? this.humanize(item.resource) : this.humanize(item.kind);
-        this.dom.one("p", row).textContent = item.snippet || "";
-        list.appendChild(row);
+      const template = document.createElement("template");
+      template.innerHTML = this.render("enterprise-chat-evidence", {
+        summary: this.t("evidenceReferences", {count: evidence.length}),
+        evidence: evidence.map(item => ({
+          reference: item.reference,
+          title: item.title,
+          source: item.resource
+            ? this.humanize(item.resource)
+            : this.humanize(item.kind),
+          snippet: item.snippet || "",
+        })),
       });
-      details.append(summary, list);
-      return details;
+      return template.content.firstElementChild;
     }
 
     appendLoading(agentType = "auto") {
@@ -138,11 +210,9 @@
       article.setAttribute("aria-busy", "true");
       const body = this.dom.one(".enterprise-message-body", article);
       body.classList.add("enterprise-message-loading");
-      body.innerHTML = `
-        <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-        <span></span>`;
-      this.dom.one("span:last-child", body).textContent =
-        this.t("consultingInternalData");
+      body.innerHTML = this.render("enterprise-chat-loading", {
+        label: this.t("consultingInternalData"),
+      });
       return article;
     }
 

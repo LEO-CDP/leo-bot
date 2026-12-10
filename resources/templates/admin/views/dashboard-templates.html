@@ -466,6 +466,41 @@
   <div class="alert alert-danger m-0">{{message}}</div>
 </template>
 
+<template id="dashboard-template-enterprise-chat-message">
+  <article class="{{messageClass}}">
+    <div class="enterprise-message-meta">
+      <span>{{author}}</span>
+      <span>{{channel}}</span>
+    </div>
+    <div class="enterprise-message-body"></div>
+  </article>
+</template>
+
+<template id="dashboard-template-enterprise-chat-loading">
+  <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+  <span>{{label}}</span>
+</template>
+
+<template id="dashboard-template-enterprise-chat-evidence">
+  <details class="enterprise-evidence">
+    <summary>{{summary}}</summary>
+    <ul class="enterprise-evidence-list">
+      {{#each evidence}}
+        <li class="enterprise-evidence-item card border-0">
+          <div class="card-body p-2 d-flex align-items-start gap-2">
+            <span class="enterprise-evidence-reference">{{reference}}</span>
+            <div class="min-w-0 flex-grow-1">
+              <strong>{{title}}</strong>
+              <span class="enterprise-evidence-source badge text-bg-light border">{{source}}</span>
+              <p>{{snippet}}</p>
+            </div>
+          </div>
+        </li>
+      {{/each}}
+    </ul>
+  </details>
+</template>
+
 <template id="dashboard-template-enterprise-question-groups">
   {{#each groups}}
     <details class="enterprise-agent-group {{#if pinned}}enterprise-agent-group-pinned{{/if}}"
