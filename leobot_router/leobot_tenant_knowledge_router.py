@@ -439,6 +439,18 @@ async def get_resource(
         raise _error(exc) from exc
 
 
+@router.get("/resources/metrics/{metric_id}/related-reports")
+async def get_metric_related_reports(
+    metric_id: UUID,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "metrics")
+    try:
+        return await service.metric_related_reports(identity, metric_id)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
 @router.post(
     "/resources/{resource}",
     response_model=dict[str, Any],

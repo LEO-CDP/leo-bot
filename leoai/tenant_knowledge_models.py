@@ -632,6 +632,43 @@ class DataManagementModel(BaseModel):
             raise ValueError("tenant_id cannot be supplied.")
         return value
 
+    @field_validator("owner_unit", check_fields=False)
+    @classmethod
+    def normalize_owner_unit(cls, value: str | None) -> str | None:
+        return _canonical_responsible_role(value)
+
+
+RESPONSIBLE_TEAM_ALIASES = {
+    "Khối Kinh doanh": "Sales",
+    "Khối Đầu tư": "CEO / Executive",
+    "Khối Đầu tư & Kinh doanh": "Business Director",
+    "Khối Tài chính": "Finance",
+    "Ban Quản lý Dự án": "Business Director",
+    "Pháp chế": "Legal & Compliance",
+}
+
+
+def _canonical_responsible_role(value: str | None) -> str | None:
+    if value is None:
+        return None
+    clean = value.strip()
+    if not clean:
+        raise ValueError("Responsible team cannot be empty.")
+    canonical = RESPONSIBLE_TEAM_ALIASES.get(clean)
+    if canonical is None:
+        canonical = next(
+            (
+                role
+                for role in EXECUTIVE_ROLE_ORDER
+                if role.casefold() == clean.casefold()
+            ),
+            None,
+        )
+    if canonical is None:
+        allowed = ", ".join(EXECUTIVE_ROLE_ORDER)
+        raise ValueError(f"Responsible team must be a user role: {allowed}.")
+    return canonical
+
 
 KnowledgeSourceTypeValue = Literal[
     "book_summary",
@@ -829,6 +866,106 @@ class ProjectUpdateRequest(DataManagementModel):
         if coordinate_fields and len(coordinate_fields) != 2:
             raise ValueError("latitude and longitude must be updated together.")
         return self
+
+
+class MetricCreateRequest(DataManagementModel):
+    metric_code: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1)
+    category: str | None = Field(default=None, max_length=50)
+    unit: str | None = Field(default=None, max_length=30)
+    direction: Literal["higher", "lower", "target", "none"] | None = None
+    aggregation_rule: dict[str, Any] = Field(default_factory=dict)
+    freshness_sla_minutes: int | None = Field(default=None, gt=0)
+    owner_unit: str = Field(min_length=1)
+    source_systems: list[str] = Field(default_factory=list)
+    status: Literal["draft", "active", "retired"] = "active"
+    version: int = Field(default=1, ge=1)
+
+    @field_validator("source_systems")
+    @classmethod
+    def normalize_source_systems(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(
+            item.strip() for item in value if item and item.strip()
+        ))
+
+    @field_validator("aggregation_rule")
+    @classmethod
+    def validate_aggregation_rule(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validated_metric_aggregation_rule(value)
+
+
+class MetricUpdateRequest(DataManagementModel):
+    expected_version: int = Field(
+        ge=1, validation_alias=AliasChoices("expected_version", "version")
+    )
+    metric_code: str | None = Field(default=None, min_length=1, max_length=100)
+    name: str | None = Field(default=None, min_length=1)
+    category: str | None = Field(default=None, max_length=50)
+    unit: str | None = Field(default=None, max_length=30)
+    direction: Literal["higher", "lower", "target", "none"] | None = None
+    aggregation_rule: dict[str, Any] | None = None
+    freshness_sla_minutes: int | None = Field(default=None, gt=0)
+    owner_unit: str | None = None
+    source_systems: list[str] | None = None
+    status: Literal["draft", "active", "retired"] | None = None
+
+    @field_validator("source_systems")
+    @classmethod
+    def normalize_source_systems(
+        cls, value: list[str] | None
+    ) -> list[str] | None:
+        if value is None:
+            return None
+        return list(dict.fromkeys(
+            item.strip() for item in value if item and item.strip()
+        ))
+
+    @field_validator("aggregation_rule")
+    @classmethod
+    def validate_aggregation_rule(
+        cls, value: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        return value if value is None else _validated_metric_aggregation_rule(value)
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if self.model_fields_set <= {"expected_version"}:
+            raise ValueError("At least one metric field is required.")
+        required = {
+            "metric_code",
+            "name",
+            "status",
+            "owner_unit",
+        } & self.model_fields_set
+        if any(getattr(self, field) is None for field in required):
+            raise ValueError("Required metric fields cannot be null.")
+        return self
+
+
+def _validated_metric_aggregation_rule(
+    rule: dict[str, Any],
+) -> dict[str, Any]:
+    aggregation = rule.get("aggregation")
+    if aggregation is not None and (
+        not isinstance(aggregation, str) or not aggregation.strip()
+    ):
+        raise ValueError("aggregation must be a non-empty string.")
+    timezone = rule.get("timezone")
+    if timezone is not None and (
+        not isinstance(timezone, str) or not timezone.strip()
+    ):
+        raise ValueError("timezone must be a non-empty string.")
+    grain = rule.get("grain")
+    if grain is not None and (
+        not isinstance(grain, list)
+        or not grain
+        or any(not isinstance(item, str) or not item.strip() for item in grain)
+    ):
+        raise ValueError("grain must contain at least one non-empty string.")
+    missing_is_zero = rule.get("missing_is_zero")
+    if missing_is_zero is not None and not isinstance(missing_is_zero, bool):
+        raise ValueError("missing_is_zero must be a boolean.")
+    return rule
 
 
 class UnitCreateRequest(DataManagementModel):
@@ -1140,18 +1277,10 @@ EXECUTIVE_ROLE_DEFAULT_VIEWS: dict[ExecutiveRole, frozenset[str]] = {
     }),
 }
 EXECUTIVE_ROLE_DEFAULT_MANAGE: dict[ExecutiveRole, frozenset[str]] = {
-    "Super Admin": frozenset({
-        "legal-entities", "projects", "units", "opportunities",
-        "knowledge-sources", "customer-profiles", "surveys",
-        "user-management",
-    }),
-    "CEO / Executive": frozenset({
-        "legal-entities", "projects", "units", "opportunities",
-        "knowledge-sources", "customer-profiles", "surveys",
-        "user-management",
-    }),
+    "Super Admin": EXECUTIVE_ROLE_DEFAULT_VIEWS["Super Admin"],
+    "CEO / Executive": EXECUTIVE_ROLE_DEFAULT_VIEWS["CEO / Executive"],
     "Business Director": frozenset({
-        "projects", "units", "opportunities", "knowledge-sources",
+        "projects", "units", "opportunities", "metrics", "knowledge-sources",
         "customer-profiles", "surveys",
     }),
     "Sales": frozenset({
@@ -1164,7 +1293,7 @@ EXECUTIVE_ROLE_DEFAULT_MANAGE: dict[ExecutiveRole, frozenset[str]] = {
     "IT & Security": frozenset({
         "user-management",
     }),
-    "Finance": frozenset(),
+    "Finance": frozenset({"metrics"}),
     "Accounting": frozenset(),
     "Legal & Compliance": frozenset({
         "legal-entities", "knowledge-sources",
@@ -1187,6 +1316,10 @@ EXECUTIVE_VIEW_ROLES: dict[str, frozenset[ExecutiveRole]] = {
     for entity in frozenset().union(*EXECUTIVE_ROLE_DEFAULT_VIEWS.values())
 }
 EXECUTIVE_PERMISSION_ENTITIES = frozenset(EXECUTIVE_VIEW_ROLES)
+PRIVILEGED_EXECUTIVE_ROLES: frozenset[ExecutiveRole] = frozenset({
+    "Super Admin",
+    "CEO / Executive",
+})
 
 
 def default_executive_permissions(
@@ -1240,6 +1373,12 @@ def normalize_executive_permissions(
         normalized[entity] = {
             "view": view,
             "manage": manage and view,
+        }
+    canonical_role = normalize_executive_role(role)
+    if canonical_role in PRIVILEGED_EXECUTIVE_ROLES:
+        return {
+            entity: {"view": True, "manage": True}
+            for entity in EXECUTIVE_PERMISSION_ENTITIES
         }
     return normalized
 

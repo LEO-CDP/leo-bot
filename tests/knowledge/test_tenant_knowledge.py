@@ -21,6 +21,8 @@ from leoai.tenant_knowledge_models import (
     GovernanceTransitionRequest,
     TenantIdentity,
     UnitUpdateRequest,
+    MetricCreateRequest,
+    MetricUpdateRequest,
     default_executive_permissions,
     normalize_executive_permissions,
 )
@@ -1081,6 +1083,23 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert '"Business Director"' in dashboard_js
     assert '"Legal & Compliance"' in dashboard_js
     assert "knowledge-source-summary-grid" in dashboard_templates
+    assert "dashboard-template-metric-related-reports" in dashboard_templates
+    assert "dashboard-template-aggregation-rule-builder" in dashboard_templates
+    assert "data-aggregation-grain" in dashboard_templates
+    assert "data-record-action" not in dashboard_templates
+    assert "renderMetricDetail" in dashboard_js
+    assert "bindMetricAggregationBuilder" in dashboard_js
+    assert '["owner_unit","ownerUnit",this.roleOrder]' in dashboard_js or (
+        '["owner_unit","ownerUnit",this.roleOrder]' in
+        Path(__file__).parents[2].joinpath(
+            "resources/js/admin/dashboard/config.js"
+        ).read_text(encoding="utf-8")
+    )
+    assert '["owner_unit","ownerUnit"]' in Path(__file__).parents[2].joinpath(
+        "resources/js/admin/dashboard/config.js"
+    ).read_text(encoding="utf-8")
+    assert '["metrics"].includes(view)' not in dashboard_js
+    assert '["units", "metrics"].includes(view)' in dashboard_js
     assert "dashboard-template-opportunity-map" in dashboard_templates
     assert 'data-opportunity-map-iframe' in dashboard_templates
     assert "https://www.google.com/maps?q=" in dashboard_js
@@ -1230,7 +1249,7 @@ def test_active_dashboard_role_is_used_for_authorization():
     assert "Sales" in response.json()["detail"]
 
 
-def test_custom_user_permissions_override_role_defaults():
+def test_ceo_permissions_cannot_be_reduced_by_stale_custom_data():
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[require_authenticated_admin] = lambda: {
@@ -1248,8 +1267,39 @@ def test_custom_user_permissions_override_role_defaults():
         "/api/v1/tenant-knowledge/resources/legal-entities"
     )
 
-    assert response.status_code == 403
-    assert "CEO" in response.json()["detail"]
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("role", ["Super Admin", "CEO / Executive"])
+def test_executive_privileged_roles_always_manage_every_entity(role):
+    permissions = normalize_executive_permissions(
+        role,
+        {
+            entity: {"view": False, "manage": False}
+            for entity in default_executive_permissions(role)
+        },
+    )
+
+    assert len(permissions) == 16
+    assert all(actions == {"view": True, "manage": True}
+               for actions in permissions.values())
+
+
+@pytest.mark.parametrize("role", ["Super Admin", "CEO / Executive"])
+def test_real_estate_seed_grants_full_privileged_permissions(role):
+    script = (
+        Path(__file__).parents[2]
+        / "data_seeding"
+        / "real_estate_seed_all_tables.sql"
+    ).read_text(encoding="utf-8")
+    username = "superadmin" if role == "Super Admin" else "ceo"
+    user_row = next(
+        line for line in script.splitlines()
+        if f"'local:{username}'" in line
+    )
+
+    assert user_row.count('"view": true') == 16
+    assert user_row.count('"manage": true') == 16
 
 
 def test_manage_permission_is_required_for_knowledge_governance():
@@ -1355,6 +1405,29 @@ def test_tenant_resource_list_ignores_session_query_parameter(monkeypatch):
 
     assert response.status_code == 200
     assert captured["filters"] == {}
+
+
+def test_metric_query_supports_all_dashboard_filters():
+    query = ResourceQueryBuilder().build_list_query(
+        "metrics",
+        "enterprise",
+        page=1,
+        page_size=25,
+        search=None,
+        filters={
+            "category": "sales",
+            "direction": "higher",
+            "owner_unit": "Sales",
+            "status": "active",
+        },
+    )
+
+    assert query.filters == {
+        "category": "sales",
+        "direction": "higher",
+        "owner_unit": "Sales",
+        "status": "active",
+    }
 
 
 @pytest.mark.parametrize(
@@ -1728,20 +1801,198 @@ def test_default_executive_permissions_enable_operational_management():
     assert sales["customer-profiles"]["manage"] is True
     assert marketing["knowledge-sources"]["manage"] is False
     assert marketing["surveys"]["manage"] is False
-    assert finance["metrics"]["view"] is True
-    assert not any(value["manage"] for value in finance.values())
+    assert finance["metrics"] == {"view": True, "manage": True}
+    assert not any(
+        value["manage"]
+        for entity, value in finance.items()
+        if entity != "metrics"
+    )
     assert legal["legal-entities"]["manage"] is True
     assert legal["knowledge-sources"]["manage"] is True
-    assert all(actions["view"] for actions in super_admin.values())
-    assert all(
-        actions["manage"]
-        for entity, actions in super_admin.items()
-        if entity in {
-            "legal-entities", "projects", "units", "opportunities",
-            "knowledge-sources", "customer-profiles", "surveys",
-            "user-management",
-        }
+    assert all(actions == {"view": True, "manage": True}
+               for actions in super_admin.values())
+    assert all(actions == {"view": True, "manage": True}
+               for actions in ceo.values())
+
+
+def test_metric_crud_models_validate_versions_and_sources():
+    created = MetricCreateRequest(
+        metric_code="gross_margin",
+        name="Gross margin",
+        category="finance",
+        unit="percent",
+        direction="higher",
+        aggregation_rule={"aggregation": "weighted_average"},
+        freshness_sla_minutes=60,
+        owner_unit="Finance",
+        source_systems=["warehouse", "warehouse", "accounting"],
     )
+    assert created.source_systems == ["warehouse", "accounting"]
+    assert created.owner_unit == "Finance"
+
+    updated = MetricUpdateRequest(
+        version=created.version,
+        aggregation_rule={"aggregation": "latest"},
+        source_systems=["warehouse"],
+    )
+    assert updated.expected_version == 1
+
+    with pytest.raises(ValueError, match="At least one metric field"):
+        MetricUpdateRequest(version=1)
+
+
+def test_metric_aggregation_rule_rejects_non_business_shape():
+    with pytest.raises(ValueError, match="grain"):
+        MetricCreateRequest(
+            metric_code="margin",
+            name="Margin",
+            owner_unit="Sales",
+            aggregation_rule={"grain": "project"},
+        )
+
+
+def test_responsible_team_normalizes_legacy_labels_and_rejects_unknown():
+    metric = MetricCreateRequest(
+        metric_code="legacy_margin",
+        name="Legacy margin",
+        owner_unit="Khối Tài chính",
+    )
+    assert metric.owner_unit == "Finance"
+
+    with pytest.raises(ValueError, match="user role"):
+        MetricCreateRequest(
+            metric_code="unknown_team",
+            name="Unknown team",
+            owner_unit="Other department",
+        )
+    with pytest.raises(ValueError, match="boolean"):
+        MetricUpdateRequest(
+            version=1,
+            aggregation_rule={"missing_is_zero": "yes"},
+        )
+    with pytest.raises(ValueError, match="at least one"):
+        MetricCreateRequest(
+            metric_code="margin",
+            name="Margin",
+            owner_unit="Sales",
+            aggregation_rule={"grain": []},
+        )
+
+
+def test_sales_role_cannot_manage_metrics():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_authenticated_admin] = lambda: {
+        "session_id": "test-session",
+        "subject": "sales@example.test",
+        "tenant_id": "enterprise",
+        "roles": ["leo-admin", "Sales"],
+        "development": True,
+    }
+
+    response = TestClient(app).post(
+        "/api/v1/tenant-knowledge/resources/metrics",
+        json={
+            "metric_code": "gross_margin",
+            "name": "Gross margin",
+            "aggregation_rule": {"aggregation": "latest"},
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_metric_crud_routes_use_manage_permission(monkeypatch):
+    metric_id = uuid4()
+    calls = []
+
+    async def create_record(identity, resource, payload):
+        calls.append(("create", resource, payload["metric_code"]))
+        return {"id": str(metric_id), **payload}
+
+    async def update_record(identity, resource, record_id, payload):
+        calls.append(("update", resource, record_id, payload["name"]))
+        return {"id": str(record_id), **payload}
+
+    async def delete_record(identity, resource, record_id):
+        calls.append(("delete", resource, record_id))
+
+    async def no_cache_invalidation(identity):
+        return None
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.create_record",
+        create_record,
+    )
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.update_record",
+        update_record,
+    )
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.delete_record",
+        delete_record,
+    )
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router._invalidate_mutation_caches",
+        no_cache_invalidation,
+    )
+    client = TestClient(make_app())
+
+    created = client.post(
+        "/api/v1/tenant-knowledge/resources/metrics",
+        json={
+            "metric_code": "gross_margin",
+            "name": "Gross margin",
+            "aggregation_rule": {"aggregation": "latest"},
+        },
+    )
+    updated = client.patch(
+        f"/api/v1/tenant-knowledge/resources/metrics/{metric_id}",
+        json={"version": 1, "name": "Gross margin KPI"},
+    )
+    deleted = client.delete(
+        f"/api/v1/tenant-knowledge/resources/metrics/{metric_id}"
+    )
+
+    assert created.status_code == 201
+    assert updated.status_code == 200
+    assert deleted.status_code == 204
+    assert [call[0] for call in calls] == ["create", "update", "delete"]
+
+
+def test_metric_related_reports_route_is_tenant_scoped(monkeypatch):
+    metric_id = uuid4()
+
+    async def related_reports(identity, requested_id):
+        assert identity.tenant_id == "enterprise"
+        assert requested_id == metric_id
+        return [{
+            "id": str(uuid4()),
+            "period_start": "2026-12-01",
+            "period_end": "2026-12-31",
+            "value": "125",
+            "target_value": "100",
+            "previous_value": "90",
+            "unit": "count",
+            "currency": "VND",
+            "data_status": "final",
+            "quality_status": "fresh",
+            "as_of": "2026-12-10T00:00:00+00:00",
+            "source_system": "data_warehouse",
+            "source_record_id": "report-1",
+            "snapshot_version": 1,
+        }]
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.metric_related_reports",
+        related_reports,
+    )
+    response = TestClient(make_app()).get(
+        f"/api/v1/tenant-knowledge/resources/metrics/{metric_id}/related-reports"
+    )
+
+    assert response.status_code == 200
+    assert response.json()[0]["source_system"] == "data_warehouse"
 
 
 @pytest.mark.parametrize(
@@ -1789,7 +2040,7 @@ def test_legacy_permissions_receive_new_operational_management_defaults():
         assert permissions[resource]["manage"] is True
 
 
-def test_explicit_current_permissions_keep_management_denials():
+def test_privileged_roles_override_explicit_management_denials():
     configured = {
         "legal-entities": {"view": True, "manage": False},
         "projects": {"view": True, "manage": False},
@@ -1800,11 +2051,8 @@ def test_explicit_current_permissions_keep_management_denials():
 
     permissions = normalize_executive_permissions("CEO", configured)
 
-    assert permissions["legal-entities"]["manage"] is False
-    assert permissions["projects"]["manage"] is False
-    assert permissions["units"]["manage"] is False
-    assert permissions["opportunities"]["manage"] is False
-    assert permissions["customer-profiles"]["manage"] is False
+    assert all(actions == {"view": True, "manage": True}
+               for actions in permissions.values())
 
 
 def test_unit_update_accepts_frontend_version_alias():

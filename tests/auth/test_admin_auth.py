@@ -213,7 +213,11 @@ def test_development_login_creates_role_bound_session(monkeypatch):
     ]
     assert (
         captured["user"]["dashboard_permissions"]["legal-entities"]["view"]
-        is False
+        is True
+    )
+    assert all(
+        actions == {"view": True, "manage": True}
+        for actions in captured["user"]["dashboard_permissions"].values()
     )
 
 

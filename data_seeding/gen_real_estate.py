@@ -608,7 +608,7 @@ def knowledge_sql() -> str:
             quote("active"),
             quote(str(doc["scope"])),
             quote("approved"),
-            quote("Khối Đầu tư & Kinh doanh"),
+            quote("Business Director"),
             str(1),
             quote("2026-01-01T00:00:00+07:00"),
             quote("2027-12-31T23:59:59+07:00"),
@@ -749,7 +749,7 @@ def investment_sql() -> str:
             "720000000000",
             quote("VND"),
             quote("demo-investment-analyst"),
-            quote("Khối Đầu tư"),
+            quote("CEO / Executive"),
             quote("ready_for_review"),
             quote("partially_verified"),
             quote(SOURCE_SYSTEM),
@@ -1051,13 +1051,13 @@ def executive_sql() -> str:
             }),
             "240",
             quote(
-                "Khối Tài chính"
+                "Finance"
                 if category in {"cash", "receivables", "cost"}
-                else "Ban Quản lý Dự án"
+                else "Business Director"
                 if category == "project"
-                else "Pháp chế"
+                else "Legal & Compliance"
                 if category == "legal"
-                else "Khối Kinh doanh"
+                else "Sales"
             ),
             text_array(["crm_demo", "accounting_demo", "project_control_demo"]),
             quote("active"),
@@ -1336,7 +1336,7 @@ def executive_sql() -> str:
             quote("Lập phương án thu hồi công nợ quá hạn"),
             quote("Đề xuất danh sách khách hàng/case cần ưu tiên và kế hoạch theo dõi."),
             quote("demo-finance-owner"),
-            quote("Khối Tài chính"),
+            quote("Finance"),
             quote("high"),
             quote("open"),
             quote("2026-12-05T17:00:00+07:00"),
@@ -1774,7 +1774,8 @@ def portfolio_sql() -> str:
                 "grain": ["tenant", "legal_entity", "project", "period"],
                 "timezone": TIMEZONE, "missing_is_zero": False, "aggregation": "latest",
             },
-            freshness_sla_minutes=240, owner_unit="Khối Kinh doanh",
+            freshness_sla_minutes=240,
+            owner_unit="Business Director" if category == "inventory" else "Sales",
             source_systems=("crm_demo",), status="active", version=1,
         )
 
@@ -1870,7 +1871,7 @@ def portfolio_sql() -> str:
             legal_entity_code=entity, name=f"Quỹ đất khảo sát {district} – demo {key}",
             address=f"{district}, {city}", latitude=lat, longitude=lon,
             geom=("point", lon, lat), land_area_m2=land_area, asking_price=asking,
-            currency="VND", owner_subject="demo-investment-analyst", owner_unit="Khối Đầu tư",
+            currency="VND", owner_subject="demo-investment-analyst", owner_unit="CEO / Executive",
             status="ready_for_review", verification_status="partially_verified",
             source_system=SOURCE_SYSTEM, source_record_id=f"LAND-DEMO-{key}",
             attributes={"synthetic": True, "missing_information": [
@@ -1909,7 +1910,7 @@ def portfolio_sql() -> str:
         add("knowledge_sources", id=source, user_id="demo-knowledge-admin",
             source_type="knowledge_base_article", name=f"Hồ sơ giới thiệu {project_name}",
             code_name=doc_code, uri=f"demo://real-estate/{doc_code}", status="active",
-            visibility_scope="public", approval_status="approved", owner_unit="Khối Kinh doanh",
+            visibility_scope="public", approval_status="approved", owner_unit="Business Director",
             content_version=1, effective_from="2026-01-01T00:00:00+07:00",
             effective_until="2027-12-31T23:59:59+07:00", approved_by="demo-reviewer",
             approved_at=AS_OF, source_record_id=doc_code,
@@ -1977,7 +1978,7 @@ def portfolio_sql() -> str:
             brief_id=brief, project_id=project, metric_value_id=receivable_metric,
             title=f"Rà soát công nợ quá hạn {project_name}",
             description="Đối chiếu số tạm tính và lập kế hoạch theo dõi các khoản đến hạn.",
-            owner_subject="demo-finance-owner", owner_unit="Khối Tài chính",
+            owner_subject="demo-finance-owner", owner_unit="Finance",
             priority="high" if overdue > overdue_target else "medium", status="open",
             due_at="2026-12-05T17:00:00+07:00",
             source_ref={"metric_code": "overdue_receivable", "synthetic": True},

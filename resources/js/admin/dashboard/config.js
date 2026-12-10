@@ -117,8 +117,13 @@
           resource: "metrics", titleKey: "kpiCatalog",
           descriptionKey: "metricsDescription",
           icon: "bi-bar-chart-line",
-          columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"]],
-          filters: [["status","status",["draft","active","retired"]]]
+          columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["owner_unit","ownerUnit"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"]],
+          filters: [
+            ["category","category",["sales","cash","receivables","project","cost","legal","inventory"]],
+            ["direction","direction",["higher","lower","target","none"]],
+            ["owner_unit","ownerUnit",this.roleOrder],
+            ["status","status",["draft","active","retired"]],
+          ]
         },
         "knowledge-sources": {
           resource: "knowledge-sources", titleKey: "knowledgeSources",
@@ -236,12 +241,33 @@
             ["asking_price", "askingPrice", "number"],
             ["currency", "currency", "text", true, "VND"],
             ["owner_subject", "owner", "text", true],
-            ["owner_unit", "ownerUnit", "text", true],
+            ["owner_unit", "ownerUnit", "select", true, "Business Director", this.roleOrder],
             ["status", "status", "select", true, "new", ["new", "screening", "needs_input", "ready_for_review", "rejected", "approved", "converted", "archived"]],
             ["verification_status", "verification", "select", true, "unverified", ["unverified", "partially_verified", "verified", "conflicting", "stale"]],
             ["source_system", "source", "text"],
             ["source_record_id", "sourceRecord", "text"],
             ["attributes", "attributes", "json"],
+          ],
+        },
+        "metrics": {
+          fields: [
+            ["metric_code", "metricCode", "select", true, "", [
+              "sales_contract_value", "cash_collected", "overdue_receivable",
+              "project_progress", "project_cost_variance", "legal_due_obligations",
+              "available_units", "reserved_units", "sold_units", "qualified_leads"
+            ]],
+            ["name", "metricName", "text", true],
+            ["category", "category", "select", true, "sales", ["sales", "cash", "receivables", "project", "cost", "legal", "inventory"]],
+            ["unit", "unitLabel", "select", false, "count", ["count", "percent", "VND", "USD", "ratio", "days"]],
+            ["direction", "direction", "select", true, "higher", ["higher", "lower", "target", "none"]],
+            ["aggregation_rule", "aggregationRule", "json"],
+            ["freshness_sla_minutes", "freshnessSla", "number"],
+            ["owner_unit", "ownerUnit", "select", true, "Sales", this.roleOrder],
+            ["source_systems", "sourceSystems", "multi-select", false, "", [
+              "crm_demo", "accounting_demo", "project_control_demo",
+              "leobot_reports", "data_warehouse"
+            ]],
+            ["status", "status", "select", true, "active", ["draft", "active", "retired"]],
           ],
         },
         "knowledge-sources": {
@@ -253,7 +279,7 @@
             ]],
             ["code_name", "code", "text"],
             ["uri", "sourceUrl", "text"],
-            ["owner_unit", "ownerUnit", "text"],
+            ["owner_unit", "ownerUnit", "select", false, "Business Director", this.roleOrder],
             ["legal_entity_code", "legalEntity", "relation"],
             ["project_id", "linkedProject", "relation"],
             ["opportunity_id", "linkedOpportunity", "relation"],

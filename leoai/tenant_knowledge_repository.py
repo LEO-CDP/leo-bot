@@ -408,6 +408,15 @@ RESOURCE_CATALOG = {
                 _choice(["draft", "active", "retired"]),
             ),
             "category": FilterDefinition(business_metric_definitions.c.category),
+            "metric_code": FilterDefinition(
+                business_metric_definitions.c.metric_code
+            ),
+            "direction": FilterDefinition(
+                business_metric_definitions.c.direction
+            ),
+            "owner_unit": FilterDefinition(
+                business_metric_definitions.c.owner_unit
+            ),
         },
         order_by=(
             business_metric_definitions.c.name.asc(),
@@ -789,6 +798,7 @@ class TenantKnowledgeUnitOfWork:
             "projects",
             "units",
             "opportunities",
+            "metrics",
             "knowledge-sources",
         }:
             raise TenantKnowledgeValidationError(
@@ -833,6 +843,12 @@ class TenantKnowledgeUnitOfWork:
             table = investment_opportunities
             unique_clause = (
                 table.c.opportunity_code == values.get("opportunity_code")
+            )
+        elif resource == "metrics":
+            table = business_metric_definitions
+            unique_clause = and_(
+                table.c.metric_code == values.get("metric_code"),
+                table.c.version == values.get("version"),
             )
         else:
             await self._assert_legal_entity_exists(
@@ -935,17 +951,17 @@ class TenantKnowledgeUnitOfWork:
                 "create a new version for corrections."
             )
         if (
-            resource == "units"
+            resource in {"units", "metrics"}
             and current["version"] != expected_version
         ):
             raise TenantKnowledgeConflictError(
-                "The unit changed after it was loaded."
+                f"The {resource[:-1]} changed after it was loaded."
             )
         merged = {**current, **values}
         await self.validate_record(resource, merged, excluding_id=record_id)
         persisted = self._with_geometry(values)
         persisted["updated_at"] = func.now()
-        if resource == "units":
+        if resource in {"units", "metrics"}:
             persisted["version"] = current["version"] + 1
         if resource == "knowledge-sources":
             persisted["content_version"] = current["content_version"] + 1
@@ -1500,6 +1516,45 @@ class TenantKnowledgeRepository:
             )
             row = result.mappings().one_or_none()
         return dict(row) if row else None
+
+    async def metric_related_reports(
+        self,
+        tenant_id: str,
+        metric_id: UUID,
+        *,
+        limit: int = 25,
+    ) -> list[dict[str, Any]]:
+        statement = (
+            select(
+                business_metric_values.c.id,
+                business_metric_values.c.period_type,
+                business_metric_values.c.period_start,
+                business_metric_values.c.period_end,
+                business_metric_values.c.value,
+                business_metric_values.c.target_value,
+                business_metric_values.c.previous_value,
+                business_metric_values.c.unit,
+                business_metric_values.c.currency,
+                business_metric_values.c.data_status,
+                business_metric_values.c.quality_status,
+                business_metric_values.c.as_of,
+                business_metric_values.c.source_system,
+                business_metric_values.c.source_record_id,
+                business_metric_values.c.snapshot_version,
+            )
+            .where(
+                business_metric_values.c.tenant_id == tenant_id,
+                business_metric_values.c.metric_definition_id == metric_id,
+            )
+            .order_by(
+                business_metric_values.c.as_of.desc(),
+                business_metric_values.c.snapshot_version.desc(),
+            )
+            .limit(max(1, min(100, limit)))
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(statement)
+            return [dict(row) for row in result.mappings()]
 
     async def create_record(
         self,

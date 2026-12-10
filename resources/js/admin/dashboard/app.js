@@ -193,6 +193,8 @@
         Object.keys(state.permissions).length
           ? state.permissions
           : rolePermissionPreset(state.role);
+      const privilegedRole = role =>
+        ["Super Admin", "CEO / Executive"].includes(role);
       const canAccessView = (view) =>
         effectivePermissions()[view]?.view ?? false;
       const canUseAgent = (agent) =>
@@ -482,15 +484,21 @@
         );
       }
       function renderDashboardPermissions(permissions) {
+        const selectedRole = $("dashboard-user-role").value;
+        const locked = privilegedRole(selectedRole);
         const normalized = Object.keys(permissions || {}).length
-          ? permissions
-          : rolePermissionPreset($("dashboard-user-role").value);
+          ? locked
+            ? Object.fromEntries(permissionEntities.map(([entity]) => [
+                entity, {view: true, manage: true}
+              ]))
+            : permissions
+          : rolePermissionPreset(selectedRole);
         $("dashboard-user-permissions").innerHTML = render("permission-rows", {
           permissions: permissionEntities.map(([entity, labelKey, icon]) => {
             const actions = normalized[entity] || {view: false, manage: false};
             const manageSupported = [
               "legal-entities", "projects", "units", "opportunities",
-              "customer-profiles", "knowledge-sources", "surveys",
+              "metrics", "customer-profiles", "knowledge-sources", "surveys",
               "user-management"
             ].includes(entity);
             return {
@@ -500,6 +508,7 @@
               view: actions.view,
               manage: actions.manage,
               manageSupported,
+              locked,
               viewLabel: `${t("viewAccess")}: ${t(labelKey)}`,
               manageLabel: `${t("manageAccess")}: ${t(labelKey)}`,
             };
@@ -1168,10 +1177,18 @@
           });
         }
         let control;
-        if (type === "select") {
-          const hasLegacyValue = current != null
+        if (type === "select" || type === "multi-select") {
+          const legacyValues = type === "multi-select" && Array.isArray(current)
+            ? current.map(String).filter(value => !choices.includes(value))
+            : [];
+          const availableChoices = [...choices, ...legacyValues];
+          const hasLegacyValue = type !== "multi-select"
+            && current != null
             && current !== ""
             && !choices.includes(String(current));
+          const isSelected = choice => Array.isArray(current)
+            ? current.map(String).includes(choice)
+            : String(current ?? "") === choice;
           const optionLabel = choice => {
             const translationKey = `${key}Option_${choice}`;
             const translated = t(translationKey);
@@ -1181,7 +1198,7 @@
             options: values.map(choice => ({
               value: choice,
               label: optionLabel(choice),
-              selected: String(current ?? "") === choice,
+              selected: isSelected(choice),
             })),
           });
           const options = key === "unit_type"
@@ -1194,7 +1211,7 @@
                 label: t(groupKey),
                 options: renderChoice(groupChoices.filter(choice => choices.includes(choice))),
               }))})
-            : renderChoice(choices);
+            : renderChoice(availableChoices);
           control = render("form-select", {
             id,
             name: key,
@@ -1205,6 +1222,10 @@
             legacyValue: current,
             legacyLabel: `${optionLabel(current)} (${t("existingValue")})`,
             options,
+            multiple: type === "multi-select",
+            hideEmpty: type === "multi-select",
+            size: Math.min(choices.length, 5),
+            className: type === "multi-select" ? "record-multi-select" : "",
           });
         } else if (type === "relation") {
           control = render("form-select", {
@@ -1293,6 +1314,83 @@
                   : "",
         });
       }
+      function metricAggregationMethodLabel(value) {
+        const labelKey = {
+          sum: "aggregationSum",
+          average: "aggregationAverage",
+          weighted_average: "aggregationWeightedAverage",
+          weighted_or_latest: "aggregationWeightedLatest",
+          latest: "aggregationLatest",
+          min: "aggregationMinimum",
+          max: "aggregationMaximum",
+          count: "aggregationCount",
+        }[value];
+        return labelKey ? t(labelKey) : humanize(value || "");
+      }
+      function metricAggregationState(value) {
+        const source = value && typeof value === "object" ? value : {};
+        return {
+          aggregation: source.aggregation || "sum",
+          timezone: source.timezone || "Asia/Ho_Chi_Minh",
+          grain: Array.isArray(source.grain)
+            ? source.grain.filter(item => typeof item === "string")
+            : ["tenant", "legal_entity", "project", "period"],
+          missing_is_zero: source.missing_is_zero === true,
+          extra: Object.fromEntries(
+            Object.entries(source).filter(([key]) =>
+              !["aggregation", "timezone", "grain", "missing_is_zero"].includes(key)
+            )
+          ),
+        };
+      }
+      function metricAggregationPreview(rule) {
+        return t("aggregationPreviewText", {
+          method: metricAggregationMethodLabel(rule.aggregation),
+          grain: (rule.grain || []).map(value => humanize(value)).join(" + ") || "—",
+          timezone: rule.timezone || "—",
+          missing: rule.missing_is_zero ? t("zero") : t("missingValue"),
+        });
+      }
+      function bindMetricAggregationBuilder(form) {
+        if (state.view !== "metrics" || !form) return;
+        const builder = LeoAdminDom.one(".aggregation-rule-builder", form);
+        if (!builder) return;
+        const json = LeoAdminDom.one("[data-aggregation-json]", builder);
+        if (!json) return;
+        const sync = () => {
+          let current = {};
+          try {
+            const parsed = JSON.parse(json.value || "{}");
+            current = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+              ? parsed
+              : {};
+          } catch {
+            current = {};
+          }
+          const grainControls = LeoAdminDom.all("[data-aggregation-grain]", builder);
+          if (!grainControls.some(control => control.checked)) {
+            const tenant = grainControls.find(control => control.value === "tenant");
+            if (tenant) tenant.checked = true;
+          }
+          const rule = {
+            ...Object.fromEntries(
+              Object.entries(current).filter(([key]) =>
+                !["aggregation", "timezone", "grain", "missing_is_zero"].includes(key)
+              )
+            ),
+            aggregation: LeoAdminDom.one('[data-aggregation-field="aggregation"]', builder).value,
+            timezone: LeoAdminDom.one('[data-aggregation-field="timezone"]', builder).value,
+            grain: grainControls.filter(control => control.checked).map(control => control.value),
+            missing_is_zero: LeoAdminDom.one('[data-aggregation-field="missing_is_zero"]', builder).checked,
+          };
+          json.value = JSON.stringify(rule, null, 2);
+          LeoAdminDom.one("[data-aggregation-preview]", builder).textContent =
+            metricAggregationPreview(rule);
+        };
+        LeoAdminDom.all("[data-aggregation-field], [data-aggregation-grain]", builder)
+          .forEach(control => control.addEventListener("change", sync));
+        sync();
+      }
       function recordEditorSections(view, fields) {
         const definitions = view === "projects"
           ? [
@@ -1318,6 +1416,116 @@
         }).filter(section => section.fields.length);
       }
       function renderRecordEditorSections(view, fields, record, relationOptions) {
+        if (view === "metrics") {
+          const renderFields = names => render("record-field-row", {
+            fields: names
+              .map(name => fields.find(field => field[0] === name))
+              .filter(Boolean)
+              .map(field => renderRecordFormField(view, field, record?.[field[0]], relationOptions))
+              .join(""),
+          });
+          const tabs = [
+            {
+              label: t("metricDefinition"),
+              icon: "bi-speedometer2",
+              content: renderFields(["metric_code", "name", "category", "unit", "direction"]),
+            },
+            {
+              label: t("aggregationRule"),
+              icon: "bi-calculator",
+              content: renderMetricAggregationBuilder(record?.aggregation_rule, renderFields([
+                "freshness_sla_minutes",
+              ])),
+            },
+            {
+              label: t("ownershipStatus"),
+              icon: "bi-diagram-3",
+              content: renderFields(["owner_unit", "source_systems", "status"]),
+            },
+          ];
+          if (record) {
+            tabs.push({
+              label: t("relatedReports"),
+              icon: "bi-file-earmark-bar-graph",
+              content: renderMetricRelatedReports(record.related_reports),
+            });
+          }
+          return detailTabs(tabs);
+        }
+        function renderMetricAggregationBuilder(value, freshnessField) {
+          const state = metricAggregationState(value);
+          const methods = [
+            ["sum", "aggregationSum"],
+            ["average", "aggregationAverage"],
+            ["weighted_average", "aggregationWeightedAverage"],
+            ["weighted_or_latest", "aggregationWeightedLatest"],
+            ["latest", "aggregationLatest"],
+            ["min", "aggregationMinimum"],
+            ["max", "aggregationMaximum"],
+            ["count", "aggregationCount"],
+          ];
+          if (!methods.some(([method]) => method === state.aggregation)) {
+            methods.push([state.aggregation, null]);
+          }
+          const timezones = [
+            "Asia/Ho_Chi_Minh",
+            "UTC",
+            "Asia/Bangkok",
+            "Asia/Singapore",
+          ];
+          const grains = [
+            ["tenant", "aggregationGrainTenant", "aggregationGrainTenantHint", "bi-building"],
+            ["legal_entity", "aggregationGrainLegalEntity", "aggregationGrainLegalEntityHint", "bi-buildings"],
+            ["project", "aggregationGrainProject", "aggregationGrainProjectHint", "bi-kanban"],
+            ["period", "aggregationGrainPeriod", "aggregationGrainPeriodHint", "bi-calendar-range"],
+          ];
+          const rule = {
+            ...state.extra,
+            aggregation: state.aggregation,
+            grain: state.grain,
+            timezone: state.timezone,
+            missing_is_zero: state.missing_is_zero,
+          };
+          return render("aggregation-rule-builder", {
+            id: "record-aggregation_rule",
+            title: t("aggregationRule"),
+            intro: t("aggregationRuleIntro"),
+            methodLabel: t("aggregationMethod"),
+            methodHint: t("aggregationMethodHint"),
+            timezoneLabel: t("reportTimezone"),
+            timezoneHint: t("reportTimezoneHint"),
+            grainLabel: t("aggregationGrain"),
+            grainHint: t("aggregationGrainHint"),
+            missingLabel: t("missingDataAsZero"),
+            missingHint: t("missingDataAsZeroHint"),
+            previewLabel: t("aggregationPreview"),
+            preview: metricAggregationPreview(rule),
+            advancedLabel: t("advancedJson"),
+            advancedHint: t("aggregationAdvancedHint"),
+            json: JSON.stringify(rule, null, 2),
+            missingIsZero: state.missing_is_zero,
+            methods: methods.map(([value,labelKey]) => ({
+              value,
+              label: labelKey ? t(labelKey) : humanize(value),
+              selected: state.aggregation === value,
+            })),
+            timezones: [...new Set([...timezones, state.timezone])].map(value => ({
+              value,
+              label: value === "Asia/Ho_Chi_Minh"
+                ? `${t("vietnamTime")} · ${value}`
+                : value,
+              selected: state.timezone === value,
+            })),
+            grains: grains.map(([value,labelKey,hintKey,icon]) => ({
+              value,
+              label: t(labelKey),
+              hint: t(hintKey),
+              icon,
+              selected: state.grain.includes(value),
+            })),
+            footer: freshnessField,
+          });
+        }
         if (view === "opportunities") {
           const fieldNames = [
             ["dealInformation", "bi-briefcase", ["opportunity_code", "name", "legal_entity_code", "project_id", "land_area_m2", "asking_price", "currency"]],
@@ -1627,6 +1835,12 @@
             payload[key] = Boolean(control.checked);
             return;
           }
+          if (type === "multi-select") {
+            payload[key] = Array.from(control.selectedOptions || []).map(
+              option => option.value
+            ).filter(Boolean);
+            return;
+          }
           const raw = String(control.value || "").trim();
           if (type === "json") {
             if (!raw) payload[key] = {};
@@ -1691,13 +1905,14 @@
             hint: t("requiredFieldsHint"),
             imageUploader: renderRecordImageUploader(view, record),
             sections: renderRecordEditorSections(view, config.fields, record, relationOptions),
-            version: view === "units" && record ? record.version ?? 1 : "",
+            version: ["units", "metrics"].includes(view) && record ? record.version ?? 1 : "",
           });
           $("record-modal-actions").innerHTML = render("record-editor-actions", {
             cancelLabel: t("cancel"),
             saveLabel: record ? t("saveChanges") : t("createRecord"),
           });
           $("record-editor-form").addEventListener("submit", saveRecordEditor);
+          bindMetricAggregationBuilder($("record-editor-form"));
           bindOpportunityMapPreview($("record-editor-form"));
           await bindRecordImageUploader(view);
           $("record-editor-cancel").addEventListener("click", () => {
@@ -1744,7 +1959,7 @@
               delete payload.attributes.image_data_url;
             }
           }
-          if (view === "units" && record) {
+          if (["units", "metrics"].includes(view) && record) {
             payload.version = Number($("record-version").value);
           }
           const resource = moduleConfig[view].resource;
@@ -2320,6 +2535,7 @@
         syncManagementControls();
         $("list-caption").textContent = t("currentTenant", {module: title});
         $("list-view").setAttribute("aria-busy", "true");
+        $("list-view").classList.toggle("business-kpi-list", state.view === "metrics");
         $("list-state").classList.remove("d-none");
         $("list-table-wrap").classList.add("d-none");
         $("list-pagination").classList.add("d-none");
@@ -3950,6 +4166,108 @@
         ]);
       }
 
+      function renderMetricRelatedReports(reports = []) {
+        return render("metric-related-reports", {
+          kicker: t("metricReporting"),
+          title: t("relatedReports"),
+          count: compactNumber(reports.length),
+          actualLabel: t("actualValue"),
+          targetLabel: t("targetValue"),
+          previousLabel: t("previousValue"),
+          emptyLabel: t("noRelatedReports"),
+          reports: reports.map(report => ({
+            period: `${formatDateOnly(report.period_start)} – ${formatDateOnly(report.period_end)}`,
+            asOf: `${t("asOf")} ${formatDate(report.as_of)}`,
+            qualityChip: chip(report.quality_status),
+            statusChip: chip(report.data_status),
+            value: formatMetricValue(report.value, report.unit, report.currency),
+            target: formatMetricValue(report.target_value, report.unit, report.currency),
+            previous: formatMetricValue(report.previous_value, report.unit, report.currency),
+            source: report.source_system || t("unknown"),
+            version: compactNumber(report.snapshot_version || 1),
+          })),
+        });
+      }
+
+      function formatMetricValue(value, unit, currency) {
+        if (value == null) return "—";
+        if (unit === "VND" || ["VND", "USD"].includes(currency)) {
+          return formatMoney(value, currency || unit);
+        }
+        if (unit === "percent") return `${formatDecimal(value)}%`;
+        return compactNumber(value);
+      }
+
+      function renderMetricDetail(record) {
+        const direction = record.direction ? humanize(record.direction) : "—";
+        return detailHero(
+          record,
+          "bi-speedometer2",
+          record.name || record.metric_code,
+          [record.metric_code, humanize(record.category)].filter(Boolean).join(" · "),
+          [record.status, direction]
+        ) + detailTabs([
+          {
+            label: t("metricOverview"),
+            icon: "bi-grid",
+            content: render("detail-grid", {items: [
+              detailItem(t("metricCode"), record.metric_code, "bi-upc-scan"),
+              detailItem(t("category"), humanize(record.category), "bi-tag"),
+              detailItem(t("unitLabel"), record.unit, "bi-rulers"),
+              detailItem(t("direction"), direction, "bi-arrow-up-right"),
+              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("freshnessSla"), record.freshness_sla_minutes == null
+                ? "—"
+                : `${compactNumber(record.freshness_sla_minutes)} min`, "bi-clock-history"),
+              detailItem(t("version"), compactNumber(record.version || 1), "bi-layers"),
+              detailItem(t("updated"), formatDate(record.updated_at), "bi-calendar-check"),
+            ].join("")}),
+          },
+          {
+            label: t("aggregationRule"),
+            icon: "bi-calculator",
+            content: renderMetricAggregationDetail(record.aggregation_rule),
+          },
+          {
+            label: t("dataSources"),
+            icon: "bi-diagram-3",
+            content: renderStructuredData({
+              source_systems: record.source_systems || [],
+              aggregation_rule: record.aggregation_rule || {},
+            }),
+          },
+          {
+            label: t("relatedReports"),
+            icon: "bi-file-earmark-bar-graph",
+            content: renderMetricRelatedReports(record.related_reports),
+          },
+        ]);
+      }
+
+      function renderMetricAggregationDetail(value) {
+        const state = metricAggregationState(value);
+        const rule = {
+          ...state.extra,
+          aggregation: state.aggregation,
+          grain: state.grain,
+          timezone: state.timezone,
+          missing_is_zero: state.missing_is_zero,
+        };
+        const overview = render("detail-grid", {items: [
+          detailItem(t("aggregationMethod"), metricAggregationMethodLabel(rule.aggregation), "bi-calculator"),
+          detailItem(t("aggregationGrain"), state.grain.map(humanize).join(" + ") || "—", "bi-diagram-2"),
+          detailItem(t("reportTimezone"), state.timezone, "bi-clock"),
+          detailItem(
+            t("missingDataAsZero"),
+            state.missing_is_zero ? t("zero") : t("missingValue"),
+            state.missing_is_zero ? "bi-toggle-on" : "bi-toggle-off"
+          ),
+        ].join("")});
+        return Object.keys(state.extra).length
+          ? overview + renderStructuredData(state.extra)
+          : overview;
+      }
+
       function renderKnowledgeSourceDetail(record) {
         const approvalIcon = record.approval_status === "approved"
           ? "bi-patch-check-fill"
@@ -4175,6 +4493,7 @@
           "legal-entities": renderLegalEntityDetail,
           "projects": renderProjectDetail,
           "units": renderUnitDetail,
+          "metrics": renderMetricDetail,
           "opportunities": renderOpportunityDetail,
           "knowledge-sources": renderKnowledgeSourceDetail,
           "work-runs": renderWorkRunDetail
@@ -4196,6 +4515,19 @@
           }
         } catch (error) {
           showError(error.message);
+        }
+        if (state.view === "metrics") {
+          try {
+            record.related_reports = await api(
+              `${apiBase}/resources/metrics/${encodeURIComponent(record.id)}/related-reports`
+            );
+          } catch (error) {
+            record.related_reports = [];
+            toast(
+              t("relatedReportsUnavailable", {message: error.message}),
+              "warning"
+            );
+          }
         }
         state.recordDetail = record;
         $("record-modal-title").textContent = recordTitle;
@@ -4520,6 +4852,17 @@
         moduleConfig[state.view].filters.forEach(([key]) => {
           const value = $(`filter-${key}`).value;
           if (value) state.filters[key] = value;
+        });
+        loadList();
+      });
+      on("#list-filter-clear", "click", () => {
+        state.page = 1;
+        state.filters = {};
+        state.quickFilters = {};
+        $("list-search").value = "";
+        moduleConfig[state.view].filters.forEach(([key]) => {
+          const control = $(`filter-${key}`);
+          if (control) control.value = "";
         });
         loadList();
       });

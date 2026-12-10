@@ -41,6 +41,7 @@
         <div class="form-check form-switch permission-switch">
           <input class="form-check-input" type="checkbox" role="switch"
             data-permission-view="{{entity}}" {{#if view}}checked{{/if}}
+            {{#if locked}}disabled{{/if}}
             aria-label="{{viewLabel}}">
         </div>
       </td>
@@ -48,7 +49,7 @@
         <div class="form-check form-switch permission-switch">
           <input class="form-check-input" type="checkbox" role="switch"
             data-permission-manage="{{entity}}" {{#if manage}}checked{{/if}}
-            {{#unless manageSupported}}disabled{{/unless}}
+            {{#unless manageSupported}}disabled{{else}}{{#if locked}}disabled{{/if}}{{/unless}}
             aria-label="{{manageLabel}}">
         </div>
       </td>
@@ -159,13 +160,38 @@
   {{#each filters}}
     <div class="record-list-filter">
       <i class="bi {{icon}}" aria-hidden="true"></i>
-      <label class="visually-hidden" for="filter-{{key}}">{{label}}</label>
+      <label for="filter-{{key}}">{{label}}</label>
       <select id="filter-{{key}}" class="form-select" name="{{key}}" aria-label="{{label}}">
         <option value="">{{allLabel}}</option>
         {{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
       </select>
     </div>
   {{/each}}
+</template>
+
+<template id="dashboard-template-metric-related-reports">
+  <div class="metric-related-reports">
+    <div class="metric-related-reports-heading">
+      <div><span>{{kicker}}</span><h3>{{title}}</h3></div>
+      <span class="badge text-bg-light border">{{count}}</span>
+    </div>
+    {{#each reports}}
+      <article class="metric-related-report">
+        <div class="metric-related-report-top">
+          <div><strong>{{period}}</strong><span>{{asOf}}</span></div>
+          <div class="d-flex flex-wrap gap-2">{{{qualityChip}}}{{{statusChip}}}</div>
+        </div>
+        <div class="metric-related-report-values">
+          <div><span>{{actualLabel}}</span><strong>{{value}}</strong></div>
+          <div><span>{{targetLabel}}</span><strong>{{target}}</strong></div>
+          <div><span>{{previousLabel}}</span><strong>{{previous}}</strong></div>
+        </div>
+        <div class="metric-related-report-source"><i class="bi bi-database me-1" aria-hidden="true"></i>{{source}} <span>v{{version}}</span></div>
+      </article>
+    {{else}}
+      <div class="knowledge-metadata-empty"><i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i><span>{{emptyLabel}}</span></div>
+    {{/each}}
+  </div>
 </template>
 
 <template id="dashboard-template-knowledge-source-metrics">
@@ -238,8 +264,10 @@
 </template>
 
 <template id="dashboard-template-form-select">
-  <select id="{{id}}" class="form-select" name="{{name}}" {{#if required}}required{{/if}}>
-    {{#if showEmpty}}<option value="">{{notSetLabel}}</option>{{else}}{{#unless required}}<option value="">{{notSetLabel}}</option>{{/unless}}{{/if}}
+  <select id="{{id}}" class="form-select {{className}}" name="{{name}}" {{#if required}}required{{/if}} {{#if multiple}}multiple size="{{size}}"{{/if}}>
+    {{#unless hideEmpty}}
+      {{#if showEmpty}}<option value="">{{notSetLabel}}</option>{{else}}{{#unless required}}<option value="">{{notSetLabel}}</option>{{/unless}}{{/if}}
+    {{/unless}}
     {{#if legacy}}<option value="{{legacyValue}}" selected>{{legacyLabel}}</option>{{/if}}
     {{{options}}}
   </select>
@@ -268,6 +296,61 @@
 
 <template id="dashboard-template-record-field-row">
   <div class="row g-3">{{{fields}}}</div>
+</template>
+
+<template id="dashboard-template-aggregation-rule-builder">
+  <section class="aggregation-rule-builder" aria-label="{{title}}">
+    <div class="aggregation-rule-intro">
+      <span><i class="bi bi-calculator" aria-hidden="true"></i></span>
+      <div><strong>{{title}}</strong><p>{{intro}}</p></div>
+    </div>
+    <div class="aggregation-rule-grid">
+      <div class="aggregation-rule-field">
+        <label for="{{id}}-aggregation">{{methodLabel}}</label>
+        <select id="{{id}}-aggregation" class="form-select" data-aggregation-field="aggregation">
+          {{#each methods}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+        <small>{{methodHint}}</small>
+      </div>
+      <div class="aggregation-rule-field">
+        <label for="{{id}}-timezone">{{timezoneLabel}}</label>
+        <select id="{{id}}-timezone" class="form-select" data-aggregation-field="timezone">
+          {{#each timezones}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+        <small>{{timezoneHint}}</small>
+      </div>
+    </div>
+    <fieldset class="aggregation-grain-field">
+      <legend>{{grainLabel}}</legend>
+      <p>{{grainHint}}</p>
+      <div class="aggregation-grain-options">
+        {{#each grains}}
+          <label class="aggregation-grain-option">
+            <input type="checkbox" value="{{value}}" data-aggregation-grain {{#if selected}}checked{{/if}}>
+            <span><i class="bi {{icon}}" aria-hidden="true"></i><strong>{{label}}</strong><small>{{hint}}</small></span>
+          </label>
+        {{/each}}
+      </div>
+    </fieldset>
+    <label class="aggregation-missing-switch" for="{{id}}-missing">
+      <span class="aggregation-missing-icon"><i class="bi bi-question-circle" aria-hidden="true"></i></span>
+      <span><strong>{{missingLabel}}</strong><small>{{missingHint}}</small></span>
+      <input id="{{id}}-missing" class="form-check-input" type="checkbox" role="switch"
+        data-aggregation-field="missing_is_zero" {{#if missingIsZero}}checked{{/if}}>
+    </label>
+    <div class="aggregation-rule-preview">
+      <span>{{previewLabel}}</span><strong data-aggregation-preview>{{preview}}</strong>
+    </div>
+    <details class="aggregation-advanced">
+      <summary><span><i class="bi bi-code-slash" aria-hidden="true"></i>{{advancedLabel}}</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+      <div>
+        <p>{{advancedHint}}</p>
+        <textarea id="{{id}}" class="form-control font-monospace data-json-input" name="aggregation_rule"
+          rows="5" spellcheck="false" data-aggregation-json>{{json}}</textarea>
+      </div>
+    </details>
+    {{{footer}}}
+  </section>
 </template>
 
 <template id="dashboard-template-record-editor-sections">

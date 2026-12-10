@@ -46,6 +46,8 @@ from leoai.tenant_knowledge_models import (
     KnowledgeGovernanceSummary,
     KnowledgeSourceCreateRequest,
     KnowledgeSourceUpdateRequest,
+    MetricCreateRequest,
+    MetricUpdateRequest,
     PaginatedRecords,
     OpportunityCreateRequest,
     OpportunityUpdateRequest,
@@ -110,6 +112,7 @@ CREATE_MODELS: dict[str, type[BaseModel]] = {
     "projects": ProjectCreateRequest,
     "units": UnitCreateRequest,
     "opportunities": OpportunityCreateRequest,
+    "metrics": MetricCreateRequest,
     "knowledge-sources": KnowledgeSourceCreateRequest,
 }
 UPDATE_MODELS: dict[str, type[BaseModel]] = {
@@ -117,6 +120,7 @@ UPDATE_MODELS: dict[str, type[BaseModel]] = {
     "projects": ProjectUpdateRequest,
     "units": UnitUpdateRequest,
     "opportunities": OpportunityUpdateRequest,
+    "metrics": MetricUpdateRequest,
     "knowledge-sources": KnowledgeSourceUpdateRequest,
 }
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
@@ -358,6 +362,20 @@ class TenantKnowledgeService:
         if record is None:
             raise TenantKnowledgeNotFoundError("Record not found.")
         return _row_dict(record)
+
+    async def metric_related_reports(
+        self, identity: TenantIdentity, metric_id: UUID
+    ) -> list[dict[str, Any]]:
+        if await self.repository.get_record(
+            _tenant(identity), "metrics", metric_id
+        ) is None:
+            raise TenantKnowledgeNotFoundError("Metric not found.")
+        return [
+            _row_dict(row)
+            for row in await self.repository.metric_related_reports(
+                _tenant(identity), metric_id
+            )
+        ]
 
     async def create_record(
         self,
