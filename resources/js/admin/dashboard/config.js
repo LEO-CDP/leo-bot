@@ -3,37 +3,8 @@
 
   class DashboardConfig {
     constructor() {
-      this.roleCapabilities = {
-        CEO: {
-          views: [
-            "enterprise-chat", "work-runs", "overview", "executive-brief",
-            "investment-pipeline", "project-performance", "legal-entities",
-            "projects", "units", "opportunities", "metrics",
-            "knowledge-sources", "customer-profiles", "surveys",
-            "audit-events", "user-management"
-          ],
-          agents: ["projects_inventory", "investment_deals", "legal_entities", "business_kpis"]
-        },
-        Director: {
-          views: [
-            "enterprise-chat", "work-runs", "overview", "executive-brief",
-            "investment-pipeline", "project-performance", "projects", "units",
-            "opportunities", "metrics", "knowledge-sources",
-            "customer-profiles", "surveys", "audit-events"
-          ],
-          agents: ["projects_inventory", "investment_deals", "business_kpis"]
-        },
-        Sales: {
-          views: [
-            "enterprise-chat", "work-runs", "overview", "executive-brief",
-            "project-performance", "projects", "units", "metrics",
-            "knowledge-sources", "customer-profiles", "surveys"
-          ],
-          agents: ["projects_inventory", "business_kpis"]
-        }
-      };
-      
       this.permissionEntities = [
+        ["overview", "overview", "bi-grid"],
         ["enterprise-chat", "aiAgents", "bi-robot"],
         ["executive-brief", "executiveBrief", "bi-journal-richtext"],
         ["investment-pipeline", "investmentPipeline", "bi-graph-up-arrow"],
@@ -50,7 +21,51 @@
         ["audit-events", "auditLog", "bi-clipboard-data"],
         ["user-management", "userManagement", "bi-person-gear"]
       ];
-      
+      let rolePermissions = {};
+      try {
+        rolePermissions = JSON.parse(
+          document.body.dataset.rolePermissions || "{}"
+        );
+      } catch (error) {
+        console.warn("Unable to read dashboard role permission presets.", error);
+      }
+      this.rolePermissions = rolePermissions;
+      this.roleOrder = Object.keys(rolePermissions);
+      this.roleDescriptions = {
+        "Super Admin": "Platform, tenant, identity, security configuration and operations.",
+        "CEO / Executive": "Group-level strategy, executive reporting and approved business actions.",
+        "Business Director": "Scoped business-unit, project, KPI, pipeline and team performance.",
+        Sales: "Scoped lead, customer, project, inventory and sales operations.",
+        "PR, Branding & Marketing": "Approved brand, PR, campaign, survey and marketing insight access.",
+        HR: "Employee lifecycle, onboarding, offboarding, training and identity provisioning.",
+        "IT & Security": "IAM, infrastructure, security monitoring, work runs and audit evidence.",
+        Finance: "Budget, planning, cash-flow, forecast and cost analysis.",
+        Accounting: "Invoices, receipts, bank data, reconciliation, debt and accounting reports.",
+        "Legal & Compliance": "Contracts, legal obligations, compliance evidence and approval controls.",
+        "Office Administration": "Office, asset, procurement support, logistics and internal workflows.",
+        "Business Partner": "Time-limited external access to explicitly granted project resources."
+      };
+      const agentViews = {
+        projects_inventory: "projects",
+        investment_deals: "opportunities",
+        legal_entities: "legal-entities",
+        business_kpis: "metrics"
+      };
+      this.roleCapabilities = Object.fromEntries(
+        this.roleOrder.map(role => {
+          const permissions = rolePermissions[role] || {};
+          const views = this.permissionEntities
+            .map(([entity]) => entity)
+            .filter(entity => permissions[entity]?.view);
+          return [role, {
+            views,
+            agents: Object.entries(agentViews)
+              .filter(([, view]) => permissions[view]?.view)
+              .map(([agent]) => agent)
+          }];
+        })
+      );
+
       this.executiveConfig = {
         "executive-brief": {
           endpoint: "/executive/brief",

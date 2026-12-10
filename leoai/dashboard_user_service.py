@@ -3,6 +3,7 @@ import json
 from typing import Any
 
 from leoai.dashboard_auth import (
+    EXECUTIVE_ROLE_CODES,
     executive_role_code,
     executive_role_from_code,
     hash_password,
@@ -98,7 +99,7 @@ class DashboardUserService:
                 ),
             }
             for row in rows
-            if int(row[4]) in {600, 700, 900}
+            if int(row[4]) in EXECUTIVE_ROLE_CODES.values()
         ]
 
     def create_user(
@@ -164,7 +165,7 @@ class DashboardUserService:
         with self.connection_factory(tenant_id) as connection:
             current = connection.execute(
                 """
-                SELECT user_login
+                SELECT user_login, role
                 FROM system_users
                 WHERE tenant_id = %s
                   AND id = %s
@@ -174,8 +175,13 @@ class DashboardUserService:
             ).fetchone()
             if current is None:
                 raise LookupError("Dashboard user was not found.")
-            if current[0] == current_username and (not is_active or role != "CEO"):
-                raise PermissionError("A CEO cannot deactivate or demote their own account.")
+            if (
+                current[0] == current_username
+                and (not is_active or role_code != int(current[1]))
+            ):
+                raise PermissionError(
+                    "An administrator cannot deactivate or change their own role."
+                )
             row = connection.execute(
                 """
                 UPDATE system_users

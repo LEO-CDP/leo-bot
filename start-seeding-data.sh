@@ -272,17 +272,22 @@ if [[ "$DEMO_REAL_ESTATE" == true ]]; then
     exit 1
   fi
   DEMO_LOGIN_USERS_READY="$(run_query -Atc "
-    SELECT (count(*) = 3)::int
+    SELECT (count(*) = 12)::int
     FROM system_users
     WHERE tenant_id = '$REAL_ESTATE_TENANT_ID'
       AND auth_provider = 'local'
       AND is_active = TRUE
-      AND user_login IN ('ceo', 'director', 'sales');
+      AND user_login IN (
+        'superadmin', 'ceo', 'director', 'sales', 'marketing', 'hr',
+        'security', 'finance', 'accounting', 'legal', 'office', 'partner'
+      );
   " | tail -n 1)"
   if [[ "$DEMO_LOGIN_USERS_READY" != "1" ]]; then
     echo "❌ Demo dashboard login validation failed for tenant '$REAL_ESTATE_TENANT_ID'." >&2
     exit 1
   fi
   echo "✅ Real-estate demo seed applied and validated."
-  echo "🔐 Demo logins: ceo / director / sales (password: Leo@2026)"
+  echo "🔐 Demo logins: superadmin / ceo / director / sales / marketing / hr /"
+  echo "   security / finance / accounting / legal / office / partner"
+  echo "   Shared demo password: Leo@2026"
 fi

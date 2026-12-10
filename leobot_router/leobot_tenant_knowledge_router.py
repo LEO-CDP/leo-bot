@@ -29,6 +29,7 @@ from leoai.tenant_knowledge_models import (
     EnterpriseChatResponse,
     GovernanceTransitionRequest,
     GovernanceTransitionResult,
+    GovernanceAction,
     ExecutiveBriefWorkspace,
     InvestmentOpportunityDetail,
     InvestmentPipelineWorkspace,
@@ -40,6 +41,7 @@ from leoai.tenant_knowledge_models import (
     TenantIdentity,
     TenantOverview,
     ExecutiveRole,
+    KNOWLEDGE_APPROVER_ROLES,
     identity_can_access,
     normalize_executive_role,
 )
@@ -113,14 +115,21 @@ def _require_view_access(
     return role
 
 
-def _require_source_manage_access(identity: TenantIdentity) -> None:
-    role = _require_view_access(
+def _require_source_manage_access(identity: TenantIdentity) -> ExecutiveRole:
+    return _require_view_access(
         identity, "knowledge-sources", action="manage"
     )
-    if role not in {"CEO", "Director"}:
+
+
+def _require_source_approval_access(identity: TenantIdentity) -> None:
+    role = _require_source_manage_access(identity)
+    if role not in KNOWLEDGE_APPROVER_ROLES:
         raise HTTPException(
             status_code=403,
-            detail="Only CEO and Director roles can manage knowledge sources.",
+            detail=(
+                "Only Super Admin, CEO / Executive, Business Director, and "
+                "Legal & Compliance roles can approve knowledge sources."
+            ),
         )
 
 
@@ -163,9 +172,9 @@ async def get_overview(
         overview = TenantOverview.model_validate(
             await service.overview(identity)
         )
-        if role != "CEO":
+        if not identity_can_access(identity, "legal-entities"):
             overview.counts.legal_entities = 0
-        if role == "Sales":
+        if not identity_can_access(identity, "opportunities"):
             overview.counts.investment_opportunities = 0
         return overview
     except TenantKnowledgeError as exc:
@@ -528,7 +537,13 @@ async def transition_knowledge_source(
     payload: GovernanceTransitionRequest,
     identity: TenantIdentity = Depends(_identity),
 ):
-    _require_source_manage_access(identity)
+    if payload.action in {
+        GovernanceAction.APPROVE,
+        GovernanceAction.REJECT,
+    }:
+        _require_source_approval_access(identity)
+    else:
+        _require_source_manage_access(identity)
     try:
         result = await service.transition_source(
             identity,

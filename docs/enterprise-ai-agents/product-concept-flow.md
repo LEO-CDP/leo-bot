@@ -1,6 +1,7 @@
 # Khái niệm sản phẩm LEO: Enterprise AI Platform cho bất động sản
 
-> **Đối tượng đọc:** CEO, Ban điều hành, Giám đốc Khối, HR và IT
+> **Đối tượng đọc:** Super Admin, CEO, Ban điều hành, Giám đốc Khối, HR, IT,
+> Tài chính/Kế toán/Pháp chế và Đối tác kinh doanh
 > **Mục đích:** Mô tả product concept và các luồng nghiệp vụ từ góc nhìn điều hành doanh nghiệp.
 > **Nguồn chuẩn:** `ENTERPRISE_AI_PLATFORM.docx.md`.
 
@@ -103,15 +104,121 @@ Mọi câu trả lời điều hành cần:
 
 ## 4. Nhóm vai trò
 
-| Vai trò | Mục tiêu | Phạm vi điển hình | Lưu ý quản trị |
-|---|---|---|---|
-| CEO | Điều hành tập đoàn, ROI, rủi ro, hiệu quả | Group View, Legal Entity, Project, Inventory, Deals, AI usage | Có quyền cấu hình ma trận và phê duyệt theo policy |
-| Director | Điều hành pháp nhân/khối/danh mục | Entity/Project được giao, KPI, pipeline, nguồn kiến thức | Không tự vượt phạm vi được cấp |
-| Sales | Tư vấn, chăm sóc và chuyển đổi lead | Dự án, inventory, lead/customer thuộc owner hoặc scope | Không được sở hữu riêng dữ liệu công ty |
-| HR/Admin | Onboarding, offboarding và tri thức | Tài khoản, SOP, đào tạo, handover | Phải khóa/thu hồi quyền khi nhân sự nghỉ |
-| IT/Security | IAM, hạ tầng, tích hợp và audit | SSO, Tenant, RLS, secret, backup, monitoring | Quản trị kỹ thuật, không mặc nhiên có quyền nghiệp vụ |
+Product concept chuẩn hóa **12 vai trò doanh nghiệp**. Đây là mô hình phân quyền
+mục tiêu; phải áp dụng cùng tenant, legal entity, project, action và access
+grant, không dùng role đơn lẻ để suy ra toàn bộ quyền.
 
-> Lưu ý: Demo dashboard hiện dùng role/preset CEO, Director, Sales và ma trận quyền chi tiết. Các vai trò HR, IT là phạm vi nền tảng mục tiêu theo tài liệu nguồn.
+| # | Role | Mã định danh gợi ý | Description |
+|---:|---|---|---|
+| 1 | **Super Admin** | `super_admin` | Quản trị toàn bộ nền tảng AI, hệ thống, tenant, người dùng và cấu hình bảo mật. Quyền kỹ thuật không tự cho phép đọc dữ liệu nghiệp vụ, PII hoặc bí mật không thuộc scope. |
+| 2 | **CEO / Executive** | `ceo_executive` | Ban lãnh đạo cấp cao, truy cập báo cáo điều hành, chiến lược, KPI và phân tích tổng thể theo tenant/pháp nhân được quản lý. |
+| 3 | **Business Director** | `business_director` | Giám đốc kinh doanh, quản lý hoạt động kinh doanh, KPI, doanh thu, pipeline và hiệu suất đội ngũ trong legal entity/project scope được giao. |
+| 4 | **Sales** | `sales` | Nhân viên kinh doanh, khai thác AI Agent, CRM, khách hàng tiềm năng, dự án/inventory và dữ liệu bán hàng trong owner hoặc team scope. |
+| 5 | **PR, Branding & Marketing** | `pr_branding_marketing` | Quản lý thương hiệu, PR, truyền thông, campaign marketing, nội dung, insight khách hàng và phân tích thị trường; không tự duyệt giá, deal hoặc giao dịch. |
+| 6 | **HR** | `hr` | Quản lý nhân sự, tuyển dụng, onboarding/offboarding, đào tạo, chính sách, SOP và dữ liệu nhân viên; thu hồi quyền và phân công handover theo workflow được phê duyệt. |
+| 7 | **IT & Security** | `it_security` | Quản lý hạ tầng CNTT, tích hợp hệ thống, IAM, secret, RLS, backup, monitoring, incident và giám sát hoạt động AI; không mặc nhiên được duyệt business action hoặc xem nội dung nghiệp vụ. |
+| 8 | **Finance** | `finance` | Quản lý ngân sách, kế hoạch tài chính, dòng tiền, dự báo, cost analysis và kịch bản tài chính; chỉ truy cập dữ liệu tài chính theo legal entity/project scope. |
+| 9 | **Accounting** | `accounting` | Quản lý kế toán, chứng từ, hóa đơn, thu/chi, ngân hàng, công nợ, đối soát và báo cáo kế toán; áp dụng segregation of duties với Finance và approver. |
+| 10 | **Legal & Compliance** | `legal_compliance` | Quản lý hợp đồng, pháp lý, nghĩa vụ công bố, legal calendar, policy, kiểm toán tuân thủ và kiểm soát rủi ro; AI không thay thế kết luận hoặc chữ ký của chuyên gia. |
+| 11 | **Office Administration** | `office_administration` | Quản lý hành chính, tài sản, văn phòng, procurement hỗ trợ, quy trình nội bộ, hậu cần và knowledge vận hành; không mặc nhiên xem payroll, deal hoặc dữ liệu khách hàng nhạy cảm. |
+| 12 | **Business Partner** | `business_partner` | Đối tác bên ngoài, truy cập giới hạn vào tài nguyên, dự án, knowledge hoặc dữ liệu được cấp qua access grant có thời hạn, owner nội bộ và audit. |
+
+### 4.1 Default permission matrix
+
+`View` và `Manage` dưới đây là mặc định của dashboard demo/enterprise. Tenant,
+legal entity, project, owner và access grant vẫn được kiểm tra thêm ở backend và
+database.
+
+| Role | View mặc định | Manage mặc định |
+|---|---|---|
+| Super Admin | Tất cả 16 entity/view hiện có | Tất cả action `Manage` được hệ thống hỗ trợ |
+| CEO / Executive | Tất cả 16 entity/view hiện có | Legal entities, projects, units, opportunities, knowledge, customer profiles, surveys, user management |
+| Business Director | Chat, overview, executive/project/performance views, projects, units, opportunities, metrics, knowledge, customer profiles, surveys, audit | Projects, units, opportunities, knowledge, customer profiles, surveys |
+| Sales | Chat, work runs, overview, executive brief, project performance, projects, units, metrics, knowledge, customer profiles, surveys | Projects, units, customer profiles |
+| PR, Branding & Marketing | Chat, overview, project performance, projects, metrics, knowledge, customer profiles, surveys | Không có |
+| HR | Chat, work runs, overview, knowledge, surveys, audit, user management | User management |
+| IT & Security | Work runs, overview, audit, user management | User management |
+| Finance | Chat, overview, executive/investment/project views, projects, opportunities, metrics, knowledge, audit | Không có |
+| Accounting | Overview, project performance, projects, units, opportunities, metrics, knowledge, audit | Không có |
+| Legal & Compliance | Chat, work runs, overview, executive/investment/project views, legal entities, projects, units, opportunities, knowledge, audit | Legal entities, knowledge |
+| Office Administration | Overview, projects, units, knowledge, surveys | Không có |
+| Business Partner | Chat, project performance, projects, units, opportunities, knowledge, surveys | Không có |
+
+`Manage` là quyền thao tác trong dashboard hiện tại, không phải quyền phê duyệt
+ngầm định. **Super Admin**, **CEO / Executive**, **Business Director** và
+**Legal & Compliance** được approve/reject knowledge source; các role khác chỉ
+có thể soạn/upload/submit nếu được cấp manage tương ứng qua policy riêng.
+
+### 4.2 Tách biệt nhiệm vụ
+
+Mô hình 12 role tách rõ:
+
+- **Sales** khỏi **PR, Branding & Marketing** để campaign/brand và pipeline bán
+  hàng có owner và dữ liệu khác nhau.
+- **HR** khỏi **Office Administration** để dữ liệu nhân sự nhạy cảm không bị
+  suy diễn thành quyền hành chính chung.
+- **Finance**, **Accounting** và **Legal & Compliance** thành ba role độc lập để
+  tách lập kế hoạch, ghi nhận, đối soát, phê duyệt và đánh giá rủi ro.
+- **Super Admin** là root principal với full dashboard `view/manage` và quyền
+  approve knowledge. **IT & Security** vẫn là role kỹ thuật, không phải
+  business approver. Tài khoản Super Admin phải dùng MFA, break-glass access và
+  audit đầy đủ.
+- **Business Partner** là principal ngoài doanh nghiệp; mọi quyền đều phải có
+  owner nội bộ, scope tối thiểu, thời hạn và audit.
+
+### 4.3 Đối chiếu với code hiện tại
+
+Demo dashboard hiện chỉ triển khai 3 role/preset:
+
+| Product role | Role trong demo | Mã hiện tại | Tình trạng |
+|---|---|---:|---|
+| CEO / Executive | `CEO` | 900 | Đã có đăng nhập local và permission matrix |
+| Business Director | `Director` | 700 | Đã có đăng nhập local và permission matrix |
+| Sales | `Sales` | 600 | Đã có đăng nhập local và permission matrix |
+| Các vai trò còn lại | Chưa có | Chưa có | Phạm vi enterprise mục tiêu; phải mở rộng RBAC, UI, seed và test |
+
+Các role demo hiện được chuẩn hóa trong
+`leoai/dashboard_auth.py` và `leoai/tenant_knowledge_models.py`. Hệ thống phân
+quyền UI/API hiện sử dụng `view` và `manage` theo thực thể như enterprise chat,
+executive brief, investment pipeline, project, unit, opportunity, KPI,
+knowledge source, customer profile, survey, audit log và user management.
+
+Trong demo, CEO đồng thời thực hiện một phần chức năng quản trị người dùng. Điều
+này không được suy rộng thành thiết kế production: 12 role phải là principal
+riêng hoặc được gắn qua nhóm IdP được kiểm soát, với scope và duty separation
+rõ ràng.
+
+### 4.4 Nguyên tắc cấp quyền cho 12 vai trò
+
+```mermaid
+flowchart LR
+    I[Identity] --> R[1 trong 12 role]
+    R --> T[Tenant]
+    T --> S[Legal Entity / Project / Partner scope]
+    S --> D[Thực thể dữ liệu]
+    D --> A[Action]
+    A --> P[Policy + access grant]
+    P --> E{Cho phép?}
+    E -->|Có| X[Thực hiện và ghi audit]
+    E -->|Không| N[Từ chối]
+```
+
+1. Super Admin có full dashboard `view/manage` như root user. Quyền này phải gắn
+   MFA, break-glass approval và audit; không dùng tài khoản Super Admin cho vận
+   hành hằng ngày.
+2. CEO / Executive có quyền điều hành tenant nhưng vẫn chịu scope theo tổ chức và dữ liệu.
+3. Sales và PR, Branding & Marketing không sở hữu riêng lead/customer/campaign;
+   dữ liệu thuộc quyền quản lý của doanh nghiệp.
+4. HR chỉ thao tác account và employee lifecycle theo workflow được phê duyệt;
+   Office Administration không kế thừa quyền xem hồ sơ nhân sự.
+5. IT & Security quản trị control, không phải business approver.
+6. Finance lập kế hoạch/phân tích, Accounting ghi nhận/đối soát, Legal &
+   Compliance thẩm định/phê duyệt theo policy; AI chỉ hỗ trợ, không tự xác nhận
+   tiền, hợp đồng hoặc kết luận pháp lý.
+7. Business Partner luôn qua access grant có thời hạn, owner nội bộ và scope cụ
+   thể; không được quyền tenant-wide mặc định.
+8. Permission chi tiết được backend và database kiểm tra lại; UI chỉ hỗ trợ
+   trải nghiệm, không phải security boundary.
 
 ## 5. Luồng đăng nhập và quản trị phiên
 
@@ -139,9 +246,11 @@ flowchart LR
 
 ### 5.2 Local demo
 
-- Có tài khoản CEO, Director, Sales để trải nghiệm luồng.
+- Có 12 tài khoản demo tương ứng 12 role mục tiêu để kiểm tra permission preset
+  và UX đăng nhập; các tài khoản đều là dữ liệu demo synthetic.
 - Session Redis hiện có TTL 30 phút không hoạt động.
-- CEO có thể dùng user management để cấu hình quyền.
+- Super Admin, CEO / Executive, HR và IT & Security có thể mở user management
+  theo assignment policy và permission ceiling riêng của từng role.
 - Login demo không thay thế yêu cầu SSO/MFA cho production.
 
 ## 6. Luồng quản trị đa pháp nhân

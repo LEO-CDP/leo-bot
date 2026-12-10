@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import Enum
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import (
@@ -28,6 +28,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ENUM as PGEnum, JSONB, UUID as PGUUID
 from sqlalchemy.types import NullType
+
+from leoai.dashboard_auth import EXECUTIVE_ROLE_ALIASES, EXECUTIVE_ROLE_ORDER
 
 
 tenant_metadata = MetaData()
@@ -1065,24 +1067,124 @@ EnterpriseAgentType = Literal[
     "legal_entities",
     "business_kpis",
 ]
-ExecutiveRole = Literal["CEO", "Director", "Sales"]
+ExecutiveRole = Literal[
+    "Super Admin",
+    "CEO / Executive",
+    "Business Director",
+    "Sales",
+    "PR, Branding & Marketing",
+    "HR",
+    "IT & Security",
+    "Finance",
+    "Accounting",
+    "Legal & Compliance",
+    "Office Administration",
+    "Business Partner",
+]
+EXECUTIVE_ROLE_DEFAULT_VIEWS: dict[ExecutiveRole, frozenset[str]] = {
+    "Super Admin": frozenset({
+        "enterprise-chat", "work-runs", "overview", "executive-brief",
+        "investment-pipeline", "project-performance", "legal-entities",
+        "projects", "units", "opportunities", "metrics", "knowledge-sources",
+        "customer-profiles", "surveys", "audit-events", "user-management",
+    }),
+    "CEO / Executive": frozenset({
+        "enterprise-chat", "work-runs", "overview", "executive-brief",
+        "investment-pipeline", "project-performance", "legal-entities",
+        "projects", "units", "opportunities", "metrics", "knowledge-sources",
+        "customer-profiles", "surveys", "audit-events", "user-management",
+    }),
+    "Business Director": frozenset({
+        "enterprise-chat", "work-runs", "overview", "executive-brief",
+        "investment-pipeline", "project-performance", "projects", "units",
+        "opportunities", "metrics", "knowledge-sources", "customer-profiles",
+        "surveys", "audit-events",
+    }),
+    "Sales": frozenset({
+        "enterprise-chat", "work-runs", "overview", "executive-brief",
+        "project-performance", "projects", "units", "metrics",
+        "knowledge-sources", "customer-profiles", "surveys",
+    }),
+    "PR, Branding & Marketing": frozenset({
+        "enterprise-chat", "overview", "project-performance", "projects",
+        "metrics", "knowledge-sources", "customer-profiles", "surveys",
+    }),
+    "HR": frozenset({
+        "enterprise-chat", "work-runs", "overview", "knowledge-sources",
+        "surveys", "audit-events", "user-management",
+    }),
+    "IT & Security": frozenset({
+        "work-runs", "overview", "audit-events", "user-management",
+    }),
+    "Finance": frozenset({
+        "enterprise-chat", "overview", "executive-brief",
+        "investment-pipeline", "project-performance", "projects",
+        "opportunities", "metrics", "knowledge-sources", "audit-events",
+    }),
+    "Accounting": frozenset({
+        "overview", "project-performance", "projects", "units",
+        "opportunities", "metrics", "knowledge-sources", "audit-events",
+    }),
+    "Legal & Compliance": frozenset({
+        "enterprise-chat", "work-runs", "overview", "executive-brief",
+        "investment-pipeline", "project-performance", "legal-entities",
+        "projects", "units", "opportunities", "knowledge-sources",
+        "audit-events",
+    }),
+    "Office Administration": frozenset({
+        "overview", "projects", "units", "knowledge-sources", "surveys",
+    }),
+    "Business Partner": frozenset({
+        "enterprise-chat", "project-performance", "projects", "units",
+        "opportunities", "knowledge-sources", "surveys",
+    }),
+}
+EXECUTIVE_ROLE_DEFAULT_MANAGE: dict[ExecutiveRole, frozenset[str]] = {
+    "Super Admin": frozenset({
+        "legal-entities", "projects", "units", "opportunities",
+        "knowledge-sources", "customer-profiles", "surveys",
+        "user-management",
+    }),
+    "CEO / Executive": frozenset({
+        "legal-entities", "projects", "units", "opportunities",
+        "knowledge-sources", "customer-profiles", "surveys",
+        "user-management",
+    }),
+    "Business Director": frozenset({
+        "projects", "units", "opportunities", "knowledge-sources",
+        "customer-profiles", "surveys",
+    }),
+    "Sales": frozenset({
+        "projects", "units", "customer-profiles",
+    }),
+    "PR, Branding & Marketing": frozenset(),
+    "HR": frozenset({
+        "user-management",
+    }),
+    "IT & Security": frozenset({
+        "user-management",
+    }),
+    "Finance": frozenset(),
+    "Accounting": frozenset(),
+    "Legal & Compliance": frozenset({
+        "legal-entities", "knowledge-sources",
+    }),
+    "Office Administration": frozenset(),
+    "Business Partner": frozenset(),
+}
+KNOWLEDGE_APPROVER_ROLES: frozenset[ExecutiveRole] = frozenset({
+    "Super Admin",
+    "CEO / Executive",
+    "Business Director",
+    "Legal & Compliance",
+})
 EXECUTIVE_VIEW_ROLES: dict[str, frozenset[ExecutiveRole]] = {
-    "enterprise-chat": frozenset({"CEO", "Director", "Sales"}),
-    "work-runs": frozenset({"CEO", "Director", "Sales"}),
-    "overview": frozenset({"CEO", "Director", "Sales"}),
-    "executive-brief": frozenset({"CEO", "Director", "Sales"}),
-    "investment-pipeline": frozenset({"CEO", "Director"}),
-    "project-performance": frozenset({"CEO", "Director", "Sales"}),
-    "legal-entities": frozenset({"CEO"}),
-    "projects": frozenset({"CEO", "Director", "Sales"}),
-    "units": frozenset({"CEO", "Director", "Sales"}),
-    "opportunities": frozenset({"CEO", "Director"}),
-    "metrics": frozenset({"CEO", "Director", "Sales"}),
-    "knowledge-sources": frozenset({"CEO", "Director", "Sales"}),
-    "customer-profiles": frozenset({"CEO", "Director", "Sales"}),
-    "surveys": frozenset({"CEO", "Director", "Sales"}),
-    "audit-events": frozenset({"CEO", "Director"}),
-    "user-management": frozenset({"CEO"}),
+    entity: frozenset(
+        cast(ExecutiveRole, role)
+        for role in EXECUTIVE_ROLE_ORDER
+        if entity in EXECUTIVE_ROLE_DEFAULT_VIEWS[cast(ExecutiveRole, role)]
+    )
+    for entity in frozenset().union(*EXECUTIVE_ROLE_DEFAULT_VIEWS.values())
 }
 EXECUTIVE_PERMISSION_ENTITIES = frozenset(EXECUTIVE_VIEW_ROLES)
 
@@ -1091,31 +1193,14 @@ def default_executive_permissions(
     role: ExecutiveRole,
 ) -> dict[str, dict[str, bool]]:
     permissions: dict[str, dict[str, bool]] = {}
-    for entity, allowed_roles in EXECUTIVE_VIEW_ROLES.items():
-        can_view = role in allowed_roles
+    canonical_role = normalize_executive_role(role)
+    if canonical_role is None:
+        raise ValueError(f"Unknown executive role: {role}.")
+    for entity in EXECUTIVE_PERMISSION_ENTITIES:
+        can_view = entity in EXECUTIVE_ROLE_DEFAULT_VIEWS[canonical_role]
         can_manage = (
             can_view
-            and (
-                (entity == "knowledge-sources" and role in {"CEO", "Director"})
-                or (entity == "surveys" and role in {"CEO", "Director"})
-                or (
-                    entity == "legal-entities"
-                    and role == "CEO"
-                )
-                or (
-                    entity in {"projects", "units"}
-                    and role in {"CEO", "Director", "Sales"}
-                )
-                or (
-                    entity == "opportunities"
-                    and role in {"CEO", "Director"}
-                )
-                or (
-                    entity == "customer-profiles"
-                    and role in {"CEO", "Director", "Sales"}
-                )
-                or (entity == "user-management" and role == "CEO")
-            )
+            and entity in EXECUTIVE_ROLE_DEFAULT_MANAGE[canonical_role]
         )
         permissions[entity] = {
             "view": can_view,
@@ -1160,13 +1245,12 @@ def normalize_executive_permissions(
 
 
 def normalize_executive_role(role: str) -> ExecutiveRole | None:
-    normalized = role.strip().casefold()
-    roles: dict[str, ExecutiveRole] = {
-        "ceo": "CEO",
-        "director": "Director",
-        "sales": "Sales",
-    }
-    return roles.get(normalized)
+    normalized = EXECUTIVE_ROLE_ALIASES.get(
+        role.strip().casefold(), role.strip()
+    )
+    if normalized not in EXECUTIVE_ROLE_ORDER:
+        return None
+    return cast(ExecutiveRole, normalized)
 
 
 def executive_role_can_access(
@@ -1204,8 +1288,18 @@ class EnterpriseChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     language: Literal["en", "vi"] = "en"
     agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
-    role: ExecutiveRole | None = None
+    role: str | None = None
     source_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+    @field_validator("role")
+    @classmethod
+    def normalize_role(cls, value: str | None) -> ExecutiveRole | None:
+        if value is None:
+            return None
+        normalized = normalize_executive_role(value)
+        if normalized is None:
+            raise ValueError("Unknown executive role.")
+        return normalized
 
 
 class EnterpriseChatEvidence(BaseModel):

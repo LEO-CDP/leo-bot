@@ -20,6 +20,7 @@ from leoai.tenant_knowledge_models import (
     KnowledgeSourceCreateRequest,
     KnowledgeSourceUpdateRequest,
     TenantIdentity,
+    normalize_executive_role,
 )
 from leoai.tenant_knowledge_repository import TenantKnowledgeUnitOfWork
 from leoai.tenant_knowledge_service import TenantKnowledgeService
@@ -498,7 +499,7 @@ def test_ingestion_events_replays_terminal_redis_state(monkeypatch):
     assert '"chunk_count":3' in response.text
 
 
-def test_sales_cannot_manage_sources_even_with_custom_manage_grant(monkeypatch):
+def test_sales_custom_manage_grant_allows_source_creation(monkeypatch):
     principal = {
         "tenant_id": "enterprise",
         "subject": "sales@example.test",
@@ -512,11 +513,14 @@ def test_sales_cannot_manage_sources_even_with_custom_manage_grant(monkeypatch):
         json={"name": "Sales source"},
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 201
 
 
-@pytest.mark.parametrize("role", ["CEO", "Director"])
-def test_ceo_and_director_can_approve_knowledge_source(monkeypatch, role):
+@pytest.mark.parametrize(
+    "role",
+    ["Super Admin", "CEO", "Director", "Legal & Compliance"],
+)
+def test_authorized_roles_can_approve_knowledge_source(monkeypatch, role):
     source_id = uuid4()
     captured = {}
 
@@ -575,13 +579,16 @@ def test_ceo_and_director_can_approve_knowledge_source(monkeypatch, role):
 
     assert response.status_code == 200
     assert captured["action"] == GovernanceAction.APPROVE
-    assert captured["identity"].roles == [role]
+    assert captured["identity"].roles == [normalize_executive_role(role)]
     assert captured["tenant_invalidated"] is True
     assert captured["places_invalidated"] is True
 
 
-@pytest.mark.parametrize("role", ["CEO", "Director"])
-def test_ceo_and_director_can_approve_own_knowledge_source(role):
+@pytest.mark.parametrize(
+    "role",
+    ["Super Admin", "CEO", "Director", "Legal & Compliance"],
+)
+def test_authorized_roles_can_approve_own_knowledge_source(role):
     now = datetime.now(timezone.utc)
     identity_value = identity(role)
 
@@ -610,7 +617,7 @@ def test_sales_cannot_approve_own_knowledge_source():
 
     with pytest.raises(
         TenantKnowledgeValidationError,
-        match="Only a CEO or Director",
+        match="Only an authorized knowledge approver",
     ):
         TenantKnowledgeService._next_source_state(
             identity_value,

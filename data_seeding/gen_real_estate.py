@@ -26,7 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from leoai.dashboard_auth import hash_password
+from leoai.dashboard_auth import executive_role_code, hash_password
 from leoai.tenant_knowledge_models import default_executive_permissions
 
 # The generated sample data must cover Demo use cases 1, 2, and 3 in
@@ -207,65 +207,95 @@ def users_and_profiles_sql() -> str:
             "dashboard_permissions": default_executive_permissions(role),
         })
 
-    users = [
-        [
+    role_specs = (
+        (
+            "Super Admin", "superadmin", "SUPER-ADMIN-001", PARENT_ENTITY_CODE,
+            "Demo Super Admin", "read,write,admin", "Super Admin,platform,security",
+            "Quản trị nền tảng",
+        ),
+        (
+            "CEO / Executive", "ceo", "CEO-001", PARENT_ENTITY_CODE,
+            "Demo CEO", "read,approve", "CEO,executive,investment_committee",
+            "Ban điều hành",
+        ),
+        (
+            "Business Director", "director", "DIRECTOR-001", LEGAL_ENTITY_CODE,
+            "Demo Business Director", "read,write,review",
+            "Business Director,investment,analyst", "Khối Kinh doanh",
+        ),
+        (
+            "Sales", "sales", "SALES-001", LEGAL_ENTITY_CODE,
+            "Demo Sales", "read,write,handoff", "Sales,sales,advisor",
+            "Phòng Kinh doanh",
+        ),
+        (
+            "PR, Branding & Marketing", "marketing", "MARKETING-001",
+            LEGAL_ENTITY_CODE, "Demo Marketing", "read,write,review",
+            "Marketing,branding,communications", "Truyền thông & Marketing",
+        ),
+        (
+            "HR", "hr", "HR-001", PARENT_ENTITY_CODE,
+            "Demo HR", "read,write,manage_people",
+            "HR,people,training", "Nhân sự",
+        ),
+        (
+            "IT & Security", "security", "IT-SEC-001", PARENT_ENTITY_CODE,
+            "Demo IT & Security", "read,write,admin",
+            "IT,security,iam", "CNTT & Bảo mật",
+        ),
+        (
+            "Finance", "finance", "FINANCE-001", PARENT_ENTITY_CODE,
+            "Demo Finance", "read,review,approve_budget",
+            "Finance,forecast,planning", "Tài chính",
+        ),
+        (
+            "Accounting", "accounting", "ACCOUNTING-001", PARENT_ENTITY_CODE,
+            "Demo Accounting", "read,write,reconcile",
+            "Accounting,ledger,receivables", "Kế toán",
+        ),
+        (
+            "Legal & Compliance", "legal", "LEGAL-001", PARENT_ENTITY_CODE,
+            "Demo Legal & Compliance", "read,review,approve",
+            "Legal,compliance,risk", "Pháp chế & Tuân thủ",
+        ),
+        (
+            "Office Administration", "office", "OFFICE-001", PARENT_ENTITY_CODE,
+            "Demo Office Administration", "read,write,operate",
+            "Office Admin,procurement,facilities", "Hành chính văn phòng",
+        ),
+        (
+            "Business Partner", "partner", "PARTNER-001", LEGAL_ENTITY_CODE,
+            "Demo Business Partner", "read",
+            "Business Partner,external,project_collaboration", "Đối tác kinh doanh",
+        ),
+    )
+    users = []
+    for (
+        role, username, employee_code, entity_code, display_name, access_fields,
+        groups, business_unit,
+    ) in role_specs:
+        users.append([
             quote(TENANT_ID),
             quote("local"),
-            quote("local:ceo"),
-            quote("CEO-001"),
-            quote(PARENT_ENTITY_CODE),
-            quote("Demo CEO"),
+            quote(f"local:{username}"),
+            quote(employee_code),
+            quote(entity_code),
+            quote(display_name),
             "1700000000",
-            "900",
+            str(executive_role_code(role)),
             "200",
-            quote("ceo@demo.enterprise.local"),
-            quote("ceo"),
-            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-ceo")),
-            text_array(["read", "approve"]),
-            text_array(["CEO", "executive", "investment_committee"]),
-            quote("Ban điều hành"),
+            quote(f"{username}@demo.enterprise.local"),
+            quote(username),
+            quote(hash_password(DEMO_LOGIN_PASSWORD, f"leo-demo-{username}")),
+            text_array(access_fields.split(",")),
+            text_array([
+                role,
+                *(group for group in groups.split(",") if group != role),
+            ]),
+            quote(business_unit),
             "TRUE",
-            permission_data("CEO"),
-        ],
-        [
-            quote(TENANT_ID),
-            quote("local"),
-            quote("local:director"),
-            quote("DIRECTOR-001"),
-            quote(LEGAL_ENTITY_CODE),
-            quote("Demo Director"),
-            "1700000000",
-            "700",
-            "200",
-            quote("director@demo.enterprise.local"),
-            quote("director"),
-            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-director")),
-            text_array(["read", "write", "review"]),
-            text_array(["Director", "investment", "analyst"]),
-            quote("Khối Đầu tư"),
-            "TRUE",
-            permission_data("Director"),
-        ],
-        [
-            quote(TENANT_ID),
-            quote("local"),
-            quote("local:sales"),
-            quote("SALES-001"),
-            quote(LEGAL_ENTITY_CODE),
-            quote("Demo Sales"),
-            "1700000000",
-            "600",
-            "200",
-            quote("sales@demo.enterprise.local"),
-            quote("sales"),
-            quote(hash_password(DEMO_LOGIN_PASSWORD, "leo-demo-sales")),
-            text_array(["read", "write", "handoff"]),
-            text_array(["Sales", "sales", "advisor"]),
-            quote("Khối Kinh doanh"),
-            "TRUE",
-            permission_data("Sales"),
-        ],
-    ]
+            permission_data(role),
+        ])
     user_sql = insert(
         "system_users",
         (

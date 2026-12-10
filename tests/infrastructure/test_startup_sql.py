@@ -172,6 +172,31 @@ def test_python_shell_entrypoints_activate_repo_virtual_environment():
     assert "command -v dagster-daemon" not in dagster
 
 
+def test_real_estate_seed_contains_twelve_role_specific_demo_users():
+    seed = (ROOT / "data_seeding/real_estate_seed_all_tables.sql").read_text()
+    seeding = (ROOT / "start-seeding-data.sh").read_text()
+    expected = {
+        "superadmin": ("Super Admin", 1000),
+        "ceo": ("CEO / Executive", 900),
+        "director": ("Business Director", 700),
+        "sales": ("Sales", 600),
+        "marketing": ("PR, Branding & Marketing", 550),
+        "hr": ("HR", 500),
+        "security": ("IT & Security", 450),
+        "finance": ("Finance", 400),
+        "accounting": ("Accounting", 350),
+        "legal": ("Legal & Compliance", 300),
+        "office": ("Office Administration", 250),
+        "partner": ("Business Partner", 200),
+    }
+
+    for username, (role, role_code) in expected.items():
+        assert f"'local:{username}'" in seed
+        assert role in seed
+        assert f", {role_code}, 200," in seed
+    assert "SELECT (count(*) = 12)::int" in seeding
+
+
 def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
     schema = (ROOT / "sql_scripts/leo360_schema.sql").read_text()
 

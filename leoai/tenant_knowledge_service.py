@@ -60,6 +60,7 @@ from leoai.tenant_knowledge_models import (
     UnitCreateRequest,
     UnitUpdateRequest,
     normalize_executive_role,
+    KNOWLEDGE_APPROVER_ROLES,
     identity_can_access,
 )
 from leoai.tenant_knowledge_repository import TenantKnowledgeRepository
@@ -1051,15 +1052,14 @@ class TenantKnowledgeService:
                     f"Cannot {action.value} a source in '{approval_status}' state."
                 )
             if (
-                action == GovernanceAction.APPROVE
-                and current["user_id"] == identity.subject
+                action in {GovernanceAction.APPROVE, GovernanceAction.REJECT}
                 and not any(
-                    normalize_executive_role(role) in {"CEO", "Director"}
+                    normalize_executive_role(role) in KNOWLEDGE_APPROVER_ROLES
                     for role in identity.roles
                 )
             ):
                 raise TenantKnowledgeValidationError(
-                    "Only a CEO or Director can approve their own source."
+                    "Only an authorized knowledge approver can approve or reject sources."
                 )
             approval_status = target
             if target == "approved":
@@ -1249,16 +1249,38 @@ class EnterpriseChatService:
             raise TenantKnowledgeValidationError(
                 "An executive role is required for enterprise chat."
             )
-        if executive_role and executive_role not in available_roles:
+        requested_role = (
+            normalize_executive_role(executive_role)
+            if executive_role
+            else None
+        )
+        if executive_role and requested_role is None:
+            raise TenantKnowledgeValidationError(
+                "The requested executive role is not valid."
+            )
+        if requested_role and requested_role not in available_roles:
             raise TenantKnowledgeValidationError(
                 "The requested executive role is not available to this user."
             )
-        active_role: ExecutiveRole | None = executive_role
+        active_role: ExecutiveRole | None = requested_role
         if active_role is None:
             active_role = cast(
                 ExecutiveRole,
                 next(
-                    role for role in ("CEO", "Director", "Sales")
+                    role for role in (
+                        "CEO / Executive",
+                        "Business Director",
+                        "Sales",
+                        "PR, Branding & Marketing",
+                        "HR",
+                        "IT & Security",
+                        "Finance",
+                        "Accounting",
+                        "Legal & Compliance",
+                        "Office Administration",
+                        "Business Partner",
+                        "Super Admin",
+                    )
                     if role in available_roles
                 ),
             )

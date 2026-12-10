@@ -6,8 +6,16 @@ import pytest
 pytest.importorskip("fastapi_keycloak")
 
 from leobot_router import leobot_admin_router as admin
-from leoai.dashboard_auth import hash_password, verify_password
+from leoai.dashboard_auth import (
+    EXECUTIVE_ROLE_CODES,
+    EXECUTIVE_ROLE_ORDER,
+    executive_role_code,
+    executive_role_from_code,
+    hash_password,
+    verify_password,
+)
 from leoai.tenant_knowledge_models import (
+    normalize_executive_role,
     normalize_executive_permissions,
 )
 
@@ -118,10 +126,23 @@ def test_dashboard_executive_roles_are_normalized():
     }
 
     assert admin._dashboard_executive_roles(principal) == [
-        "CEO",
-        "Director",
+        "CEO / Executive",
+        "Business Director",
         "Sales",
     ]
+
+
+def test_twelve_role_codes_round_trip_and_legacy_aliases_normalize():
+    assert len(EXECUTIVE_ROLE_ORDER) == 12
+    for role in EXECUTIVE_ROLE_ORDER:
+        role_code = executive_role_code(role)
+        assert EXECUTIVE_ROLE_CODES[role] == role_code
+        assert executive_role_from_code(role_code) == role
+
+    assert normalize_executive_role("CEO") == "CEO / Executive"
+    assert normalize_executive_role("Director") == "Business Director"
+    assert normalize_executive_role("office_admin") == "Office Administration"
+    assert normalize_executive_role("office admin") == "Office Administration"
 
 
 def test_dashboard_password_hash_is_salted_and_verifiable():
@@ -186,7 +207,10 @@ def test_development_login_creates_role_bound_session(monkeypatch):
         response.json()["redirect"]
         == "/admin?sid=sid:test&view=enterprise-chat"
     )
-    assert captured["user"]["realm_access"]["roles"] == ["leo-admin", "CEO"]
+    assert captured["user"]["realm_access"]["roles"] == [
+        "leo-admin",
+        "CEO / Executive",
+    ]
     assert (
         captured["user"]["dashboard_permissions"]["legal-entities"]["view"]
         is False
@@ -206,4 +230,48 @@ def test_dashboard_user_management_requires_ceo(monkeypatch):
     response = TestClient(app).get("/api/v1/dashboard-users")
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "CEO role is required."
+    assert response.json()["detail"] == "Sales cannot manage dashboard users."
+
+
+def test_hr_cannot_assign_it_security_or_custom_business_permissions():
+    app = FastAPI()
+    app.include_router(admin.router)
+    app.dependency_overrides[admin.require_authenticated_admin] = lambda: {
+        "tenant_id": "enterprise_demo",
+        "subject": "local:hr",
+        "roles": ["leo-admin", "HR"],
+        "user": {"preferred_username": "hr"},
+    }
+    client = TestClient(app)
+
+    role_response = client.post(
+        "/api/v1/dashboard-users",
+        json={
+            "display_name": "IT User",
+            "email": "it@example.test",
+            "username": "it-user",
+            "role": "IT & Security",
+            "password": "Leo@2026",
+            "permissions": {},
+        },
+    )
+    assert role_response.status_code == 403
+    assert "cannot assign" in role_response.json()["detail"]
+
+    custom_permissions = normalize_executive_permissions(
+        "Sales",
+        {"user-management": {"view": True, "manage": True}},
+    )
+    permission_response = client.post(
+        "/api/v1/dashboard-users",
+        json={
+            "display_name": "Sales User",
+            "email": "sales@example.test",
+            "username": "sales-user",
+            "role": "Sales",
+            "password": "Leo@2026",
+            "permissions": custom_permissions,
+        },
+    )
+    assert permission_response.status_code == 422
+    assert "must use the default permission preset" in permission_response.json()["detail"]

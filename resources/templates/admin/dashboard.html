@@ -18,10 +18,11 @@
 
 </head>
 <body data-session-id="{{ session_id }}"
-  data-active-role="{{ executive_roles[0] if executive_roles else 'CEO' }}"
+  data-active-role="{{ executive_roles[0] if executive_roles else 'CEO / Executive' }}"
   data-tenant-id="{{ tenant_id }}"
   data-user-roles="{{ executive_roles | join(',') }}"
-  data-user-permissions='{{ (user_permissions or {}) | tojson }}'>
+  data-user-permissions='{{ (user_permissions or {}) | tojson }}'
+  data-role-permissions='{{ (role_permissions or {}) | tojson }}'>
   <a class="skip-link visually-hidden-focusable" href="#main-content" data-i18n="skipToContent">Skip to main content</a>
   <div class="app-shell">
       {% include "admin/views/sidebar.html" %}

@@ -4,12 +4,52 @@ import secrets
 
 
 EXECUTIVE_ROLE_CODES = {
-    "CEO": 900,
-    "Director": 700,
+    "Super Admin": 1000,
+    "CEO / Executive": 900,
+    "Business Director": 700,
     "Sales": 600,
+    "PR, Branding & Marketing": 550,
+    "HR": 500,
+    "IT & Security": 450,
+    "Finance": 400,
+    "Accounting": 350,
+    "Legal & Compliance": 300,
+    "Office Administration": 250,
+    "Business Partner": 200,
 }
 EXECUTIVE_CODE_ROLES = {
     code: role for role, code in EXECUTIVE_ROLE_CODES.items()
+}
+EXECUTIVE_ROLE_ORDER = tuple(EXECUTIVE_ROLE_CODES)
+EXECUTIVE_ROLE_ALIASES = {
+    "ceo": "CEO / Executive",
+    "ceo / executive": "CEO / Executive",
+    "ceo_executive": "CEO / Executive",
+    "director": "Business Director",
+    "business director": "Business Director",
+    "business_director": "Business Director",
+    "sales": "Sales",
+    "marketing & sales": "PR, Branding & Marketing",
+    "pr, branding & marketing": "PR, Branding & Marketing",
+    "pr_branding_marketing": "PR, Branding & Marketing",
+    "hr & office admin": "HR",
+    "hr": "HR",
+    "it & security": "IT & Security",
+    "it_security": "IT & Security",
+    "super admin": "Super Admin",
+    "superadmin": "Super Admin",
+    "super_admin": "Super Admin",
+    "finance": "Finance",
+    "accounting": "Accounting",
+    "legal": "Legal & Compliance",
+    "legal & compliance": "Legal & Compliance",
+    "legal_compliance": "Legal & Compliance",
+    "office admin": "Office Administration",
+    "office administration": "Office Administration",
+    "office_admin": "Office Administration",
+    "office_administration": "Office Administration",
+    "business partner": "Business Partner",
+    "business_partner": "Business Partner",
 }
 PASSWORD_ALGORITHM = "pbkdf2_sha256"
 PASSWORD_ITERATIONS = 390_000
@@ -56,6 +96,8 @@ def executive_role_from_code(role_code: int) -> str:
 
 def executive_role_code(role: str) -> int:
     try:
-        return EXECUTIVE_ROLE_CODES[role]
+        normalized = EXECUTIVE_ROLE_ALIASES.get(role.strip().casefold(), role)
+        return EXECUTIVE_ROLE_CODES[normalized]
     except KeyError as exc:
-        raise ValueError("Role must be CEO, Director, or Sales.") from exc
+        allowed = ", ".join(EXECUTIVE_ROLE_ORDER)
+        raise ValueError(f"Role must be one of: {allowed}.") from exc

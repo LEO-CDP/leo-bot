@@ -439,17 +439,27 @@ For development-only resets, the seeding helper also supports:
 ./start-seeding-data.sh --drop-db-and-start-new yes --demo-real-estate
 ```
 
-The real-estate seed creates three local dashboard login accounts:
+The real-estate seed creates twelve local dashboard login accounts:
 
 | Role | Username | Password |
 | --- | --- | --- |
-| CEO | `ceo` | `Leo@2026` |
-| Director | `director` | `Leo@2026` |
+| Super Admin | `superadmin` | `Leo@2026` |
+| CEO / Executive | `ceo` | `Leo@2026` |
+| Business Director | `director` | `Leo@2026` |
 | Sales | `sales` | `Leo@2026` |
+| PR, Branding & Marketing | `marketing` | `Leo@2026` |
+| HR | `hr` | `Leo@2026` |
+| IT & Security | `security` | `Leo@2026` |
+| Finance | `finance` | `Leo@2026` |
+| Accounting | `accounting` | `Leo@2026` |
+| Legal & Compliance | `legal` | `Leo@2026` |
+| Office Administration | `office` | `Leo@2026` |
+| Business Partner | `partner` | `Leo@2026` |
 
 In development mode, open `/admin` and sign in with one of these accounts.
-The CEO can use **User management** to create dashboard users, assign roles,
-reset passwords, and activate or deactivate access.
+Super Admin is the root dashboard role and can view and manage every supported
+dashboard entity/action. CEO / Executive, HR, and IT & Security can open **User
+management** only within their role-assignment policy.
 
 `--clear-all yes` truncates every non-system table and restarts owned sequences
 before seeding. `--drop-db-and-start-new yes` drops and recreates `leo360`,

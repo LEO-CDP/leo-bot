@@ -164,7 +164,9 @@
           }
         })(),
         language: storedLanguage(),
-        role: storedRole || (userRoles.length ? document.body.dataset.activeRole : "CEO")
+        role: storedRole || (
+          userRoles.length ? document.body.dataset.activeRole : "CEO / Executive"
+        )
       };
       let listController;
       let customerProfilesController;
@@ -180,18 +182,11 @@
       } = dashboardConfig;
       const rolePermissionPreset = (role) => Object.fromEntries(
         permissionEntities.map(([entity]) => {
-          const view = roleCapabilities[role]?.views.includes(entity) ?? false;
-          const manage = view && (
-            (entity === "knowledge-sources" && ["CEO", "Director"].includes(role))
-            || (entity === "surveys" && ["CEO", "Director"].includes(role))
-            || (entity === "legal-entities" && role === "CEO")
-            || (entity === "projects" && ["CEO", "Director", "Sales"].includes(role))
-            || (entity === "units" && ["CEO", "Director", "Sales"].includes(role))
-            || (entity === "opportunities" && ["CEO", "Director"].includes(role))
-            || (entity === "customer-profiles" && ["CEO", "Director"].includes(role))
-            || (entity === "user-management" && role === "CEO")
-          );
-          return [entity, {view, manage}];
+          const preset = dashboardConfig.rolePermissions[role]?.[entity] || {};
+          return [entity, {
+            view: preset.view === true,
+            manage: preset.manage === true
+          }];
         })
       );
       const effectivePermissions = () =>
@@ -215,7 +210,9 @@
       const canManageKnowledge = () =>
         effectivePermissions()["knowledge-sources"]?.manage === true;
       const canApproveKnowledge = () =>
-        canManageKnowledge() && ["CEO", "Director"].includes(state.role);
+        canManageKnowledge()
+        && ["Super Admin", "CEO / Executive", "Business Director", "Legal & Compliance"]
+          .includes(state.role);
       const canManageCustomerProfiles = () =>
         effectivePermissions()["customer-profiles"]?.manage === true;
       const canManageCurrentView = () =>
@@ -493,7 +490,8 @@
             const actions = normalized[entity] || {view: false, manage: false};
             const manageSupported = [
               "legal-entities", "projects", "units", "opportunities",
-              "customer-profiles", "knowledge-sources", "user-management"
+              "customer-profiles", "knowledge-sources", "surveys",
+              "user-management"
             ].includes(entity);
             return {
               entity,
@@ -537,6 +535,8 @@
         $("dashboard-user-username").value = user?.username || "";
         $("dashboard-user-username").disabled = isEdit;
         $("dashboard-user-role").value = user?.role || "Sales";
+        $("dashboard-user-role-hint").textContent =
+          dashboardConfig.roleDescriptions[$("dashboard-user-role").value] || "";
         $("dashboard-user-active").checked = user?.is_active ?? true;
         $("dashboard-user-active").disabled = !isEdit;
         $("dashboard-user-password").value = "";
@@ -4571,6 +4571,8 @@
       on("#new-dashboard-user", "click", () => openDashboardUserModal());
       on("#dashboard-user-form", "submit", saveDashboardUser);
       on("#dashboard-user-role", "change", () => {
+        $("dashboard-user-role-hint").textContent =
+          dashboardConfig.roleDescriptions[$("dashboard-user-role").value] || "";
         renderDashboardPermissions(
           rolePermissionPreset($("dashboard-user-role").value)
         );

@@ -6,7 +6,6 @@ import secrets
 import asyncio
 import urllib3
 import httpx
-from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 from psycopg import Error as PsycopgError
 from redis.exceptions import RedisError
@@ -24,7 +23,9 @@ from leobot_apps.main_config import (
     TEMPLATES_DIR,
 )
 from leoai.dashboard_user_service import DashboardUserService
+from leoai.dashboard_auth import EXECUTIVE_ROLE_ORDER
 from leoai.tenant_knowledge_models import (
+    ExecutiveRole,
     default_executive_permissions,
     normalize_executive_permissions,
     normalize_executive_role,
@@ -63,7 +64,14 @@ def _dashboard_response(request: Request, context: dict) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "admin/dashboard.html",
-        {**context, "csp_nonce": nonce},
+        {
+            **context,
+            "csp_nonce": nonce,
+            "role_permissions": {
+                role: default_executive_permissions(role)
+                for role in EXECUTIVE_ROLE_ORDER
+            },
+        },
         headers={
             "Content-Security-Policy": csp,
             "Referrer-Policy": "same-origin",
@@ -185,7 +193,7 @@ def _dashboard_executive_roles(principal: dict) -> list[str]:
         if (role := normalize_executive_role(value)) is not None
     }
     return [
-        role for role in ("CEO", "Director", "Sales") if role in available
+        role for role in EXECUTIVE_ROLE_ORDER if role in available
     ]
 
 
@@ -205,9 +213,7 @@ def _active_executive_role(
             )
         return normalized
     return next(
-        role
-        for role in ("CEO", "Director", "Sales")
-        if role in available
+        role for role in EXECUTIVE_ROLE_ORDER if role in available
     )
 
 
@@ -294,7 +300,7 @@ def require_authenticated_admin(
     }
 
 
-def require_ceo_admin(
+def require_user_admin(
     request: Request,
     principal: dict = Depends(require_authenticated_admin),
 ) -> dict:
@@ -302,12 +308,50 @@ def require_ceo_admin(
         principal,
         request.headers.get("x-dashboard-role"),
     )
-    if (
-        active_role != "CEO"
-        or not permissions.get("user-management", {}).get("manage")
-    ):
-        raise HTTPException(status_code=403, detail="CEO role is required.")
-    return principal
+    if not permissions.get("user-management", {}).get("manage"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{active_role} cannot manage dashboard users.",
+        )
+    return {**principal, "active_dashboard_role": active_role}
+
+
+def _validate_user_assignment(
+    principal: dict,
+    target_role: ExecutiveRole,
+    permissions: dict[str, dict[str, bool]],
+) -> None:
+    actor_role = principal["active_dashboard_role"]
+    target_roles = {
+        "Super Admin": set(EXECUTIVE_ROLE_ORDER),
+        "CEO / Executive": set(EXECUTIVE_ROLE_ORDER) - {"Super Admin"},
+        "HR": set(EXECUTIVE_ROLE_ORDER) - {
+            "Super Admin",
+            "CEO / Executive",
+            "IT & Security",
+        },
+        "IT & Security": {
+            "IT & Security",
+            "Office Administration",
+            "Business Partner",
+        },
+    }
+    allowed_roles = target_roles.get(actor_role, set())
+    if target_role not in allowed_roles:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{actor_role} cannot assign the {target_role} role.",
+        )
+    if actor_role in {"HR", "IT & Security"}:
+        defaults = normalize_executive_permissions(target_role, permissions)
+        if defaults != default_executive_permissions(target_role):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"{actor_role} must use the default permission preset "
+                    f"for {target_role}."
+                ),
+            )
 
 
 
@@ -373,9 +417,17 @@ class DashboardUserCreateRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     email: str = Field(min_length=3, max_length=320)
     username: str = Field(min_length=1, max_length=100)
-    role: Literal["CEO", "Director", "Sales"]
+    role: str
     password: str = Field(min_length=8, max_length=256)
     permissions: dict[str, dict[str, bool]] = Field(default_factory=dict)
+
+    @field_validator("role")
+    @classmethod
+    def normalize_role(cls, value: str) -> ExecutiveRole:
+        normalized = normalize_executive_role(value)
+        if normalized is None:
+            raise ValueError("Unknown dashboard role.")
+        return normalized
 
     @field_validator("display_name", "email", "username")
     @classmethod
@@ -389,10 +441,18 @@ class DashboardUserCreateRequest(BaseModel):
 class DashboardUserUpdateRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     email: str = Field(min_length=3, max_length=320)
-    role: Literal["CEO", "Director", "Sales"]
+    role: str
     is_active: bool
     password: str | None = Field(default=None, min_length=8, max_length=256)
     permissions: dict[str, dict[str, bool]] = Field(default_factory=dict)
+
+    @field_validator("role")
+    @classmethod
+    def normalize_role(cls, value: str) -> ExecutiveRole:
+        normalized = normalize_executive_role(value)
+        if normalized is None:
+            raise ValueError("Unknown dashboard role.")
+        return normalized
 
     @field_validator("display_name", "email")
     @classmethod
@@ -438,7 +498,9 @@ async def admin_login(payload: DashboardLoginRequest):
         ) from None
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid username or password.")
-    role = user["role"]
+    role = normalize_executive_role(user["role"])
+    if role is None:
+        raise HTTPException(status_code=403, detail="Dashboard role is invalid.")
     permissions = normalize_executive_permissions(
         role,
         user.get("permissions"),
@@ -462,12 +524,20 @@ async def admin_login(payload: DashboardLoginRequest):
         raise HTTPException(
             status_code=503, detail="Dashboard sessions are temporarily unavailable."
         ) from None
-    return {"redirect": f"/admin?sid={session_id}&view=enterprise-chat"}
+    default_view = next(
+        (
+            view
+            for view in ("enterprise-chat", "overview", "user-management")
+            if permissions.get(view, {}).get("view")
+        ),
+        "overview",
+    )
+    return {"redirect": f"/admin?sid={session_id}&view={default_view}"}
 
 
 @router.get("/api/v1/dashboard-users")
 async def list_dashboard_users(
-    principal: dict = Depends(require_ceo_admin),
+    principal: dict = Depends(require_user_admin),
 ):
     try:
         return await asyncio.to_thread(
@@ -484,8 +554,9 @@ async def list_dashboard_users(
 @router.post("/api/v1/dashboard-users", status_code=201)
 async def create_dashboard_user(
     payload: DashboardUserCreateRequest,
-    principal: dict = Depends(require_ceo_admin),
+    principal: dict = Depends(require_user_admin),
 ):
+    _validate_user_assignment(principal, payload.role, payload.permissions)
     try:
         return await asyncio.to_thread(
             dashboard_user_service.create_user,
@@ -514,8 +585,9 @@ async def create_dashboard_user(
 async def update_dashboard_user(
     user_id: int,
     payload: DashboardUserUpdateRequest,
-    principal: dict = Depends(require_ceo_admin),
+    principal: dict = Depends(require_user_admin),
 ):
+    _validate_user_assignment(principal, payload.role, payload.permissions)
     try:
         return await asyncio.to_thread(
             dashboard_user_service.update_user,

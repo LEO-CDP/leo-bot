@@ -678,7 +678,7 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
         assert question == "Summarize inventory risk."
         assert language == "en"
         assert agent_type == "projects_inventory"
-        assert executive_role == "CEO"
+        assert executive_role == "CEO / Executive"
         assert source_ids == [source_id]
         return {
             "tenant_id": "enterprise",
@@ -709,7 +709,7 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
             "question": "Summarize inventory risk.",
             "language": "en",
             "agent_type": "projects_inventory",
-            "role": "CEO",
+            "role": "CEO / Executive",
             "source_ids": [str(source_id)],
         },
     )
@@ -973,6 +973,22 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-upload-step="embed"' in response.text
     assert 'data-upload-step="index"' in response.text
     assert 'id="knowledge-upload-dropzone"' in response.text
+    for role in (
+        "Super Admin",
+        "CEO / Executive",
+        "Business Director",
+        "Sales",
+        "PR, Branding & Marketing",
+        "HR",
+        "IT & Security",
+        "Finance",
+        "Accounting",
+        "Legal & Compliance",
+        "Office Administration",
+        "Business Partner",
+    ):
+        assert f'value="{role}"' in response.text
+    assert 'data-role-permissions=' in response.text
     assert (
         'id="enterprise-chat-input" class="form-control" rows="1"'
         in response.text
@@ -1061,7 +1077,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "openDataImport" in dashboard_js
     assert "openKnowledgeSourceUpload" in dashboard_js
     assert "uploadKnowledgeSource" in dashboard_js
-    assert '["CEO", "Director"].includes(state.role)' in dashboard_js
+    assert '"CEO / Executive"' in dashboard_js
+    assert '"Business Director"' in dashboard_js
+    assert '"Legal & Compliance"' in dashboard_js
     assert "knowledge-source-summary-grid" in dashboard_templates
     assert "const appendAction = " in dashboard_js
     assert "knowledge-source-footer-actions" in dashboard_js
@@ -1673,9 +1691,13 @@ def test_customer_profile_delete_removes_requested_profile(monkeypatch):
 
 
 def test_default_executive_permissions_enable_operational_management():
-    ceo = default_executive_permissions("CEO")
-    director = default_executive_permissions("Director")
+    ceo = default_executive_permissions("CEO / Executive")
+    director = default_executive_permissions("Business Director")
     sales = default_executive_permissions("Sales")
+    marketing = default_executive_permissions("PR, Branding & Marketing")
+    finance = default_executive_permissions("Finance")
+    legal = default_executive_permissions("Legal & Compliance")
+    super_admin = default_executive_permissions("Super Admin")
 
     for resource in (
         "legal-entities",
@@ -1694,6 +1716,46 @@ def test_default_executive_permissions_enable_operational_management():
     assert sales["units"]["manage"] is True
     assert sales["opportunities"]["manage"] is False
     assert sales["customer-profiles"]["manage"] is True
+    assert marketing["knowledge-sources"]["manage"] is False
+    assert marketing["surveys"]["manage"] is False
+    assert finance["metrics"]["view"] is True
+    assert not any(value["manage"] for value in finance.values())
+    assert legal["legal-entities"]["manage"] is True
+    assert legal["knowledge-sources"]["manage"] is True
+    assert all(actions["view"] for actions in super_admin.values())
+    assert all(
+        actions["manage"]
+        for entity, actions in super_admin.items()
+        if entity in {
+            "legal-entities", "projects", "units", "opportunities",
+            "knowledge-sources", "customer-profiles", "surveys",
+            "user-management",
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        "Super Admin",
+        "CEO / Executive",
+        "Business Director",
+        "Sales",
+        "PR, Branding & Marketing",
+        "HR",
+        "IT & Security",
+        "Finance",
+        "Accounting",
+        "Legal & Compliance",
+        "Office Administration",
+        "Business Partner",
+    ],
+)
+def test_every_role_has_a_complete_safe_permission_matrix(role):
+    permissions = default_executive_permissions(role)
+
+    assert len(permissions) == 16
+    assert all(not actions["manage"] or actions["view"] for actions in permissions.values())
 
 
 def test_legacy_permissions_receive_new_operational_management_defaults():
