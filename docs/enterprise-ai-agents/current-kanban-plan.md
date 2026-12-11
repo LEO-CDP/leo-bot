@@ -636,16 +636,23 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 - **Dependencies:** OPS-03, BLK-06
 - **Tech notes:** meter input/output tokens, embeddings, images and provider
   requests at tenant/user/department/model dimensions. Budgets are control
-  decisions, not just dashboard numbers.
+  decisions, not just dashboard numbers. Maintain the EC2/S3/Gemini AWS cost
+  inputs and formulas in section 11 as a versioned configuration used by the
+  dashboard and monthly forecast.
 - **Tasks:**
   - [ ] Add usage event schema and provider/model unit-price mapping.
   - [ ] Attribute FastAPI, Dagster and OCR/Image workloads.
+  - [ ] Implement EC2, RDS, Redis, Dagster, ALB, NAT, CloudWatch, backup and S3 estimates.
+  - [ ] Add AWS Support, OCR and image-generation line items.
+  - [ ] Add the Gemini input/output/reasoning/cache cost calculation from section 11.
   - [ ] Enforce tenant/user/operation quota.
   - [ ] Add 75/90/100% alerts for 30–50M VND budget.
   - [ ] Add block, throttle or degrade policy.
   - [ ] Add monthly cost/export report.
+  - [ ] Reconcile estimated cost with AWS Cost Explorer and Gemini billing.
 - **Acceptance:** a load test can predict and enforce the configured budget with
-  reconciled usage by tenant and model.
+  reconciled usage by tenant and model; estimated and actual monthly costs differ
+  by no more than the approved variance threshold.
 
 #### `[Performance] SCALE-01 — Prove 1–5 TB scale and concurrency`
 
@@ -1009,7 +1016,446 @@ decision is recorded in the linked ADR or requirement.
 6. `GPT-01`, `GPT-02`
 7. Các card P2 theo 1–3 use case pilot có baseline và business owner
 
-## 11. Báo cáo trạng thái cho stakeholder
+## 11. AWS operating-cost estimation model
+
+### 11.1 Scope and assumptions
+
+Baseline cost trong mô hình này bao gồm toàn bộ production planning BOM:
+
+1. EC2 Auto Scaling group chạy FastAPI backend và static frontend.
+2. Dagster compute để ingest và background workflow.
+3. Amazon RDS PostgreSQL, Redis/ElastiCache và backup storage.
+4. Amazon S3 lưu file gốc, upload và tài sản sinh ra.
+5. Application Load Balancer, NAT Gateway, CloudWatch và AWS Support.
+6. Gemini 3.8 cho chat/RAG/reasoning; Textract cho OCR; image generation model
+   riêng cho tạo ảnh.
+
+PostgreSQL và Redis có thể tự host trên EC2 để tiết kiệm chi phí, nhưng khi đó
+phải cộng backup, patch, HA, recovery engineering và on-call; bảng estimate cuối
+section dùng managed services để giảm operational risk. Dự án vẫn phải duy trì
+kiến trúc có thể triển khai on-premise theo yêu cầu khách hàng; các con số dưới
+đây chỉ là kịch bản tham khảo nếu vận hành trên AWS.
+
+> **Pricing rule:** chỉ nhập `P_*` từ AWS Pricing Calculator, AWS billing
+> estimate hoặc Gemini contract phù hợp với Region, tier và ngày quote. Không
+> hard-code một giá đã tra cứu vào code. Đặc biệt, phải xác nhận model ID
+> `gemini-3.8-flash` và tier Standard/Batch/Priority thực tế trước khi báo giá;
+> nếu model được đổi tên hoặc retire, hệ thống phải fail cost estimation thay vì
+> dùng nhầm bảng giá.
+
+Tài liệu giá chính thức để refresh:
+
+- [AWS EC2 On-Demand pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
+- [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/)
+- [Gemini Developer API pricing](https://ai.google.dev/gemini-api/docs/pricing)
+- [Amazon RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing/)
+- [Amazon ElastiCache pricing](https://aws.amazon.com/elasticache/pricing/)
+- [Amazon VPC NAT Gateway pricing](https://aws.amazon.com/vpc/pricing/)
+- [Elastic Load Balancing pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)
+- [Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)
+- [AWS Backup pricing](https://aws.amazon.com/backup/pricing/)
+- [Amazon Textract pricing](https://aws.amazon.com/textract/pricing/)
+- [AWS Support pricing](https://aws.amazon.com/premiumsupport/pricing/)
+
+### 11.2 Input variables
+
+| Symbol | Input | Unit |
+|---|---|---|
+| `H` | Số giờ vận hành trong tháng, thường `730` | hour/month |
+| `N_ec2` | Số EC2; production estimate dùng `2`, non-HA sample dùng `1` | instance |
+| `P_ec2` | EC2 On-Demand hourly price theo instance type/Region | USD/hour |
+| `S_ebs` | Dung lượng EBS root/data | GB-month |
+| `P_ebs` | Giá EBS gp3 theo Region | USD/GB-month |
+| `P_iops`, `P_throughput` | Phụ phí EBS IOPS/throughput vượt baseline | USD/month |
+| `S0` | Dữ liệu S3 có trước đầu tháng | GB |
+| `G` | Dữ liệu mới được lưu trong tháng | GB/month |
+| `P_s3` | Giá S3 storage class áp dụng | USD/GB-month |
+| `PUT`, `GET`, `LIST` | Số request S3 theo loại trong tháng | requests/month |
+| `P_put`, `P_get`, `P_list` | Giá S3 request tương ứng | USD/1,000 requests |
+| `X` | Data transfer internet egress chargeable sau free tier | GB/month |
+| `P_x` | Giá data transfer out | USD/GB |
+| `Q` | Số request Gemini của user/job trong tháng | requests/month |
+| `F` | Hệ số retry/fallback/parallel calls; ví dụ `1.10` cho 10% | ratio |
+| `T_prompt` | User/system prompt token trung bình/request | token/request |
+| `T_context` | RAG/evidence/history token trung bình/request | token/request |
+| `T_cached` | Input token được cache/giảm giá trung bình/request | token/request |
+| `T_reason` | Thinking/reasoning token trong output | token/request |
+| `T_output` | Text/function/structured output token ngoài reasoning | token/request |
+| `T_ingest` | Token ingestion/indexing trong tháng, nếu tính qua Gemini | token/month |
+| `P_in`, `P_cache`, `P_out` | Giá Gemini input/cache/output | USD/1M tokens |
+| `P_call` | Phí khác tính theo request/tool/grounding, nếu có | USD/call |
+| `FX` | Tỷ giá để quy đổi sang VNĐ | VND/USD |
+| `C` | Hệ số contingency, dùng `0.20` cho ước tính pilot | ratio |
+| `B_VND` | Ngân sách vận hành hàng tháng đã duyệt | VND/month |
+| `Active_users` | Số người dùng thực tế phát sinh request trong tháng | users/month |
+| `Other_service_USD` | Chi phí phụ trợ ngoài các line item đã mô hình hóa | USD/month |
+| `P_rds` | RDS PostgreSQL instance hourly price | USD/hour |
+| `AZ_factor` | `1` Single-AZ hoặc khoảng `2` Multi-AZ | ratio |
+| `S_rds`, `P_rds_storage` | RDS storage và đơn giá | GB, USD/GB-month |
+| `N_redis`, `P_redis` | Số Redis node và hourly price | node, USD/hour |
+| `N_dagster`, `P_dagster` | Số worker EC2 và hourly price | instance, USD/hour |
+| `P_alb_h`, `LCU`, `P_lcu` | ALB hourly rate, LCU-hours và LCU rate | USD/hour, LCU-hour, USD/LCU-hour |
+| `N_nat`, `P_nat_h`, `D_nat`, `P_nat_gb` | NAT count, fixed/data-processing rate | gateway, USD/hour, GB, USD/GB |
+| `P_cloudwatch` | CloudWatch logs/metrics/dashboard budget | USD/month |
+| `S_backup`, `P_backup` | Backup/snapshot billable size và rate | GB-month, USD/GB-month |
+| `P_support` | AWS Support plan fee hoặc percentage result | USD/month |
+| `Pages_ocr`, `P_ocr` | OCR pages và feature-specific page rate | pages/month, USD/page |
+| `N_image`, `P_image` | Số ảnh sinh và đơn giá/resolution/model | images/month, USD/image |
+
+### 11.3 Formula chi phí EC2
+
+```text
+EC2_compute_USD = N_ec2 × H × P_ec2
+EBS_USD         = S_ebs × P_ebs + P_iops + P_throughput
+EC2_total_USD   = EC2_compute_USD + EBS_USD
+```
+
+Ví dụ một instance chạy liên tục:
+
+```text
+EC2_compute_USD = 1 × 730 × P_ec2
+```
+
+Baseline frontend tĩnh cùng API chỉ yêu cầu một instance. Production HA cần tối
+thiểu hai instance và Load Balancer nên phải thay `N_ec2 >= 2` và thêm
+`ALB_cost_USD`, không được ẩn chi phí này trong chi phí API.
+
+### 11.4 Formula chi phí S3
+
+Ước tính average storage trong tháng khi dữ liệu tăng đều:
+
+```text
+Average_storage_GB = S0 + 0.5 × G
+S3_storage_USD      = Average_storage_GB × P_s3
+S3_request_USD      = (PUT / 1,000 × P_put)
+                    + (GET / 1,000 × P_get)
+                    + (LIST / 1,000 × P_list)
+Transfer_USD         = X × P_x
+S3_total_USD         = S3_storage_USD + S3_request_USD + Transfer_USD
+```
+
+Nếu có versioning, replication hoặc retention:
+
+```text
+Billable_storage_GB = Source_original_GB
+                    + Old_versions_GB
+                    + Replication_copy_GB
+                    + Lifecycle_transition_GB
+```
+
+Không dùng số `1–5 TB` làm đầu vào trực tiếp mà không xác định lớp S3,
+versioning, backup copy, retention và số request. Một file có thể tạo nhiều
+PUT/GET/list operation trong quá trình upload, processing, retry và download.
+
+### 11.5 Formula chi phí managed services và network
+
+```text
+Dagster_total_USD =
+  N_dagster × H × P_dagster + Dagster_EBS_USD
+
+RDS_total_USD =
+  H × P_rds × AZ_factor
+  + S_rds × P_rds_storage
+  + RDS_IO_USD
+
+Redis_total_USD =
+  N_redis × H × P_redis
+
+ALB_total_USD =
+  H × P_alb_h + LCU × P_lcu
+
+NAT_total_USD =
+  N_nat × H × P_nat_h + D_nat × P_nat_gb
+
+Backup_total_USD =
+  S_backup × P_backup
+
+OCR_total_USD =
+  Pages_ocr × P_ocr
+
+Image_total_USD =
+  N_image × P_image
+
+Platform_services_USD =
+  Dagster_total_USD
+  + RDS_total_USD
+  + Redis_total_USD
+  + ALB_total_USD
+  + NAT_total_USD
+  + P_cloudwatch
+  + Backup_total_USD
+  + P_support
+```
+
+Technical notes:
+
+- RDS backup không miễn phí nếu vượt backup allowance; lưu cả RDS automated
+  backup, EBS/S3 snapshot và cross-region/AWS Backup copy trong
+  `Backup_total_USD`.
+- Redis nên có tối thiểu hai node cho production nếu session loss không được chấp
+  nhận. Một node chỉ phù hợp development hoặc pilot có degradation policy.
+- NAT Gateway pricing gồm cả hourly fee và data-processing fee. Data transfer
+  internet vẫn được tính ở `Transfer_USD`, không được double-count hoặc bỏ quên.
+- CloudWatch cần budget riêng cho log ingestion, storage, metric, alarm và Logs
+  Insights scan; việc bật debug log lâu dài có thể vượt estimate.
+- AWS Support phải được tính theo plan/actual monthly charges; estimate dùng
+  minimum fee và cần re-check khi AWS usage đủ lớn để áp dụng percentage.
+- OCR forms/tables có thể đắt hơn plain text. `P_ocr` phải khớp feature API thực
+  tế: DetectText, Forms, Tables, Queries, Expense hoặc ID.
+- Image cost phải tách theo 1K/2K/4K resolution và model; không dùng text token
+  pricing để ước lượng ảnh.
+
+### 11.6 Formula chi phí Gemini 3.8
+
+Token input hàng tháng:
+
+```text
+Chat_input_Mtokens =
+  Q × F × (T_prompt + T_context) / 1,000,000
+
+Cached_input_Mtokens =
+  Q × F × min(T_cached, T_prompt + T_context) / 1,000,000
+
+Uncached_input_Mtokens =
+  max(0, Chat_input_Mtokens - Cached_input_Mtokens)
+
+Output_Mtokens =
+  Q × F × (T_output + T_reason) / 1,000,000
+
+Gemini_token_USD =
+  Uncached_input_Mtokens × P_in
+  + Cached_input_Mtokens × P_cache
+  + Output_Mtokens × P_out
+  + T_ingest / 1,000,000 × P_in
+
+Gemini_other_USD =
+  Q × F × P_call
+
+Gemini_total_USD =
+  Gemini_token_USD + Gemini_other_USD
+```
+
+Lưu ý kế toán token:
+
+- `T_context` phải đo từ RAG chunks thực tế, không chỉ câu hỏi người dùng.
+- `T_reason` phải được cộng nếu Gemini bill reasoning/thinking tokens như output.
+- Cache chỉ giảm phần input đủ điều kiện; không được trừ output.
+- Retry/fallback phải xuất hiện trong `F`; không dùng `Q` thành công duy nhất.
+- Grounding/tool calls có thể tính theo request riêng, vì vậy `P_call` không được
+  gộp vào token price nếu bảng giá quy định khác.
+- Embedding ingestion phải dùng bảng giá embedding model thực tế nếu không dùng
+  Gemini 3.8; không suy ra giá embedding từ chat model.
+
+### 11.7 Formula tổng chi phí vận hành
+
+```text
+AWS_Gemini_USD =
+  EC2_total_USD
+  + S3_total_USD
+  + Platform_services_USD
+  + Gemini_total_USD
+  + OCR_total_USD
+  + Image_total_USD
+  + Other_service_USD
+
+Forecast_USD =
+  AWS_Gemini_USD × (1 + C)
+
+Forecast_VND =
+  Forecast_USD × FX
+```
+
+Chi phí bình quân:
+
+```text
+Cost_per_request_USD = Forecast_USD / (Q × F)
+Cost_per_user_USD    = Forecast_USD / Active_users
+```
+
+Nếu ngân sách hàng tháng là `B_VND`:
+
+```text
+Available_AI_USD =
+  max(
+    0,
+    (B_VND / FX) / (1 + C)
+    - EC2_total_USD
+    - S3_total_USD
+    - Platform_services_USD
+    - OCR_total_USD
+    - Image_total_USD
+    - Other_service_USD
+    - (T_ingest / 1,000,000 × P_in)
+  )
+
+T_cache =
+  min(T_cached, T_prompt + T_context)
+
+Average_Gemini_cost_per_request_USD =
+  ((T_prompt + T_context - T_cache) / 1,000,000 × P_in)
+  + (T_cache / 1,000,000 × P_cache)
+  + ((T_output + T_reason) / 1,000,000 × P_out)
+  + P_call
+
+Max_requests =
+  floor(Available_AI_USD / (
+    F × Average_Gemini_cost_per_request_USD
+  ))
+```
+
+Nếu `Average_Gemini_cost_per_request_USD = 0`, quota không thể suy ra từ token
+cost; bắt buộc cấu hình request-rate limit riêng.
+
+### 11.8 Planning worksheet example
+
+Ví dụ sau chỉ minh họa công thức; thay toàn bộ `P_*` và `FX` bằng price/quote
+được phê duyệt ngày triển khai.
+
+| Input mẫu | Giá trị |
+|---|---:|
+| EC2 | `1`, `730` giờ/tháng |
+| `P_ec2` | quote EC2 Region/instance |
+| EBS | `200 GB` |
+| S3 đầu tháng | `1,000 GB` |
+| Dữ liệu mới S3 | `100 GB/tháng` |
+| Gemini requests | `30,000/tháng` |
+| Prompt/context input | `2,500 token/request` |
+| Output/reasoning | `800 token/request` |
+| Retry/fallback `F` | `1.10` |
+| Contingency | `20%` |
+
+```text
+Monthly_EC2 =
+  1 × 730 × P_ec2 + 200 × P_ebs + P_iops + P_throughput
+
+Monthly_S3_storage =
+  (1,000 + 0.5 × 100) × P_s3
+
+Monthly_Gemini_input  = 30,000 × 1.10 × 2,500 / 1,000,000
+                      = 82.5M input tokens before cache
+
+Monthly_Gemini_output = 30,000 × 1.10 × 800 / 1,000,000
+                      = 26.4M output tokens
+
+Monthly_Gemini =
+  Uncached_input_Mtokens × P_in
+  + Cached_input_Mtokens × P_cache
+  + 26.4 × P_out
+  + 30,000 × 1.10 × P_call
+  + T_ingest / 1,000,000 × P_in
+
+Final_monthly_VND =
+  (Monthly_EC2 + Monthly_S3_storage + S3_requests
+   + Data_transfer + Platform_services_USD
+   + Monthly_Gemini + OCR_total_USD + Image_total_USD
+   + Other_service_USD)
+  × 1.20 × FX
+```
+
+### 11.9 Actual planning estimate for 30–50M VND/month
+
+**Pricing snapshot:** 2026-12-11, Region `ap-south-1` Mumbai, on-demand,
+730 giờ/tháng, `FX = 26,000 VND/USD`, contingency `20%`, chưa gồm VAT.
+Các rate dưới đây là planning rates làm tròn từ AWS public price list/AWS
+pricing pages: EC2 `t3.medium` khoảng `$0.0448/hour`, EBS gp3
+`$0.0912/GB-month`, ElastiCache `cache.t3.small` khoảng `$0.043/hour`, ALB
+`$0.0239/hour + $0.008/LCU-hour`, NAT `$0.056/hour + $0.056/GB`, S3 Standard
+khoảng `$0.025/GB-month`, RDS PostgreSQL `db.t3.medium` khoảng
+`$0.106/hour` Single-AZ compute trước storage. Finance phải refresh bằng AWS
+Pricing Calculator và Gemini billing trước PO hoặc go-live. Đây là cost
+estimate cho AWS reference deployment, không thay đổi yêu cầu triển khai
+on-premise của khách hàng.
+
+**Workload được giả định cho estimate:**
+
+- 20–50 người dùng; 50,000 request/tháng.
+- Trung bình 2,500 input tokens và 800 output/reasoning tokens/request.
+- 60% eligible input sử dụng cache.
+- 20 triệu ingestion tokens/tháng; retry/fallback `1.10`.
+- 2 TB S3 average, 150 GB NAT throughput, 20,000 OCR pages.
+- 300 ảnh 1K/tháng.
+- PostgreSQL Multi-AZ, Redis hai node, API hai EC2 và hai NAT Gateway.
+- Kiểm tra service availability `ap-south-1` cho Textract feature thực sự dùng
+  trước go-live; nếu feature chưa có trong Region, chuyển OCR endpoint/region
+  hoặc dùng on-EC2 OCR và tính lại data-transfer/compliance.
+
+| Cost item | Planning assumption | USD/month | VND/month |
+|---|---|---:|---:|
+| EC2 API + frontend | 2 × `t3.medium`, 100 GB gp3 mỗi node | 84 | 2,184,000 |
+| Dagster compute | 1 × `t3.medium`, 100 GB gp3 | 42 | 1,092,000 |
+| RDS PostgreSQL | `db.t3.medium` Multi-AZ (~$155 compute), 200 GB gp3/IO allowance | 210 | 5,460,000 |
+| ElastiCache Redis | 2 × `cache.t3.small`, session/cache workload | 65 | 1,690,000 |
+| S3 | Khoảng 2 TB Standard + requests/egress allowance | 60 | 1,560,000 |
+| Application Load Balancer | Fixed hours + low-traffic LCU estimate | 24 | 624,000 |
+| NAT Gateway | 2 gateways, 150 GB processing + public IPv4 allowance | 97 | 2,522,000 |
+| CloudWatch | Log ingestion, retention, metrics, alarms và query scan | 35 | 910,000 |
+| Backup storage/testing | RDS/EBS/S3 incremental copy và restore test allowance | 23 | 598,000 |
+| AWS Support | Business Support+ minimum planning line | 29 | 754,000 |
+| Gemini 3.8 text/reasoning | 50k requests; $0.75 input, $0.075 cache, $3.75 output per 1M + 20M ingestion tokens | 227 | 5,902,000 |
+| OCR / Textract | 20,000 plain-text pages at $0.0015/page planning proxy; verify Mumbai/API feature rate | 30 | 780,000 |
+| AI image generation | 300 1K images at $0.0336/image planning proxy for selected model | 10 | 260,000 |
+| **Subtotal** | Production planning BOM | **936** | **24,336,000** |
+| Contingency 20% | Price/usage variance, retry, logging and S3 request growth | 187.20 | 4,867,200 |
+| **Estimated monthly total** | **Under 30M VND; use 30M VND as the operating ceiling** | **1,123.20** | **29,203,200** |
+
+Budget interpretation:
+
+- **30M VND plan:** estimate còn khoảng **0.797M VND/tháng** headroom; chỉ phù hợp
+  khi kiểm soát chặt token context, log retention và image/OCR volume.
+- **40M VND plan:** còn khoảng **10.797M VND/tháng** cho tăng traffic, RDS size,
+  1–5 TB S3 growth, backup retention hoặc Gemini output dài hơn.
+- **50M VND plan:** còn khoảng **20.797M VND/tháng**, đủ điều hành kỳ pilot nhưng
+  vẫn không đồng nghĩa 5 TB storage, OCR forms/tables nặng hoặc AI image 4K sẽ
+  không tự vượt ngân sách.
+
+Gemini pricing guardrail: estimate trên dùng rate promotion Standard tier
+`$0.75/$3.75` per 1M input/output tokens và cache `$0.075`, hiện tài liệu giá
+ghi đến 2026-12-31. Nếu rate đổi thành `$1.50/$7.50` input/output vào
+2027-01-01, phần Gemini trong bảng có thể tăng khoảng **$227/tháng**
+(khoảng **5.9M VND**, trước contingency FX impact), đưa tổng estimate lên
+khoảng **36.1M VND/tháng** sau 20% contingency. Quota và budget alert phải cập
+nhật trước ngày hết hiệu lực, không chờ invoice tháng sau.
+
+Gemini sensitivity:
+
+```text
+Current Gemini estimate =
+  55M uncached input × $0.75
+  + 82.5M cached input × $0.075
+  + 44M output × $3.75
+  + 20M ingestion input × $0.75
+  = about $227/month
+```
+
+Input variables nhạy cảm nhất là `T_context`, `T_output`, `T_reason`, cache hit
+ratio và retry rate. Mỗi `+10,000,000` output tokens tại $3.75/1M làm tăng khoảng
+$37.50/tháng, tức khoảng **975,000 VND** trước contingency và FX. Vì vậy quota
+phải giới hạn response size và number of agent steps trước khi scale user.
+
+| Scenario | Expected monthly range | Decision |
+|---|---:|---|
+| Pilot / one AZ | 20–30M VND | Chỉ pilot/UAT, downtime and restore risk accepted |
+| Recommended estimate | 29–36M VND | Phù hợp workload và BOM; 30M là ceiling sát |
+| High usage / 5 TB / longer output | 40–50M VND | Giới hạn request, S3 retention, OCR feature và context |
+| Above 50M VND | >50M VND | Yêu cầu approval: decrease scope, lower-cost model/tier, or increase budget |
+
+### 11.10 Cost controls required before pilot
+
+- Ghi nhận token/model/operation usage ngay tại provider adapter và background
+  worker; không suy đoán token từ nội dung sau khi response.
+- Tag AWS resources theo tenant/project/environment để đối soát Cost Explorer.
+- Có dashboard chi phí dự kiến, thực tế, variance và cost/request.
+- Alert tại 75%, 90% và 100% budget; chặn, throttle hoặc chuyển sang model rẻ
+  phải là policy được duyệt.
+- Reconcile tối thiểu hàng tháng; pricing/FX snapshot phải kèm vào báo cáo.
+- Thực hiện load test để tìm `T_context`, `T_output`, `F`, S3 request amplification
+  và egress thực tế trước khi chốt quote.
+- Chạy một kịch bản 30–50M VNĐ/tháng để ra `Max_requests`; không chỉ ước lượng
+  tổng chi phí.
+- Nghiệm thu cần đối chiếu bill thực tế của từng line item trong bảng 11.9;
+  `Other_service_USD`, tax, committed discount và credit không được làm tối đi.
+
+## 12. Báo cáo trạng thái cho stakeholder
 
 ### Có thể demo ngay
 
