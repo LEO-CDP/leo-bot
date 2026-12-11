@@ -6,6 +6,55 @@
 `docs/enterprise-ai-agents/*`, source code và test hiện có trong repository.  
 **Quy ước:** `Done` nghĩa là đã có implementation evidence và test liên quan;
 không đồng nghĩa đã production-ready nếu card hardening còn mở.
+**Audit evidence:** source review ngày 2026-12-11; focused suites cho tenant
+knowledge, survey, document chat và admin auth: **135 passed, 1 skipped**. Đây
+không phải full production test hoặc security certification.
+
+## 0. Board navigation và tổng quan
+
+### 0.1 Table of Contents
+
+1. [Goal và phạm vi nghiệm thu](#1-goal-và-phạm-vi-nghiệm-thu)
+2. [Chính sách Kanban](#2-chính-sách-kanban)
+3. [Kanban snapshot — năng lực hiện có](#3-kanban-snapshot--năng-lực-hiện-có)
+4. [P0 backlog — release gate](#4-p0-backlog--release-gate)
+5. [P1 backlog — năng lực sản xuất](#5-p1-backlog--năng-lực-sản-xuất)
+6. [P2 backlog — tăng giá trị nghiệp vụ](#6-p2-backlog--tăng-giá-trị-nghiệp-vụ)
+7. [GitHub Project issue catalogue](#7-github-project-issue-catalogue)
+8. [Backlog chờ quyết định / blocked](#8-backlog-chờ-quyết-định--blocked)
+9. [Delivery waves đề xuất](#9-delivery-waves-đề-xuất)
+10. [Recommended pull order](#10-recommended-pull-order)
+11. [AWS operating-cost estimation model](#11-aws-operating-cost-estimation-model)
+12. [Báo cáo trạng thái cho stakeholder](#12-báo-cáo-trạng-thái-cho-stakeholder)
+
+### 0.2 Kanban treemap
+
+Số trong treemap là số card, không phải story point. Board hiện có 15 năng lực
+đã có implementation evidence, 39 active issue cards và 9 decision cards.
+
+```mermaid
+treemap-beta
+  "Implemented / evidence available"
+    "Current capabilities": 15
+  "Active delivery"
+    "Blocked": 28
+    "Ready": 1
+    "Backlog / gated": 10
+  "Decision required"
+    "Client / architecture decisions": 9
+```
+
+Diễn giải nhanh:
+
+- **Blocked 28:** card bị khóa trực tiếp bởi client/architecture/infrastructure
+  decision hoặc dependency mang external blocker.
+- **Ready 1:** `SEC-01` không còn decision blocker hoặc dependency chưa `Done` và
+  có thể pull theo WIP.
+- **Backlog / gated 10:** card đã đủ scope cơ bản nhưng dependency nội bộ chưa
+  hoàn thành, gồm `OPS-03`, `VER-05`, `DATA-02`, `QA-01`, `ING-03`, `GPT-02`,
+  `RUN-01`, `WORK-01`, `UX-01`, `TEST-01`.
+- **Current capabilities 15:** chỉ chứng minh module/test hiện có; production
+  hardening vẫn có thể được theo dõi bởi các active card khác.
 
 ## 1. Goal và phạm vi nghiệm thu
 
@@ -29,6 +78,27 @@ các yêu cầu sau:
   dữ liệu nhạy cảm ngoài phạm vi cần thiết.
 - Zalo OA không nằm trong phạm vi hiện tại.
 
+### 1.1 Client requirement coverage
+
+| Client requirement | Current evidence | Delivery card(s) |
+|---|---|---|
+| 20–50 users / 30–50 concurrent | Chat, Redis session/rate limit hiện có; chưa load-test | SCALE-01, RUN-01, QA-01 |
+| 1–5 TB và 100–1.000 docs/day | Có chunk/embed/Dagster; chưa benchmark target | ING-03, SCALE-01, COST-01 |
+| PDF/DOCX/XLSX/PPTX/TXT/MD | Đã ingest text-extractable files | CUR-06, VER-05 |
+| Scan/image/technical drawing/OCR | Chưa có OCR model | ING-04, ING-05 |
+| PostgreSQL/MySQL/SQL Server, CRM/ERP | Chưa có connector enterprise | ING-01, ING-02 |
+| Department/legal-entity/project RBAC | Có role matrix; chưa có application `access_grants` policy | VER-02, SEC-03 |
+| Internal RAG, summary, report drafting | Có RAG/enterprise chat; report copilot chưa hoàn chỉnh | VER-05, DOC-01 |
+| Sales, marketing, customer service | Có profile/survey/dashboard nền tảng | SALES-01, MKT-01, GPT-01 |
+| Investment, legal and valuation | Có opportunity schema/workspace; workflow/engine chưa production | INV-01, LAW-01, KPI-01 |
+| Project, finance and accounting KPI | Có KPI/project workspace; thiếu source-system pipeline | KPI-01, ING-01, ING-02 |
+| HR policy and onboarding | Có role/permission; chưa có HR agent | HR-01 |
+| Image generation 100–500 images/month | Chưa có generation workflow | IMG-01, COST-01 |
+| ChatGPT restricted gateway | Chưa có GPT Action/Search integration | GPT-01, GPT-02, DATA-01 |
+| No chat-history requirement | Chưa có retention mode theo tenant | RET-01, VER-04 |
+| On-premise, secure API and AI boundary | Có app/schema nền tảng; chưa production-hardened | SEC-01–04, DATA-01, OPS-01–03 |
+| 30–50M VND/month cost control | Có reference formula/estimate; chưa metering thật | COST-01, OPS-03, section 11 |
+
 ## 2. Chính sách Kanban
 
 ### 2.1 Luồng công việc
@@ -50,6 +120,16 @@ Backlog → Ready → In Progress → Review / Verify → Done
 Pull policy: chỉ kéo card khi card phía trước trong cùng epic đã `Done` hoặc có
 quyết định rõ ràng để thực hiện song song. Không bắt đầu bằng UI nếu contract,
 permission và data policy chưa sẵn sàng.
+
+Status policy:
+
+- **Ready:** đủ Definition of Ready, không có blocker hoặc dependency chưa
+  `Done`, có thể pull theo WIP.
+- **Backlog / gated:** đã có scope nhưng phải chờ dependency nội bộ hoàn thành.
+- **Blocked:** cần quyết định khách hàng, kiến trúc, hạ tầng hoặc approval bên
+  ngoài.
+- **In Progress:** đang được thực hiện và tính vào WIP.
+- **Done:** đạt Definition of Done và có evidence.
 
 ### 2.3 Definition of Done
 
@@ -158,7 +238,7 @@ Mỗi card dưới đây đã được chuẩn hóa để copy thành GitHub Iss
 GitHub Project, dùng:
 
 - **Title:** tiêu đề sau ID.
-- **Status:** `Ready`, `Blocked` hoặc `In Progress`.
+- **Status:** `Ready`, `Backlog / gated`, `Blocked`, `In Progress` hoặc `Done`.
 - **Priority:** nhãn `P0`, `P1` hoặc `P2`.
 - **Type:** `Epic`, `Feature`, `Security`, `Verification`, `Decision`.
 - **Labels:** lấy từ trường `Labels`.
@@ -174,7 +254,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Verification] VER-01 — Prove tenant isolation with production app role`
 
 - **Epic:** Security & tenant isolation
-- **Status:** Ready after BLK-08 | **Priority:** P0 | **Size:** M
+- **Status:** Blocked by BLK-08, OPS-01, SEC-02 | **Priority:** P0 | **Size:** M
 - **Labels:** `security`, `database`, `rls`, `integration-test`
 - **Dependencies:** OPS-01, SEC-02
 - **Tech notes:** reuse `TenantKnowledgeRepository.transaction()` and the
@@ -256,7 +336,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Verification] VER-05 — Verify governed knowledge end-to-end`
 
 - **Epic:** Knowledge governance
-- **Status:** Ready | **Priority:** P1 | **Size:** M
+- **Status:** Backlog / gated by VER-01, VER-02 | **Priority:** P1 | **Size:** M
 - **Labels:** `rag`, `knowledge`, `e2e`, `uat`
 - **Dependencies:** VER-01, VER-02
 - **Tech notes:** exercise upload staging, Dagster extraction, embedding, chunk
@@ -398,7 +478,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Security] DATA-02 — Harden public-safe retrieval policy`
 
 - **Epic:** Public knowledge safety
-- **Status:** Ready | **Priority:** P0 | **Size:** M
+- **Status:** Backlog / gated by VER-01, VER-02 | **Priority:** P0 | **Size:** M
 - **Labels:** `rag`, `security`, `database`, `api`
 - **Dependencies:** VER-01, VER-02
 - **Tech notes:** review `public_project_knowledge`,
@@ -447,7 +527,8 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   scripts and destructive reset commands.
 - **Tasks:**
   - [ ] Select and configure migration versioning.
-  - [ ] Pin Aurora PostgreSQL 18.4 for AWS and verify pgvector/PostGIS compatibility.
+  - [ ] Pin the supported on-prem PostgreSQL version; for the AWS reference
+        path, pin Aurora PostgreSQL 18.4 and verify pgvector/PostGIS compatibility.
   - [ ] Add upgrade, repeat-upgrade and rollback tests.
   - [ ] Add schema drift detection for table/column/enum/view/RLS.
   - [ ] Configure encrypted backups and retention.
@@ -459,7 +540,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Observability] OPS-03 — Add production observability and audit`
 
 - **Epic:** Operations & compliance
-- **Status:** Ready | **Priority:** P0 | **Size:** L
+- **Status:** Backlog / gated by SEC-01 | **Priority:** P0 | **Size:** L
 - **Labels:** `observability`, `audit`, `backend`, `devops`
 - **Dependencies:** SEC-01
 - **Tech notes:** propagate correlation/request ID through FastAPI, repository,
@@ -478,7 +559,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[QA] QA-01 — Create enterprise E2E and UAT pack`
 
 - **Epic:** Quality engineering
-- **Status:** Ready | **Priority:** P0 | **Size:** L
+- **Status:** Backlog / gated by VER-01, VER-02, VER-05 | **Priority:** P0 | **Size:** L
 - **Labels:** `test`, `e2e`, `uat`, `security`
 - **Dependencies:** VER-01, VER-02, VER-05
 - **Tech notes:** build on existing pytest suites but add full API/browser and
@@ -537,7 +618,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Ingestion] ING-03 — Deliver near-real-time document ingestion`
 
 - **Epic:** Knowledge ingestion
-- **Status:** Ready | **Priority:** P1 | **Size:** L
+- **Status:** Backlog / gated by OPS-03 | **Priority:** P1 | **Size:** L
 - **Labels:** `ingestion`, `dagster`, `queue`, `performance`
 - **Dependencies:** OPS-03
 - **Tech notes:** extend Dagster/Redis ingestion events rather than handling jobs
@@ -613,7 +694,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Integration] GPT-02 — Enforce minimum-data retrieval contract`
 
 - **Epic:** External AI gateway
-- **Status:** Ready after DATA-01 | **Priority:** P1 | **Size:** M
+- **Status:** Backlog / gated by DATA-01, DATA-02 | **Priority:** P1 | **Size:** M
 - **Labels:** `chatgpt`, `rag`, `security`, `api`
 - **Dependencies:** DATA-01, DATA-02
 - **Tech notes:** define DTOs separate from internal repository rows. Return a
@@ -637,9 +718,9 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 - **Dependencies:** OPS-03, BLK-06
 - **Tech notes:** meter input/output tokens, embeddings, images and provider
   requests at tenant/user/department/model dimensions. Budgets are control
-  decisions, not just dashboard numbers. Maintain the EC2/S3/Gemini AWS cost
-  inputs and formulas in section 11 as a versioned configuration used by the
-  dashboard and monthly forecast.
+  decisions, not just dashboard numbers. Maintain the full AWS/Aurora/
+  Gemini/embedding/OCR/image cost inputs and formulas in section 11 as a
+  versioned configuration used by the dashboard and monthly forecast.
 - **Tasks:**
   - [ ] Add usage event schema and provider/model unit-price mapping.
   - [ ] Attribute FastAPI, Dagster and OCR/Image workloads.
@@ -716,7 +797,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Reliability] RUN-01 — Add production resilience controls`
 
 - **Epic:** Reliability
-- **Status:** Ready | **Priority:** P1 | **Size:** M
+- **Status:** Backlog / gated by OPS-03 | **Priority:** P1 | **Size:** M
 - **Labels:** `reliability`, `backend`, `devops`
 - **Dependencies:** OPS-03
 - **Tech notes:** centralize external-call timeout, concurrency and retry policy
@@ -889,7 +970,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Feature] WORK-01 — Build bounded AI workflow agent`
 
 - **Epic:** Agent automation
-- **Status:** Ready after SEC-03 | **Priority:** P2 | **Size:** XL
+- **Status:** Backlog / gated by SEC-03, OPS-03, RUN-01 | **Priority:** P2 | **Size:** XL
 - **Labels:** `agent`, `workflow`, `security`, `dagster`
 - **Dependencies:** SEC-03, OPS-03, RUN-01
 - **Tech notes:** use LangGraph/RAG patterns plus Dagster for durable or long
@@ -908,7 +989,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[UX] UX-01 — Standardize product loading/error/stale states`
 
 - **Epic:** Enterprise UX
-- **Status:** Ready | **Priority:** P2 | **Size:** M
+- **Status:** Backlog / gated by OPS-03 | **Priority:** P2 | **Size:** M
 - **Labels:** `frontend`, `ux`, `accessibility`
 - **Dependencies:** OPS-03
 - **Tech notes:** centralize API error normalization, empty/retry/stale states and
@@ -927,7 +1008,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[QA] TEST-01 — Add browser and failure-injection regression suite`
 
 - **Epic:** Quality engineering
-- **Status:** Ready | **Priority:** P2 | **Size:** M
+- **Status:** Backlog / gated by QA-01, UX-01 | **Priority:** P2 | **Size:** M
 - **Labels:** `test`, `playwright`, `reliability`, `accessibility`
 - **Dependencies:** QA-01, UX-01
 - **Tech notes:** add browser tests around real routes and test-only fixtures.
@@ -1009,13 +1090,21 @@ decision is recorded in the linked ADR or requirement.
 
 ## 10. Recommended pull order
 
-1. `SEC-01`, `SEC-02`, `SEC-03`, `SEC-04`
-2. `OPS-01`, `OPS-02`, `OPS-03`
-3. `ING-01`, `ING-02`, `ING-03`, `ING-04`
-4. `VER-05`, `KPI-01`, `QA-01`
-5. `SCALE-01`, `RUN-01`, `COST-01`
-6. `GPT-01`, `GPT-02`
-7. Các card P2 theo 1–3 use case pilot có baseline và business owner
+1. Pull `SEC-01`; chỉ card này đang `Ready` ở snapshot hiện tại.
+2. Khi `SEC-01` `Done`, mở `OPS-03`; chạy các decision `BLK-01` đến `BLK-09`
+   song song với implementation không bị block.
+3. Khi `BLK-08` chốt, thực hiện `OPS-01`; sau đó mở `SEC-02` và `VER-01`.
+   Khi `BLK-05` chốt, thực hiện `OPS-02`.
+4. Sau `SEC-02`, thực hiện `SEC-03` khi `BLK-02` chốt và `SEC-04` khi `BLK-04`
+   chốt; sau đó mới mở `VER-02`.
+5. Sau policy/tenant gates, mở `DATA-01`, `DATA-02`, `VER-05`, `VER-06` và
+   `QA-01`; không kéo UAT trước khi RLS và scoped authorization đạt evidence.
+6. Khi source-system decisions xong, triển khai `ING-01`, `ING-02`, `ING-03`,
+   `ING-04`, `RET-01`, `RUN-01` và `KPI-01`.
+7. Sau khi metering/data pipeline ổn định, thực hiện `SCALE-01`, `COST-01`,
+   `GPT-01`, `GPT-02`.
+8. Chỉ kéo P2 theo 1–3 use case pilot đã có business owner, baseline KPI và
+   approval.
 
 ## 11. AWS operating-cost estimation model
 
@@ -1036,6 +1125,14 @@ phải cộng backup, patch, HA, recovery engineering và on-call; bảng estima
 section dùng managed services để giảm operational risk. Dự án vẫn phải duy trì
 kiến trúc có thể triển khai on-premise theo yêu cầu khách hàng; các con số dưới
 đây chỉ là kịch bản tham khảo nếu vận hành trên AWS.
+
+**Evidence boundary:** source hiện có PostgreSQL/pgvector, Redis, FastAPI,
+Dagster và local `data/knowledge-uploads`; `boto3` dependency hiện có nhưng chưa
+có application path lưu knowledge/upload lên S3. Aurora, ElastiCache,
+CloudWatch, Textract, ALB/NAT, AWS Backup và AWS Support là **AWS target
+architecture/cost assumptions**, không phải capability đã được deploy. Gemini
+3.8 reasoning và `gemini-embedding-001` đã được cấu hình trong code; image
+generation chưa được implement.
 
 > **Pricing rule:** chỉ nhập `P_*` từ AWS Pricing Calculator, AWS billing
 > estimate hoặc Gemini contract phù hợp với Region, tier và ngày quote. Không
@@ -1083,8 +1180,9 @@ Tài liệu giá chính thức để refresh:
 | `T_cached` | Input token được cache/giảm giá trung bình/request | token/request |
 | `T_reason` | Thinking/reasoning token trong output | token/request |
 | `T_output` | Text/function/structured output token ngoài reasoning | token/request |
-| `T_ingest` | Token ingestion/indexing trong tháng, nếu tính qua Gemini | token/month |
+| `T_embed` | Input token gửi tới embedding model trong tháng | token/month |
 | `P_in`, `P_cache`, `P_out` | Giá Gemini input/cache/output | USD/1M tokens |
+| `P_embed` | Giá embedding input, riêng khỏi Gemini 3.8 chat/reasoning | USD/1M tokens |
 | `P_call` | Phí khác tính theo request/tool/grounding, nếu có | USD/call |
 | `FX` | Tỷ giá để quy đổi sang VNĐ | VND/USD |
 | `C` | Hệ số contingency, dùng `0.20` cho ước tính pilot | ratio |
@@ -1096,8 +1194,10 @@ Tài liệu giá chính thức để refresh:
 | `Aurora_io_million`, `P_aurora_io` | Aurora Standard I/O requests và rate | million I/O, USD/million |
 | `N_redis`, `P_redis` | Số Redis node và hourly price | node, USD/hour |
 | `N_dagster`, `P_dagster` | Số worker EC2 và hourly price | instance, USD/hour |
+| `S_dagster_ebs` | EBS của Dagster worker | GB-month |
 | `P_alb_h`, `LCU`, `P_lcu` | ALB hourly rate, LCU-hours và LCU rate | USD/hour, LCU-hour, USD/LCU-hour |
 | `N_nat`, `P_nat_h`, `D_nat`, `P_nat_gb` | NAT count, fixed/data-processing rate | gateway, USD/hour, GB, USD/GB |
+| `N_ipv4`, `P_ipv4_h` | Số public IPv4 và hourly surcharge | address, USD/hour |
 | `P_cloudwatch` | CloudWatch logs/metrics/dashboard budget | USD/month |
 | `S_backup`, `P_backup` | Backup/snapshot billable size và rate | GB-month, USD/GB-month |
 | `P_support` | AWS Support plan fee hoặc percentage result | USD/month |
@@ -1120,7 +1220,7 @@ EC2_compute_USD = 1 × 730 × P_ec2
 
 Baseline frontend tĩnh cùng API chỉ yêu cầu một instance. Production HA cần tối
 thiểu hai instance và Load Balancer nên phải thay `N_ec2 >= 2` và thêm
-`ALB_cost_USD`, không được ẩn chi phí này trong chi phí API.
+`ALB_total_USD`, không được ẩn chi phí này trong chi phí API.
 
 ### 11.4 Formula chi phí S3
 
@@ -1153,7 +1253,8 @@ PUT/GET/list operation trong quá trình upload, processing, retry và download.
 
 ```text
 Dagster_total_USD =
-  N_dagster × H × P_dagster + Dagster_EBS_USD
+  N_dagster × H × P_dagster
+  + S_dagster_ebs × P_ebs
 
 Aurora_total_USD =
   N_aurora × H × P_aurora
@@ -1168,6 +1269,9 @@ ALB_total_USD =
 
 NAT_total_USD =
   N_nat × H × P_nat_h + D_nat × P_nat_gb
+
+IPv4_total_USD =
+  N_ipv4 × H × P_ipv4_h
 
 Backup_total_USD =
   S_backup × P_backup
@@ -1184,6 +1288,7 @@ Platform_services_USD =
   + Redis_total_USD
   + ALB_total_USD
   + NAT_total_USD
+  + IPv4_total_USD
   + P_cloudwatch
   + Backup_total_USD
   + P_support
@@ -1232,7 +1337,9 @@ Gemini_token_USD =
   Uncached_input_Mtokens × P_in
   + Cached_input_Mtokens × P_cache
   + Output_Mtokens × P_out
-  + T_ingest / 1,000,000 × P_in
+
+Embedding_USD =
+  T_embed / 1,000,000 × P_embed
 
 Gemini_other_USD =
   Q × F × P_call
@@ -1250,22 +1357,24 @@ Lưu ý kế toán token:
 - Grounding/tool calls có thể tính theo request riêng, vì vậy `P_call` không được
   gộp vào token price nếu bảng giá quy định khác.
 - Embedding ingestion phải dùng bảng giá embedding model thực tế nếu không dùng
-  Gemini 3.8; không suy ra giá embedding từ chat model.
+  Gemini 3.8; source hiện dùng `gemini-embedding-001`, nên tính riêng bằng
+  `T_embed × P_embed`, không dùng giá chat `P_in`.
 
 ### 11.7 Formula tổng chi phí vận hành
 
 ```text
-AWS_Gemini_USD =
+Operating_services_USD =
   EC2_total_USD
   + S3_total_USD
   + Platform_services_USD
   + Gemini_total_USD
+  + Embedding_USD
   + OCR_total_USD
   + Image_total_USD
   + Other_service_USD
 
 Forecast_USD =
-  AWS_Gemini_USD × (1 + C)
+  Operating_services_USD × (1 + C)
 
 Forecast_VND =
   Forecast_USD × FX
@@ -1291,7 +1400,7 @@ Available_AI_USD =
     - OCR_total_USD
     - Image_total_USD
     - Other_service_USD
-    - (T_ingest / 1,000,000 × P_in)
+    - (T_embed / 1,000,000 × P_embed)
   )
 
 T_cache =
@@ -1348,12 +1457,15 @@ Monthly_Gemini =
   + Cached_input_Mtokens × P_cache
   + 26.4 × P_out
   + 30,000 × 1.10 × P_call
-  + T_ingest / 1,000,000 × P_in
+
+Monthly_Embedding =
+  T_embed / 1,000,000 × P_embed
 
 Final_monthly_VND =
   (Monthly_EC2 + Monthly_S3_storage + S3_requests
    + Data_transfer + Platform_services_USD
-   + Monthly_Gemini + OCR_total_USD + Image_total_USD
+   + Monthly_Gemini + Monthly_Embedding
+   + OCR_total_USD + Image_total_USD
    + Other_service_USD)
   × 1.20 × FX
 ```
@@ -1377,8 +1489,13 @@ deployment, không thay đổi yêu cầu triển khai on-premise của khách h
 
 - 20–50 người dùng; 50,000 request/tháng.
 - Trung bình 2,500 input tokens và 800 output/reasoning tokens/request.
+- Estimate quy đổi toàn bộ 50,000 request theo Gemini 3.8 reasoning để thận
+  trọng; implementation hiện có thể dùng chat model nhẹ hơn cho một số request,
+  nên metering thật phải phân tách theo model/tier.
 - 60% eligible input sử dụng cache.
-- 20 triệu ingestion tokens/tháng; retry/fallback `1.10`.
+- 20 triệu embedding tokens cho indexing/tháng; retry/fallback `1.10`.
+- Embedding được tính riêng bằng `gemini-embedding-001` Standard rate
+  `$0.15/1M input tokens`, không dùng Gemini 3.8 chat rate.
 - 2 TB S3 average, 150 GB NAT throughput, 20,000 OCR pages.
 - 300 ảnh 1K/tháng.
 - Aurora PostgreSQL 18 writer + reader, Redis hai node, API hai EC2 và hai NAT
@@ -1400,30 +1517,33 @@ deployment, không thay đổi yêu cầu triển khai on-premise của khách h
 | CloudWatch | Log ingestion, retention, metrics, alarms và query scan | 35 | 910,000 |
 | Backup storage/testing | Aurora/EBS/S3 incremental copy và restore test allowance | 23 | 598,000 |
 | AWS Support | Business Support+ minimum planning line | 29 | 754,000 |
-| Gemini 3.8 text/reasoning | 50k requests; $0.75 input, $0.075 cache, $3.75 output per 1M + 20M ingestion tokens | 227 | 5,902,000 |
+| Gemini 3.8 text/reasoning | 50k requests; $0.75 input, $0.075 cache, $3.75 output per 1M | 212.44 | 5,523,440 |
+| Gemini Embedding 001 | 20M ingestion tokens at $0.15 per 1M | 3.00 | 78,000 |
 | OCR / Textract | 20,000 plain-text pages at $0.0015/page planning proxy; verify Mumbai/API feature rate | 30 | 780,000 |
 | AI image generation | 300 1K images at $0.0336/image planning proxy for selected model | 10 | 260,000 |
-| **Subtotal** | Production planning BOM | **922** | **23,972,000** |
-| Contingency 20% | Price/usage variance, retry, logging and S3 request growth | 184.40 | 4,794,400 |
-| **Estimated monthly total** | **Under 30M VND; recommended operating budget 30M VND** | **1,106.40** | **28,766,400** |
+| **Subtotal** | Production planning BOM | **910.44** | **23,671,440** |
+| Contingency 20% | Price/usage variance, retry, logging and S3 request growth | 182.09 | 4,734,340 |
+| **Estimated monthly total** | **Under 30M VND; recommended operating budget 30M VND** | **1,092.53** | **28,405,780** |
 
 Budget interpretation:
 
-- **30M VND plan:** estimate còn khoảng **1.234M VND/tháng** headroom; chỉ phù hợp
+- **30M VND plan:** estimate còn khoảng **1.594M VND/tháng** headroom; chỉ phù hợp
   khi kiểm soát chặt token context, log retention và image/OCR volume.
-- **40M VND plan:** còn khoảng **11.234M VND/tháng** cho tăng traffic, Aurora size,
+- **40M VND plan:** còn khoảng **11.594M VND/tháng** cho tăng traffic, Aurora size,
   1–5 TB S3 growth, backup retention hoặc Gemini output dài hơn.
-- **50M VND plan:** còn khoảng **21.234M VND/tháng**, đủ điều hành kỳ pilot nhưng
+- **50M VND plan:** còn khoảng **21.594M VND/tháng**, đủ điều hành kỳ pilot nhưng
   vẫn không đồng nghĩa 5 TB storage, OCR forms/tables nặng hoặc AI image 4K sẽ
   không tự vượt ngân sách.
 
 Gemini pricing guardrail: estimate trên dùng rate promotion Standard tier
 `$0.75/$3.75` per 1M input/output tokens và cache `$0.075`, hiện tài liệu giá
 ghi đến 2026-12-31. Nếu rate đổi thành `$1.50/$7.50` input/output vào
-2027-01-01, phần Gemini trong bảng có thể tăng khoảng **$227/tháng**
-(khoảng **5.9M VND**, trước contingency FX impact), đưa tổng estimate lên
-khoảng **35.85M VND/tháng** sau 20% contingency. Quota và budget alert phải cập
-nhật trước ngày hết hiệu lực, không chờ invoice tháng sau.
+2027-01-01 và cache đọc đổi từ `$0.075` lên `$0.15/1M`, phần Gemini 3.8 chat
+trong bảng tăng khoảng **$212.44/tháng**
+(khoảng **5.52M VND**, trước contingency/FX impact). Embedding 001 giữ nguyên
+`$0.15/1M` trong kịch bản này cho đến khi quote được refresh; tổng estimate có
+thể lên khoảng **35.03M VND/tháng** sau contingency. Quota và budget alert phải
+cập nhật trước ngày hết hiệu lực, không chờ invoice tháng sau.
 
 Gemini sensitivity:
 
@@ -1432,8 +1552,11 @@ Current Gemini estimate =
   55M uncached input × $0.75
   + 82.5M cached input × $0.075
   + 44M output × $3.75
-  + 20M ingestion input × $0.75
-  = about $227/month
+  = $212.44/month
+
+Embedding estimate =
+  20M embedding input × $0.15
+  = $3.00/month
 ```
 
 Input variables nhạy cảm nhất là `T_context`, `T_output`, `T_reason`, cache hit
@@ -1444,7 +1567,7 @@ phải giới hạn response size và number of agent steps trước khi scale u
 | Scenario | Expected monthly range | Decision |
 |---|---:|---|
 | Pilot / one AZ | 20–30M VND | Chỉ pilot/UAT, downtime and restore risk accepted |
-| Recommended estimate | 28.8–35.9M VND | Phù hợp workload và BOM; 30M là ceiling sát |
+| Recommended estimate | 28.4–35.1M VND | Phù hợp workload và BOM; 30M là ceiling sát |
 | High usage / 5 TB / longer output | 40–50M VND | Giới hạn request, S3 retention, OCR feature và context |
 | Above 50M VND | >50M VND | Yêu cầu approval: decrease scope, lower-cost model/tier, or increase budget |
 
