@@ -13,6 +13,7 @@ python-dotenv
 # Email and integrations
 aiosmtplib
 urllib3
+pydantic-handlebars
 
 # Hosted AI providers and translation
 langgraph>=1.2.25,<2
@@ -35,10 +36,13 @@ python-arango
 uuid6
 redis
 numpy
+
+# File handling and document processing
 openpyxl
 pypdf
 python-docx
 python-pptx
+reportlab==5.1.3
 
 # GraphQL and Dagster
 dagster-webserver>=1.13.32,<2

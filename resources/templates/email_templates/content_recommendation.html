@@ -42,16 +42,18 @@
 </head>
 <body>
   <div class="container">
-    <h2>Hello {{ user_profile.first_name or "Friend" }},</h2>
+    <h2>Hello {{default user_profile.first_name "Friend"}},</h2>
     <p>Based on your recent interests and interactions, our AI system has found content you may enjoy:</p>
 
-    {% for item in recommended_contents %}
+    {{#each recommended_contents}}
       <div class="content-item">
-        <a href="{{ item.url }}" target="_blank">{{ item.title }}</a>
-        <p>{{ item.summary }}</p>
-        <small>Similarity score: {{ "%.2f"|format(item.similarity_score) }}</small>
+        <a href="{{url}}" target="_blank">{{title}}</a>
+        <p>{{summary}}</p>
+        <small>Similarity score: {{format_number similarity_score 2}}</small>
       </div>
-    {% endfor %}
+    {{else}}
+      <p>There are no recommendations available yet. Check back soon.</p>
+    {{/each}}
 
     <p>We continuously analyze what matters to you to deliver better recommendations every day.</p>
     <p>Current time: {{ user_context.datetime }}</p>
