@@ -943,6 +943,9 @@ function applyTouchpointProfile(touchpoint) {
     if (Number.isFinite(touchpointLatitude) && Number.isFinite(touchpointLongitude)) {
       currentUserProfile.latitude = touchpointLatitude;
       currentUserProfile.longitude = touchpointLongitude;
+    } else {
+      currentUserProfile.latitude = null;
+      currentUserProfile.longitude = null;
     }
   }
   $(document).trigger("leo:touchpoint", [
@@ -996,10 +999,12 @@ function initLeoChatBot(context, visitorId, okCallback) {
     } else {
       leoBotShowError(data, leoBotPromptQuestion);
     }
-    requestUserGeolocation(visitorId).catch(function (error) {
-      console.warn("Unable to resolve visitor geolocation:", error);
-      emitLocationState("error");
-    });
+    if (!currentUserProfile.touchpointLocked) {
+      requestUserGeolocation(visitorId).catch(function (error) {
+        console.warn("Unable to resolve visitor geolocation:", error);
+        emitLocationState("error");
+      });
+    }
   });
 
   if (typeof okCallback === "function") {

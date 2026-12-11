@@ -7,6 +7,7 @@ from . import causal_geo_marketing_dag as _causal_geo_marketing_pipeline
 from . import causal_sales_dag as _causal_sales_pipeline
 from . import hello_world_dag as _hello_pipeline
 from . import geo_places_pipeline as _geo_places_pipeline
+from . import knowledge_ingestion_pipeline as _knowledge_ingestion_pipeline
 
 defs = Definitions.merge(
     _arango_pipeline.defs,
@@ -14,6 +15,7 @@ defs = Definitions.merge(
     _causal_sales_pipeline.defs,
     _hello_pipeline.defs,
     _geo_places_pipeline.defs,
+    _knowledge_ingestion_pipeline.defs,
 )
 
 del (
@@ -22,4 +24,5 @@ del (
     _causal_sales_pipeline,
     _hello_pipeline,
     _geo_places_pipeline,
+    _knowledge_ingestion_pipeline,
 )

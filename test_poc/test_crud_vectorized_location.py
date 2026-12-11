@@ -1,10 +1,16 @@
 import asyncio
 import json
-import cityhash
+import xxhash
 import asyncpg
 import numpy as np
-from _bootstrap import PROJECT_ROOT
-from leoai.ai_core import get_embedding_model
+try:
+    from . import _bootstrap
+except ImportError:
+    import _bootstrap
+from leoai.ai.client import get_embedding_model
+
+# POC: manual PostgreSQL/pgvector/PostGIS experiment.
+# This file is intentionally not an automated pytest regression test.
 
 # -----------------------------
 # Config
@@ -20,8 +26,8 @@ TABLE_NAME = "cities_data"
 # Helper Functions
 # -----------------------------
 def hash_string(string: str) -> int:
-    """Hashes a string into an unsigned 64-bit integer (CityHash64)."""
-    return cityhash.CityHash64(string)
+    """Hash a string into an unsigned 64-bit integer using xxHash64."""
+    return xxhash.xxh64(string.encode("utf-8")).intdigest()
 
 
 def normalize_vector(v: np.ndarray) -> np.ndarray:
@@ -49,6 +55,11 @@ def read_json_file(file_path: str):
 # Database Setup
 # -----------------------------
 async def setup_db():
+    if "username:password" in DB_DSN or "yourdb" in DB_DSN:
+        raise RuntimeError(
+            "POC configuration required: edit DB_DSN in this script to point to "
+            "a test PostgreSQL database with pgvector and PostGIS."
+        )
     conn = await asyncpg.connect(DB_DSN)
     await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
     await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis;")

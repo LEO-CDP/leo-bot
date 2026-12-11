@@ -3,15 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Real Estate Data &amp; Knowledge · LEO</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <title>LEO | Nền tảng Dữ liệu & Tri thức Bất động sản</title>
+
+  <meta name="description" content="LEO – Nền tảng dữ liệu và tri thức bất động sản ứng dụng AI, hợp nhất dữ liệu dự án, nguồn cung, thị trường và thông tin kinh doanh, hỗ trợ nghiên cứu và ra quyết định thông minh.">
+
+  <meta name="keywords" content="LEO, dữ liệu bất động sản, tri thức bất động sản, AI bất động sản, phân tích thị trường, nghiên cứu thị trường, Real Estate Intelligence, Property Data">
+
+  <meta name="author" content="LEO">
+
+  <!-- Bootstrap CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css" rel="stylesheet">
+  
+  <!-- Custom CSS -->
   <link href="/resources/css/dashboard.css?_={{ timestamp }}" rel="stylesheet">
+
 </head>
 <body data-session-id="{{ session_id }}"
-  data-active-role="{{ executive_roles[0] if executive_roles else 'CEO' }}"
+  data-active-role="{{ executive_roles[0] if executive_roles else 'CEO / Executive' }}"
+  data-tenant-id="{{ tenant_id }}"
   data-user-roles="{{ executive_roles | join(',') }}"
-  data-user-permissions='{{ (user_permissions or {}) | tojson }}'>
+  data-user-permissions='{{ (user_permissions or {}) | tojson }}'
+  data-role-permissions='{{ (role_permissions or {}) | tojson }}'>
   <a class="skip-link visually-hidden-focusable" href="#main-content" data-i18n="skipToContent">Skip to main content</a>
   <div class="app-shell">
       {% include "admin/views/sidebar.html" %}
@@ -24,6 +38,8 @@
         {% include "admin/views/linked.html" %}
         {% include "admin/views/access-restricted.html" %}
         {% include "admin/views/user-management.html" %}
+        {% include "admin/views/customer-profiles.html" %}
+        {% include "admin/views/surveys.html" %}
         {% include "admin/views/executive.html" %}
         {% include "admin/views/enterprise-chat.html" %}
       </div>
@@ -33,14 +49,38 @@
   {% include "admin/views/modals/record.html" %}
   {% include "admin/views/modals/identity.html" %}
   {% include "admin/views/modals/user.html" %}
+  {% include "admin/views/modals/customer-profile.html" %}
+  {% include "admin/views/modals/customer-profile-delete.html" %}
+  {% include "admin/views/modals/data-import.html" %}
+  {% include "admin/views/modals/knowledge-source-upload.html" %}
+  {% include "admin/views/modals/record-delete.html" %}
+  {% include "admin/views/modals/survey-response.html" %}
   {% include "admin/views/modals/project-profiles.html" %}
   {% include "admin/views/toast.html" %}
-  <!-- All scripts -->
+  {% include "admin/views/dashboard-templates.html" %}
+  
+  <!-- All external scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/handlebars@latest/dist/handlebars.runtime.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
-  <script src="/resources/js/dashboard.i18n.js?_={{ timestamp }}" defer></script>
-  <script src="/resources/js/dashboard.js?_={{ timestamp }}" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"></script>
+
+  <!-- All internal scripts -->
+  <script src="/resources/js/admin/templates.precompiled.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/core/dom.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/core/api-client.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/i18n-texts-en.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/i18n-texts-vi.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/i18n-values-en.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/i18n-values-vi.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/i18n.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/app.utils.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/config.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/enterprise-chat.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/knowledge-sources.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/survey/management.js?_={{ timestamp }}" defer></script>
+  <script src="/resources/js/admin/dashboard/app.js?_={{ timestamp }}" defer></script>
 
 </body>
 </html>

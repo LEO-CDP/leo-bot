@@ -46,10 +46,15 @@
               {% endfor %}
               <li><hr class="dropdown-divider"></li>
               {% endif %}
-              <li><button class="dropdown-item" type="button" data-bs-toggle="modal"
-                data-bs-target="#identity-modal" data-i18n="identityTenant">Account &amp; organization</button></li>
+              <li><button class="dropdown-item d-flex align-items-center gap-2" type="button" data-bs-toggle="modal"
+                data-bs-target="#identity-modal">
+                <i class="bi bi-person-vcard" aria-hidden="true"></i>
+                <span data-i18n="identityTenant">Account &amp; organization</span>
+              </button></li>
               <li><hr class="dropdown-divider"></li>
-              <li><a class="dropdown-item text-danger" href="/_leoai/sso/logout?sid={{ session_id }}" data-i18n="signOut">Sign out</a></li>
+              <li><a class="dropdown-item d-flex align-items-center gap-2 text-danger" href="/_leoai/sso/logout?sid={{ session_id }}">
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span data-i18n="signOut">Sign out</span>
+              </a></li>
             </ul>
           </div>
         </div>

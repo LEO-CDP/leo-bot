@@ -1,17 +1,99 @@
         <section id="list-view" class="d-none">
           <div class="panel">
             <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
-              <div>
-                <h2 id="list-title" class="h4 mb-1" data-i18n="records">Records</h2>
-                <p id="list-description" class="text-secondary small mb-0"></p>
+              <div class="d-flex align-items-start gap-3">
+                <span class="record-list-heading-icon" aria-hidden="true"><i id="list-heading-icon" class="bi bi-grid"></i></span>
+                <div>
+                  <h2 id="list-title" class="h4 mb-1" data-i18n="records">Records</h2>
+                  <p id="list-description" class="text-secondary small mb-0"></p>
+                </div>
               </div>
-              <button id="refresh-list" class="btn btn-outline-secondary btn-sm" type="button">
-                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
-              </button>
+              <div class="d-flex flex-wrap justify-content-end gap-2">
+                <button id="import-records" class="btn btn-outline-primary btn-sm d-none" type="button">
+                  <i class="bi bi-upload me-1" aria-hidden="true"></i><span data-i18n="importData">Import</span>
+                </button>
+                <button id="new-record" class="btn btn-primary btn-sm d-none" type="button">
+                  <i class="bi bi-plus-lg me-1" aria-hidden="true"></i><span data-i18n="addRecord">Add record</span>
+                </button>
+                <button id="refresh-list" class="btn btn-outline-secondary btn-sm" type="button">
+                  <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i><span data-i18n="refresh">Refresh</span>
+                </button>
+              </div>
             </div>
             <div class="panel-body">
-              <form id="list-filter-form" class="row g-2 mb-3">
-                <div class="col-12 col-md">
+              <section id="knowledge-source-workspace" class="knowledge-source-workspace d-none"
+                aria-labelledby="knowledge-workspace-title" aria-busy="true">
+                <div class="knowledge-workspace-intro">
+                  <div class="knowledge-workspace-copy">
+                    <span class="knowledge-workspace-kicker">
+                      <i class="bi bi-stars" aria-hidden="true"></i>
+                      <span data-i18n="knowledgeWorkspaceKicker">AI knowledge index</span>
+                    </span>
+                    <h3 id="knowledge-workspace-title" data-i18n="knowledgeWorkspaceTitle">
+                      One knowledge base for LEO chat and document search
+                    </h3>
+                    <p data-i18n="knowledgeWorkspaceDescription">
+                      Manage source ingestion and indexing. Once indexed and available to its audience, a source can ground LEO answers and document search.
+                    </p>
+                    <ol class="knowledge-workflow" aria-label="Knowledge indexing workflow"
+                      data-i18n-aria-label="knowledgeIndexingWorkflow">
+                      <li><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span data-i18n="knowledgeStepUpload">Add a source</span></li>
+                      <li><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span data-i18n="knowledgeStepExtract">Extract content</span></li>
+                      <li><i class="bi bi-stars" aria-hidden="true"></i><span data-i18n="knowledgeStepEmbed">Create embeddings</span></li>
+                      <li><i class="bi bi-search" aria-hidden="true"></i><span data-i18n="knowledgeStepSearch">Search-ready index</span></li>
+                    </ol>
+                  </div>
+                  <div class="knowledge-workspace-actions">
+                    <button class="btn btn-primary btn-sm" type="button" data-go-view="enterprise-chat">
+                      <i class="bi bi-chat-dots me-1" aria-hidden="true"></i><span data-i18n="askAi">Ask LEO</span>
+                    </button>
+                    <button class="btn btn-outline-primary btn-sm" type="button" data-go-view="work-runs">
+                      <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><span data-i18n="viewIndexingJobs">View indexing jobs</span>
+                    </button>
+                  </div>
+                </div>
+                <div id="knowledge-source-metrics" class="knowledge-source-metrics"
+                  role="group" aria-label="Knowledge source index health"
+                  data-i18n-aria-label="knowledgeIndexHealth" aria-live="polite">
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                  <div class="knowledge-source-metric-placeholder" aria-hidden="true"></div>
+                </div>
+              </section>
+              <section id="processing-jobs-workspace" class="processing-jobs-workspace d-none"
+                aria-labelledby="processing-workspace-title" aria-busy="true">
+                <div class="processing-workspace-intro">
+                  <div class="processing-workspace-copy">
+                    <span class="processing-workspace-kicker">
+                      <i class="bi bi-cpu" aria-hidden="true"></i>
+                      <span data-i18n="processingWorkspaceKicker">Background operations</span>
+                    </span>
+                    <h3 id="processing-workspace-title" data-i18n="processingWorkspaceTitle">
+                      Knowledge indexing & processing activity
+                    </h3>
+                    <p data-i18n="processingWorkspaceDescription">
+                      Track document extraction, embedding, indexing and enrichment runs from request to completion.
+                    </p>
+                  </div>
+                  <button class="btn btn-outline-primary btn-sm" type="button" data-go-view="knowledge-sources">
+                    <i class="bi bi-database-check me-1" aria-hidden="true"></i><span data-i18n="openKnowledgeSources">Open Knowledge Sources</span>
+                  </button>
+                </div>
+                <div id="processing-job-metrics" class="processing-job-metrics"
+                  role="group" aria-label="Processing job health"
+                  data-i18n-aria-label="processingJobHealth" aria-live="polite">
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                  <div class="processing-job-metric-placeholder" aria-hidden="true"></div>
+                </div>
+              </section>
+              <form id="list-filter-form" class="record-list-toolbar">
+                <div class="record-list-search">
                   <label class="visually-hidden" for="list-search" data-i18n="searchRecords">Search records</label>
                   <div class="input-group">
                     <span class="input-group-text bg-white"><i class="bi bi-search" aria-hidden="true"></i></span>
@@ -19,11 +101,14 @@
                       data-i18n-placeholder="searchRecordsPlaceholder">
                   </div>
                 </div>
-                <div id="list-filter-controls" class="col-12 col-md-auto d-flex flex-wrap gap-2"></div>
-                <div class="col-12 col-md-auto">
-                    <button class="btn btn-primary w-100" type="submit">
-                      <i class="bi bi-funnel me-1" aria-hidden="true"></i><span data-i18n="apply">Apply filters</span>
-                    </button>
+                <div id="list-filter-controls" class="record-list-filters"></div>
+                <div class="record-list-actions">
+                  <button class="btn btn-light border record-list-clear" id="list-filter-clear" type="button">
+                    <i class="bi bi-x-circle me-1" aria-hidden="true"></i><span data-i18n="clearFilters">Clear</span>
+                  </button>
+                  <button class="btn btn-primary record-list-apply" type="submit">
+                    <i class="bi bi-funnel me-1" aria-hidden="true"></i><span data-i18n="apply">Apply</span>
+                  </button>
                 </div>
               </form>
               <div id="list-state" class="py-5 text-center text-secondary" role="status" aria-live="polite">
@@ -31,13 +116,13 @@
                 <div data-i18n="loadingRecords">Loading records…</div>
               </div>
               <div id="list-table-wrap" class="table-responsive d-none">
-                <table class="table table-hover align-middle workspace-table mb-0">
+                <table class="table table-hover align-middle workspace-table record-list-table mb-0">
                   <caption id="list-caption" class="visually-hidden" data-i18n="tenantResourceRecords">Organization records</caption>
                   <thead id="list-head" class="table-light"></thead>
                   <tbody id="list-body"></tbody>
                 </table>
               </div>
-              <div id="list-pagination" class="d-flex justify-content-between align-items-center mt-3 d-none">
+              <div id="list-pagination" class="record-list-pagination d-flex justify-content-between align-items-center mt-3 d-none">
                 <small id="list-count" class="text-secondary"></small>
                 <div class="btn-group">
                   <button id="list-previous" class="btn btn-sm btn-outline-secondary" type="button"

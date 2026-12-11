@@ -16,7 +16,7 @@ footer: "LEO Bot • Buổi 2"
 
 # State của một message
 
-`ChatMessageState` trong `leoai/rag_agent.py` mang:
+`ChatMessageState` trong `leoai/chat/agent.py` mang:
 
 - identity: `user_id`, `tenant_id`, `cdp_profile_id`
 - input: `user_message`, `context`, `persona_id`
@@ -66,7 +66,7 @@ workflow.add_conditional_edges(
 )
 ```
 
-- `IntentDetector` trong `leoai/ai_intent_detection.py` phân loại
+- `IntentDetector` trong `leoai/ai/intent.py` phân loại
   bằng `AIClient` và JSON schema, trả về `primary_intent`, `purpose`,
   model-estimated confidence, entities và clarification state trước khi graph
   chạy. Confidence dưới 0.55 bị đánh dấu cần clarification; đây chưa phải
@@ -129,9 +129,9 @@ Các invariant này nằm trong node/router, không nên chỉ kiểm tra bằng
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Học viên ghi lại cho mỗi test:
@@ -194,9 +194,9 @@ cuối cùng vẫn do application kiểm soát.
 # Verify: state, route và evidence
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Với mỗi case, ghi lại:
@@ -210,9 +210,9 @@ Với mỗi case, ghi lại:
 
 # Takeaways & bài tập
 
-- Graph builder: [`leoai/rag_agent.py`](../../leoai/rag_agent.py)
-- Prompt/routing contract: [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py)
-- Regression examples: [`tests/test_document_chat.py`](../../tests/test_document_chat.py)
+- Graph builder: [`leoai/chat/agent.py`](../../leoai/chat/agent.py)
+- Prompt/routing contract: [`leoai/chat/prompts.py`](../../leoai/chat/prompts.py)
+- Regression examples: [`tests/ai/test_document_chat.py`](../../tests/ai/test_document_chat.py)
 
 **Bài tập:** thêm một test cho failure path của một route hiện có; chưa cần
 thêm node mới.

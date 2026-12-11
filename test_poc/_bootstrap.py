@@ -1,4 +1,4 @@
-"""Make repository packages importable when a PoC is run as a script."""
+"""Make repository packages importable when a legacy POC is run directly."""
 
 import sys
 from pathlib import Path

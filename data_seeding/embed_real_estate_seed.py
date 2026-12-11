@@ -18,14 +18,14 @@ from redis.exceptions import RedisError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from leoai.ai_core import get_embedding_model
-from leoai.db_utils import (
+from leoai.ai.client import get_embedding_model
+from leoai.infrastructure.database import (
     DEFAULT_EMBED_DIM,
     get_async_pg_conn,
     to_pgvector,
     validate_embedding,
 )
-from leoai.enterprise_chat_cache import EnterpriseChatCache
+from leoai.enterprise.cache import EnterpriseChatCache
 
 DEFAULT_TENANT_ID = "enterprise_demo"
 DEFAULT_BATCH_SIZE = 16

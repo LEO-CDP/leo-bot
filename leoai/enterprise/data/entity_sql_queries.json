@@ -1,0 +1,380 @@
+{
+  "version": 1,
+  "max_reports": 8,
+  "sensitive_fields": [
+    "answers_jsonb",
+    "assigned_owner_subject",
+    "cdp_profile_id",
+    "chat_session_id",
+    "consent_id",
+    "content",
+    "email",
+    "external_task_id",
+    "full_name",
+    "id",
+    "lineage",
+    "metadata",
+    "metadata_jsonb",
+    "owner_subject",
+    "phone",
+    "requirements",
+    "respondent_email",
+    "respondent_name",
+    "respondent_phone",
+    "source_record_id",
+    "tenant_id",
+    "visitor_id"
+  ],
+  "entity_defaults": {
+    "legal_entities": "legal_entity_status",
+    "real_estate_projects": "project_lifecycle",
+    "real_estate_units": "unit_inventory",
+    "investment_opportunities": "investment_pipeline",
+    "investment_scenarios": "investment_scenarios",
+    "business_metric_values": "kpi_quality",
+    "customer_profile": "profile_mix",
+    "sales_leads": "sales_lead_funnel",
+    "customer_survey_responses": "survey_response"
+  },
+  "query_entities": {
+    "legal_entity_status": "legal_entities",
+    "legal_entity_structure": "legal_entities",
+    "legal_entity_gaps": "legal_entities",
+    "project_lifecycle": "real_estate_projects",
+    "project_approval": "real_estate_projects",
+    "unit_inventory": "real_estate_units",
+    "unit_priority": "real_estate_units",
+    "investment_pipeline": "investment_opportunities",
+    "investment_verification": "investment_opportunities",
+    "investment_scenarios": "investment_scenarios",
+    "kpi_quality": "business_metric_values",
+    "kpi_scorecard": "business_metric_values",
+    "kpi_variance": "business_metric_values",
+    "profile_mix": "customer_profile",
+    "sales_lead_funnel": "sales_leads",
+    "survey_response": "customer_survey_responses",
+    "survey_completion": "customer_survey_responses",
+    "survey_question_activity": "customer_survey_responses"
+  },
+  "queries": {
+    "legal_entity_status": {
+      "keywords": [
+        "legal",
+        "entity",
+        "company",
+        "subsidiary",
+        "pháp nhân",
+        "công ty"
+      ],
+      "title": "Legal entity status summary",
+      "sql": "SELECT status AS segment, count(*) AS record_count\n                FROM legal_entities\n                WHERE tenant_id = :tenant_id\n                GROUP BY status\n                ORDER BY record_count DESC, segment\n                LIMIT 20",
+      "safe_columns": [
+        "segment",
+        "record_count"
+      ]
+    },
+    "legal_entity_structure": {
+      "keywords": [
+        "structure",
+        "ownership",
+        "parent",
+        "subsidiary",
+        "cơ cấu",
+        "sở hữu"
+      ],
+      "title": "Legal entity structure summary",
+      "sql": "SELECT\n                    legal_entity_code,\n                    legal_name,\n                    parent_legal_entity_code,\n                    status AS segment\n                FROM legal_entities\n                WHERE tenant_id = :tenant_id\n                ORDER BY parent_legal_entity_code NULLS FIRST, legal_name\n                LIMIT 50",
+      "safe_columns": [
+        "legal_entity_code",
+        "legal_name",
+        "parent_legal_entity_code",
+        "segment"
+      ]
+    },
+    "legal_entity_gaps": {
+      "keywords": [
+        "missing",
+        "registration",
+        "tax",
+        "inactive",
+        "thiếu",
+        "mã số thuế"
+      ],
+      "title": "Legal entity data gap summary",
+      "sql": "SELECT\n                    count(*) FILTER (WHERE registration_number IS NULL) AS missing_registration_count,\n                    count(*) FILTER (WHERE tax_code IS NULL) AS missing_tax_count,\n                    count(*) FILTER (WHERE status <> 'active') AS inactive_count,\n                    count(*) AS record_count\n                FROM legal_entities\n                WHERE tenant_id = :tenant_id",
+      "safe_columns": [
+        "missing_registration_count",
+        "missing_tax_count",
+        "inactive_count",
+        "record_count"
+      ]
+    },
+    "project_lifecycle": {
+      "keywords": [
+        "project",
+        "delivery",
+        "risk",
+        "dự án",
+        "rủi ro"
+      ],
+      "title": "Project lifecycle summary",
+      "sql": "SELECT\n                    status AS segment,\n                    sales_approval_status AS detail,\n                    count(*) AS record_count\n                FROM real_estate_projects\n                WHERE tenant_id = :tenant_id\n                GROUP BY status, sales_approval_status\n                ORDER BY record_count DESC, segment, detail\n                LIMIT 30",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "record_count"
+      ]
+    },
+    "project_approval": {
+      "keywords": [
+        "approval",
+        "sales approval",
+        "blocker",
+        "phê duyệt",
+        "điểm nghẽn"
+      ],
+      "title": "Project approval summary",
+      "sql": "SELECT\n                    sales_approval_status AS segment,\n                    count(*) AS record_count\n                FROM real_estate_projects\n                WHERE tenant_id = :tenant_id\n                GROUP BY sales_approval_status\n                ORDER BY record_count DESC, segment\n                LIMIT 20",
+      "safe_columns": [
+        "segment",
+        "record_count"
+      ]
+    },
+    "unit_inventory": {
+      "keywords": [
+        "unit",
+        "inventory",
+        "available",
+        "reserved",
+        "sold",
+        "căn",
+        "tồn kho"
+      ],
+      "title": "Unit inventory summary",
+      "sql": "SELECT\n                    project.project_code,\n                    project.name AS project_name,\n                    unit.inventory_status AS segment,\n                    count(*) AS record_count,\n                    round(coalesce(sum(unit.list_price), 0)::numeric, 0) AS aggregate_list_price\n                FROM real_estate_units AS unit\n                JOIN real_estate_projects AS project\n                  ON project.tenant_id = unit.tenant_id\n                 AND project.id = unit.project_id\n                WHERE unit.tenant_id = :tenant_id\n                GROUP BY project.project_code, project.name, unit.inventory_status\n                ORDER BY project.project_code, record_count DESC\n                LIMIT 50",
+      "safe_columns": [
+        "project_code",
+        "project_name",
+        "segment",
+        "record_count",
+        "aggregate_list_price"
+      ]
+    },
+    "unit_priority": {
+      "keywords": [
+        "priority",
+        "held",
+        "blocked",
+        "stale",
+        "ưu tiên",
+        "giữ chỗ"
+      ],
+      "title": "Unit priority summary",
+      "sql": "SELECT\n                    project.project_code,\n                    project.name AS project_name,\n                    unit.inventory_status AS segment,\n                    unit.unit_type AS detail,\n                    count(*) AS record_count\n                FROM real_estate_units AS unit\n                JOIN real_estate_projects AS project\n                  ON project.tenant_id = unit.tenant_id\n                 AND project.id = unit.project_id\n                WHERE unit.tenant_id = :tenant_id\n                  AND unit.inventory_status IN ('hold', 'blocked', 'reserved', 'booking', 'available')\n                GROUP BY project.project_code, project.name, unit.inventory_status, unit.unit_type\n                ORDER BY\n                    CASE unit.inventory_status\n                        WHEN 'blocked' THEN 1 WHEN 'hold' THEN 2\n                        WHEN 'booking' THEN 3 WHEN 'reserved' THEN 4 ELSE 5\n                    END,\n                    record_count DESC\n                LIMIT 50",
+      "safe_columns": [
+        "project_code",
+        "project_name",
+        "segment",
+        "detail",
+        "record_count"
+      ]
+    },
+    "investment_pipeline": {
+      "keywords": [
+        "deal",
+        "land",
+        "investment",
+        "opportunity",
+        "đầu tư",
+        "giao dịch"
+      ],
+      "title": "Investment pipeline summary",
+      "sql": "SELECT\n                    status AS segment,\n                    verification_status AS detail,\n                    count(*) AS record_count,\n                    round(coalesce(sum(asking_price), 0)::numeric, 0) AS aggregate_asking_price\n                FROM investment_opportunities\n                WHERE tenant_id = :tenant_id\n                GROUP BY status, verification_status\n                ORDER BY record_count DESC, segment, detail\n                LIMIT 30",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "record_count",
+        "aggregate_asking_price"
+      ]
+    },
+    "investment_verification": {
+      "keywords": [
+        "verification",
+        "evidence",
+        "risk",
+        "xác minh",
+        "bằng chứng"
+      ],
+      "title": "Investment diligence summary",
+      "sql": "SELECT\n                    verification_status AS segment,\n                    status AS detail,\n                    count(*) AS record_count,\n                    round(coalesce(sum(asking_price), 0)::numeric, 0) AS aggregate_asking_price\n                FROM investment_opportunities\n                WHERE tenant_id = :tenant_id\n                GROUP BY verification_status, status\n                ORDER BY\n                    CASE verification_status\n                        WHEN 'conflicting' THEN 1 WHEN 'stale' THEN 2\n                        WHEN 'unverified' THEN 3 ELSE 4\n                    END,\n                    record_count DESC\n                LIMIT 30",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "record_count",
+        "aggregate_asking_price"
+      ]
+    },
+    "investment_scenarios": {
+      "keywords": [
+        "scenario",
+        "margin",
+        "valuation",
+        "economics",
+        "kịch bản",
+        "biên lợi nhuận"
+      ],
+      "title": "Investment scenario quality summary",
+      "sql": "SELECT\n                    status AS segment,\n                    calculation_version AS detail,\n                    count(*) AS record_count,\n                    round(avg(\n                        nullif(results -> 'estimated_margin_pct', 'null')::text::numeric\n                    ), 2) AS average_margin_pct\n                FROM investment_scenarios\n                WHERE tenant_id = :tenant_id\n                GROUP BY status, calculation_version\n                ORDER BY record_count DESC, segment, detail\n                LIMIT 30",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "record_count",
+        "average_margin_pct"
+      ]
+    },
+    "kpi_quality": {
+      "keywords": [
+        "kpi",
+        "metric",
+        "target",
+        "variance",
+        "trend",
+        "chỉ số",
+        "mục tiêu"
+      ],
+      "title": "Business KPI data quality summary",
+      "sql": "SELECT\n                    bmv.quality_status AS segment,\n                    bmv.data_status AS detail,\n                    bmv.unit AS unit,\n                    count(*) AS record_count\n                FROM business_metric_values AS bmv\n                WHERE bmv.tenant_id = :tenant_id\n                GROUP BY bmv.quality_status, bmv.data_status, bmv.unit\n                ORDER BY record_count DESC, segment, detail\n                LIMIT 30",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "unit",
+        "record_count"
+      ]
+    },
+    "kpi_scorecard": {
+      "keywords": [
+        "scorecard",
+        "target",
+        "actual",
+        "prior",
+        "mục tiêu",
+        "kỳ trước"
+      ],
+      "title": "Latest KPI scorecard summary",
+      "sql": "WITH ranked AS (\n                    SELECT\n                        definition.metric_code,\n                        bmv.value,\n                        bmv.target_value,\n                        bmv.previous_value,\n                        coalesce(bmv.unit, definition.unit) AS unit,\n                        bmv.quality_status,\n                        row_number() OVER (\n                            PARTITION BY definition.id\n                            ORDER BY bmv.as_of DESC, bmv.snapshot_version DESC\n                        ) AS row_number\n                    FROM business_metric_values AS bmv\n                    JOIN business_metric_definitions AS definition\n                      ON definition.tenant_id = bmv.tenant_id\n                     AND definition.id = bmv.metric_definition_id\n                    WHERE bmv.tenant_id = :tenant_id\n                )\n                SELECT\n                    metric_code,\n                    value,\n                    target_value,\n                    previous_value,\n                    unit,\n                    quality_status AS detail\n                FROM ranked\n                WHERE row_number = 1\n                ORDER BY metric_code\n                LIMIT 30",
+      "safe_columns": [
+        "metric_code",
+        "value",
+        "target_value",
+        "previous_value",
+        "unit",
+        "detail"
+      ]
+    },
+    "kpi_variance": {
+      "keywords": [
+        "variance",
+        "deviation",
+        "action",
+        "off target",
+        "chênh lệch"
+      ],
+      "title": "KPI variance summary",
+      "sql": "WITH ranked AS (\n                    SELECT\n                        definition.metric_code,\n                        bmv.value,\n                        bmv.target_value,\n                        definition.direction,\n                        coalesce(bmv.unit, definition.unit) AS unit,\n                        row_number() OVER (\n                            PARTITION BY definition.id\n                            ORDER BY bmv.as_of DESC, bmv.snapshot_version DESC\n                        ) AS row_number\n                    FROM business_metric_values AS bmv\n                    JOIN business_metric_definitions AS definition\n                      ON definition.tenant_id = bmv.tenant_id\n                     AND definition.id = bmv.metric_definition_id\n                    WHERE bmv.tenant_id = :tenant_id\n                      AND bmv.value IS NOT NULL\n                      AND bmv.target_value IS NOT NULL\n                )\n                SELECT\n                    metric_code,\n                    value,\n                    target_value,\n                    value - target_value AS variance,\n                    direction AS segment,\n                    unit\n                FROM ranked\n                WHERE row_number = 1\n                ORDER BY abs(value - target_value) DESC\n                LIMIT 15",
+      "safe_columns": [
+        "metric_code",
+        "value",
+        "target_value",
+        "variance",
+        "segment",
+        "unit"
+      ]
+    },
+    "profile_mix": {
+      "keywords": [
+        "customer",
+        "lead",
+        "partner",
+        "employee",
+        "anonymous",
+        "profile",
+        "khách hàng"
+      ],
+      "title": "Profile mix summary",
+      "sql": "WITH profile_kinds(segment) AS (\n                    VALUES ('customer'), ('lead'), ('partner'),\n                           ('employee'), ('anonymous')\n                )\n                SELECT\n                    kinds.segment,\n                    'all' AS detail,\n                    count(profiles.cdp_profile_id)::bigint AS record_count\n                FROM profile_kinds AS kinds\n                LEFT JOIN customer_profile AS profiles\n                  ON profiles.profile_kind = kinds.segment\n                 AND profiles.tenant_id = :tenant_id\n                GROUP BY kinds.segment\n                ORDER BY CASE kinds.segment\n                    WHEN 'customer' THEN 1\n                    WHEN 'lead' THEN 2\n                    WHEN 'partner' THEN 3\n                    WHEN 'employee' THEN 4\n                    WHEN 'anonymous' THEN 5\n                END",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "record_count"
+      ]
+    },
+    "sales_lead_funnel": {
+      "keywords": [
+        "lead",
+        "sales",
+        "conversion",
+        "funnel",
+        "handoff",
+        "chuyển đổi",
+        "bán hàng"
+      ],
+      "title": "Sales lead funnel summary",
+      "sql": "SELECT\n                    status AS segment,\n                    coalesce(qualification_status, 'unqualified') AS detail,\n                    count(*) AS record_count,\n                    round(avg(\n                        extract(epoch FROM (first_response_at - created_at)) / 60.0\n                    ) FILTER (WHERE first_response_at IS NOT NULL), 1)\n                        AS average_response_minutes\n                FROM sales_leads\n                WHERE tenant_id = :tenant_id\n                GROUP BY status, qualification_status\n                ORDER BY record_count DESC, segment, detail\n                LIMIT 30",
+      "safe_columns": [
+        "segment",
+        "detail",
+        "record_count",
+        "average_response_minutes"
+      ]
+    },
+    "survey_response": {
+      "keywords": [
+        "survey",
+        "response",
+        "completion",
+        "feedback",
+        "khảo sát",
+        "phản hồi"
+      ],
+      "title": "Survey response summary",
+      "sql": "SELECT\n                    status AS segment,\n                    count(*) AS record_count\n                FROM customer_survey_responses\n                WHERE tenant_id = :tenant_id\n                GROUP BY status\n                ORDER BY record_count DESC, segment\n                LIMIT 10",
+      "safe_columns": [
+        "segment",
+        "record_count"
+      ]
+    },
+    "survey_completion": {
+      "keywords": [
+        "completion",
+        "submitted",
+        "response rate",
+        "hoàn thành",
+        "phản hồi"
+      ],
+      "title": "Survey completion by survey",
+      "sql": "SELECT\n                    survey.code AS segment,\n                    count(responses.id) AS record_count,\n                    count(responses.id) FILTER (\n                        WHERE responses.status = 'submitted'\n                    ) AS submitted_count\n                FROM customer_surveys AS survey\n                LEFT JOIN customer_survey_responses AS responses\n                  ON responses.tenant_id = survey.tenant_id\n                 AND responses.survey_id = survey.id\n                WHERE survey.tenant_id = :tenant_id\n                GROUP BY survey.code\n                ORDER BY record_count DESC, segment\n                LIMIT 20",
+      "safe_columns": [
+        "segment",
+        "record_count",
+        "submitted_count"
+      ]
+    },
+    "survey_question_activity": {
+      "keywords": [
+        "themes",
+        "question",
+        "answer",
+        "insight",
+        "xu hướng",
+        "câu trả lời"
+      ],
+      "title": "Survey question answer activity",
+      "sql": "SELECT\n                    survey.code AS segment,\n                    count(responses.id) AS record_count,\n                    count(*) FILTER (\n                        WHERE responses.status = 'submitted'\n                          AND jsonb_typeof(responses.answers_jsonb) = 'object'\n                          AND responses.answers_jsonb <> '{}'::jsonb\n                    ) AS submitted_with_answers_count\n                FROM customer_surveys AS survey\n                LEFT JOIN customer_survey_responses AS responses\n                  ON responses.tenant_id = survey.tenant_id\n                 AND responses.survey_id = survey.id\n                WHERE survey.tenant_id = :tenant_id\n                GROUP BY survey.code\n                ORDER BY record_count DESC, segment\n                LIMIT 20",
+      "safe_columns": [
+        "segment",
+        "record_count",
+        "submitted_with_answers_count"
+      ]
+    }
+  }
+}

@@ -5,6 +5,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+ENV_FILE="${LEO_ENV_FILE:-$SCRIPT_DIR/.env}"
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+fi
+
+VENV_ACTIVATE="$SCRIPT_DIR/env/bin/activate"
+if [[ ! -f "$VENV_ACTIVATE" || ! -x "$SCRIPT_DIR/env/bin/python" ]]; then
+  echo "Python virtual environment not found at $SCRIPT_DIR/env." >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+source "$VENV_ACTIVATE"
+
 MODE="dev"
 SCRIPT_ARGS=()
 PGSQL_ARGS=()
@@ -28,50 +44,48 @@ echo "Starting PostgreSQL and ensuring TARGET_DB is available."
 bash "$PGSQL_SCRIPT" "${PGSQL_ARGS[@]}"
 
 DAGSTER_BIN="$SCRIPT_DIR/env/bin/dagster"
-if [[ ! -x "$DAGSTER_BIN" ]]; then
-  DAGSTER_BIN="$(command -v dagster || true)"
-fi
 
-if [[ -z "$DAGSTER_BIN" || ! -x "$DAGSTER_BIN" ]]; then
-  echo "Dagster is not installed in env/bin or on PATH." >&2
+if [[ ! -x "$DAGSTER_BIN" ]]; then
+  echo "Dagster is not installed in env/bin." >&2
   echo "Install project requirements, then run this script again." >&2
   exit 1
 fi
 
+export DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/data_dagster}"
+if [[ "$DAGSTER_HOME" != /* ]]; then
+  DAGSTER_HOME="$SCRIPT_DIR/$DAGSTER_HOME"
+  export DAGSTER_HOME
+fi
+LOG_DIR="${DAGSTER_LOG_DIR:-$SCRIPT_DIR/logs}"
+PID_DIR="${DAGSTER_PID_DIR:-$DAGSTER_HOME/pids}"
+mkdir -p "$DAGSTER_HOME" "$LOG_DIR" "$PID_DIR"
+
 if [[ "$MODE" == "dev" ]]; then
+  DEV_PID_FILE="$PID_DIR/dev.pid"
+  echo "Starting Dagster development deployment."
+  echo "DAGSTER_HOME: $DAGSTER_HOME"
+  printf '%s\n' "$$" >"$DEV_PID_FILE"
   exec "$DAGSTER_BIN" dev -m dags_pipelines "${SCRIPT_ARGS[@]}"
 fi
 
 DAGSTER_WEBSERVER_BIN="$SCRIPT_DIR/env/bin/dagster-webserver"
-if [[ ! -x "$DAGSTER_WEBSERVER_BIN" ]]; then
-  DAGSTER_WEBSERVER_BIN="$(command -v dagster-webserver || true)"
-fi
-
 DAGSTER_DAEMON_BIN="$SCRIPT_DIR/env/bin/dagster-daemon"
+
+if [[ ! -x "$DAGSTER_WEBSERVER_BIN" ]]; then
+  echo "dagster-webserver is not installed in env/bin." >&2
+  exit 1
+fi
 if [[ ! -x "$DAGSTER_DAEMON_BIN" ]]; then
-  DAGSTER_DAEMON_BIN="$(command -v dagster-daemon || true)"
-fi
-
-if [[ -z "$DAGSTER_WEBSERVER_BIN" || ! -x "$DAGSTER_WEBSERVER_BIN" ]]; then
-  echo "dagster-webserver is not installed in env/bin or on PATH." >&2
-  exit 1
-fi
-if [[ -z "$DAGSTER_DAEMON_BIN" || ! -x "$DAGSTER_DAEMON_BIN" ]]; then
-  echo "dagster-daemon is not installed in env/bin or on PATH." >&2
+  echo "dagster-daemon is not installed in env/bin." >&2
   exit 1
 fi
 
-export DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/.dagster}"
-LOG_DIR="${DAGSTER_LOG_DIR:-$SCRIPT_DIR/logs}"
-PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
 WEB_HOST="${DAGSTER_WEB_HOST:-0.0.0.0}"
 WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
 WEB_LOG="$LOG_DIR/dagster-webserver.log"
 DAEMON_LOG="$LOG_DIR/dagster-daemon.log"
 WEB_PID_FILE="$PID_DIR/webserver.pid"
 DAEMON_PID_FILE="$PID_DIR/daemon.pid"
-
-mkdir -p "$DAGSTER_HOME" "$LOG_DIR" "$PID_DIR"
 
 stop_pid_file() {
   local pid_file="$1"
@@ -144,6 +158,7 @@ DAEMON_PID=$!
 printf '%s\n' "$DAEMON_PID" >"$DAEMON_PID_FILE"
 
 echo "Dagster cluster started."
+echo "DAGSTER_HOME: $DAGSTER_HOME"
 echo "Webserver log: $WEB_LOG"
 echo "Daemon log: $DAEMON_LOG"
 

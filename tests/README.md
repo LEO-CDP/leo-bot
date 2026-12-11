@@ -1,50 +1,42 @@
 
-## Live weather AI task
+# Test suite layout
 
-Run the manual weather task from any working directory:
+Python tests are grouped by feature domain:
 
-```bash
-/path/to/leo-bot/env/bin/python /path/to/leo-bot/tests/test_leo_ai_functions.py 10.7769 106.7009
-```
-
-Use `--help` for usage. This task requires Playwright and the configured AI
-provider at runtime; importing the module during pytest collection does not
-start the task or load its browser dependencies.
+- `ai/`: AI providers, intent, RAG, document chat, and context
+- `auth/`: authentication and request authorization
+- `chat/`: chat sessions and response caching
+- `data/`: data generation and identifier helpers
+- `infrastructure/`: startup and database readiness
+- `knowledge/`: knowledge ingestion and tenant knowledge
+- `pipelines/`: Dagster and background pipeline tests
+- `places/`: geolocation, place discovery, enrichment, and recommendation
+- `surveys/`: survey parsing and routes
+- `webhooks/`: channel webhook processing
+- `browser/`: Node browser/mobile tests
+- `load/`: k6 load-test scripts and reports
+- `poc/`: Manual proof-of-concept scripts for external integrations.
+  These scripts are intentionally excluded from pytest collection and must not
+  be removed or merged into the maintained suite without an explicit feature
+  change and a stable regression contract.
 
 # Dagster pipeline definitions and dependency graph:
-env/bin/python -m pytest -q tests/test_dagster_pipelines.py
-
-## Recommendation PoC
-
-Run offline regression tests (no hosted AI or database requests):
-
-```bash
-env/bin/python -m pytest -q tests/test_recommendation.py
-```
-
-To additionally validate PostgreSQL/pgvector using `PGSQL_DB_URL` (or `PGSQL_DB_URL`):
-
-```bash
-RUN_RECOMMENDATION_DB_TESTS=1 env/bin/python -m pytest -q tests/test_recommendation.py
-```
-
-The database test uses fake embeddings and a unique schema inside a transaction,
-then rolls it back; it does not change existing product/profile tables.
+env/bin/python -m pytest -q tests/pipelines/test_dagster_pipelines.py
 
 ## Hybrid place lookup and early discovery readiness
 
 Offline regressions:
 
 ```bash
-env/bin/python -m pytest -q tests/test_hybrid_places.py tests/test_geo_place_events.py tests/test_nearby_places.py tests/test_geo_places_enrichment.py
-node --test tests/leocdp.chatbot.test.cjs
+env/bin/python -m pytest -q tests/places/test_hybrid_places.py tests/places/test_geo_place_events.py tests/places/test_nearby_places.py tests/places/test_geo_places_enrichment.py
+node --test tests/browser/leocdp.chatbot.test.cjs
 ```
 
 Opt-in integration checks:
 
 ```bash
-RUN_NEARBY_DB_TESTS=1 env/bin/python -m pytest -q tests/test_hybrid_places.py
-RUN_REDIS_EVENT_TESTS=1 env/bin/python -m pytest -q tests/test_geo_place_events.py
+RUN_NEARBY_DB_TESTS=1 env/bin/python -m pytest -q tests/places/test_hybrid_places.py
+RUN_REDIS_EVENT_TESTS=1 env/bin/python -m pytest -q tests/places/test_geo_place_events.py
 ```
 
 The hybrid SQL test uses fake vectors in a rollback-only schema, checking
@@ -60,8 +52,8 @@ and notification delivery without waiting for a slow Dagster status call.
 ## Chat response caching
 
 ```bash
-env/bin/python -m pytest -q tests/test_chat_response_cache.py
-RUN_REDIS_EVENT_TESTS=1 env/bin/python -m pytest -q tests/test_chat_response_cache.py tests/test_geo_place_events.py
+env/bin/python -m pytest -q tests/chat/test_chat_response_cache.py
+RUN_REDIS_EVENT_TESTS=1 env/bin/python -m pytest -q tests/chat/test_chat_response_cache.py tests/places/test_geo_place_events.py
 ```
 
 Tests cover the exact five-minute expiry, identical-response cache hits, both API

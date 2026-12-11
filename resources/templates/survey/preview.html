@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEO Enterprise AI Survey</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="/resources/css/survey.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
+    <script src="/resources/js/survey.js" defer></script>
+</head>
+
+<body
+    data-survey-url="{{ survey_url }}"
+    data-survey-api-url="{{ survey_api_url | default('') }}"
+    data-survey-id="{{ survey_id }}"
+>
+    <div class="survey-page">
+        <header class="survey-hero">
+            <div class="survey-brand">
+                <span class="survey-brand-icon" aria-hidden="true"><i class="bi bi-stars"></i></span>
+                <span>LEO ENTERPRISE AI</span>
+            </div>
+            <div class="survey-hero-content">
+                <span class="survey-hero-badge"><i class="bi bi-ui-checks-grid me-1" aria-hidden="true"></i>Khảo sát doanh nghiệp</span>
+                <h1 id="surveyTitle">Business Needs Assessment</h1>
+                <p id="surveyDescription"></p>
+            </div>
+            <div class="survey-hero-trust">
+                <span><i class="bi bi-shield-check" aria-hidden="true"></i>Bảo mật dữ liệu</span>
+                <span><i class="bi bi-clock" aria-hidden="true"></i>Theo dõi tiến độ theo từng phần</span>
+            </div>
+        </header>
+
+        <main class="survey-shell">
+            <div id="surveyError"
+                 class="survey-error hidden"
+                 role="alert"></div>
+
+            <div class="survey-progress-panel">
+                <div class="survey-progress-copy">
+                    <div>
+                        <span class="survey-progress-eyebrow"><i class="bi bi-list-check me-1" aria-hidden="true"></i>Tiến độ khảo sát</span>
+                        <strong id="progressLabel"></strong>
+                    </div>
+                    <span id="progressPercent" class="survey-progress-percent"></span>
+                </div>
+                <div class="survey-progress-track" aria-hidden="true">
+                    <div id="progressBar"
+                         class="survey-progress-bar"></div>
+                </div>
+            </div>
+
+            <form id="surveyForm">
+                <div id="surveyContent"></div>
+
+                <div class="survey-actions">
+                    <button type="button" id="prevBtn"
+                            class="survey-btn survey-btn-secondary"
+                            disabled>
+                        <i class="bi bi-arrow-left" aria-hidden="true"></i><span>Quay lại</span>
+                    </button>
+                    <button type="button" id="nextBtn"
+                            class="survey-btn survey-btn-primary"
+                            disabled>
+                        <span>Tiếp theo</span><i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
+                    <button type="submit" id="submitBtn"
+                            class="survey-btn survey-btn-success hidden"
+                            disabled>
+                        <span>Gửi khảo sát</span><i class="bi bi-send-check" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </form>
+        </main>
+    </div>
+</body>
+</html>

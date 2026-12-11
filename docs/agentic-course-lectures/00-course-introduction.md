@@ -236,12 +236,12 @@ failure evidence và khả năng bàn giao.
 
 | Chủ đề | Source of truth |
 |---|---|
-| Startup/configuration | [`main_app.py`](../../main_app.py), [`main_config.py`](../../main_config.py) |
-| Agent workflow | [`leoai/rag_agent.py`](../../leoai/rag_agent.py) |
-| Providers/embeddings | [`leoai/ai_core.py`](../../leoai/ai_core.py) |
-| Context/prompt | [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py), [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py) |
-| Chat/geo SQL | [`leoai/rag_db_manager.py`](../../leoai/rag_db_manager.py) |
-| Knowledge/RAG | [`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py) |
+| Startup/configuration | [`main_app.py`](../../leobot_apps/main_app.py), [`main_config.py`](../../leobot_apps/main_config.py) |
+| Agent workflow | [`leoai/chat/agent.py`](../../leoai/chat/agent.py) |
+| Providers/embeddings | [`leoai/ai/client.py`](../../leoai/ai/client.py) |
+| Context/prompt | [`leoai/chat/context.py`](../../leoai/chat/context.py), [`leoai/chat/prompts.py`](../../leoai/chat/prompts.py) |
+| Chat/geo SQL | [`leoai/chat/storage.py`](../../leoai/chat/storage.py) |
+| Knowledge/RAG | [`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py) |
 | Jobs/assets | [`dags_pipelines/`](../../dags_pipelines/) |
 
 ---

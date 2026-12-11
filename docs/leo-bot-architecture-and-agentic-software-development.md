@@ -113,8 +113,8 @@ flowchart LR
 | Background | Dagster, profile worker | enrichment, ETL, retryable work |
 
 Startup và router registration nằm trong
-[main_app.py](../main_app.py); runtime configuration và Redis client nằm trong
-[main_config.py](../main_config.py).
+[main_app.py](../leobot_apps/main_app.py); runtime configuration và Redis client nằm trong
+[main_config.py](../leobot_apps/main_config.py).
 
 ---
 
@@ -359,7 +359,7 @@ flowchart TD
 - test có thể mock node dependency và assert route/side effect;
 - graph có `END` rõ ràng nên không phụ thuộc vào loop tự trị vô hạn.
 
-Implementation: [rag_agent.py](../leoai/rag_agent.py).
+Implementation: [rag_agent.py](../leoai/chat/agent.py).
 
 ---
 
@@ -390,7 +390,7 @@ flowchart LR
 và semantic matches, sau đó persist summary nếu output hợp lệ.
 
 Các policy quan trọng trong
-[rag_prompt_builder.py](../leoai/rag_prompt_builder.py):
+[rag_prompt_builder.py](../leoai/chat/prompts.py):
 
 - current question có priority cao hơn context cũ;
 - selected place phải là item user đã chọn;
@@ -442,7 +442,7 @@ Retrieval không tự sinh câu trả lời. Nó tạo evidence để prompt và
 truy vết claim.
 
 Implementation:
-[rag_knowledge_manager.py](../leoai/rag_knowledge_manager.py),
+[rag_knowledge_manager.py](../leoai/knowledge/retrieval.py),
 [leobot_knowledge_router.py](../leobot_router/leobot_knowledge_router.py).
 
 ---
@@ -583,14 +583,14 @@ Schema tham khảo:
 
 | Câu hỏi | File bắt đầu |
 |---|---|
-| App khởi động và register router ở đâu? | [main_app.py](../main_app.py) |
-| Runtime config/Redis/auth ở đâu? | [main_config.py](../main_config.py) |
-| Agent graph được build ở đâu? | [rag_agent.py](../leoai/rag_agent.py) |
-| Provider và embedding contract ở đâu? | [ai_core.py](../leoai/ai_core.py) |
-| Context summary ở đâu? | [rag_context_manager.py](../leoai/rag_context_manager.py) |
-| Prompt priority/persona ở đâu? | [rag_prompt_builder.py](../leoai/rag_prompt_builder.py) |
-| Message/touchpoint/nearby query ở đâu? | [rag_db_manager.py](../leoai/rag_db_manager.py) |
-| Knowledge ingestion/retrieval ở đâu? | [rag_knowledge_manager.py](../leoai/rag_knowledge_manager.py) |
+| App khởi động và register router ở đâu? | [main_app.py](../leobot_apps/main_app.py) |
+| Runtime config/Redis/auth ở đâu? | [main_config.py](../leobot_apps/main_config.py) |
+| Agent graph được build ở đâu? | [rag_agent.py](../leoai/chat/agent.py) |
+| Provider và embedding contract ở đâu? | [ai_core.py](../leoai/ai/client.py) |
+| Context summary ở đâu? | [rag_context_manager.py](../leoai/chat/context.py) |
+| Prompt priority/persona ở đâu? | [rag_prompt_builder.py](../leoai/chat/prompts.py) |
+| Message/touchpoint/nearby query ở đâu? | [rag_db_manager.py](../leoai/chat/storage.py) |
+| Knowledge ingestion/retrieval ở đâu? | [rag_knowledge_manager.py](../leoai/knowledge/retrieval.py) |
 | Geo enrichment assets ở đâu? | [geo_places_pipeline.py](../dags_pipelines/geo_places_pipeline.py) |
 | Behavior regression tests ở đâu? | [tests/](../tests/) |
 

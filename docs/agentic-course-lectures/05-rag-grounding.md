@@ -96,7 +96,7 @@ Khi đọc output, hỏi bốn câu:
 4. Câu trả lời có thêm kiến thức ngoài evidence mà không đánh dấu không?
 
 `DOCUMENT_CHAT_INSTRUCTIONS` trong
-[`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py) đặt các
+[`leoai/chat/prompts.py`](../../leoai/chat/prompts.py) đặt các
 quy tắc này vào prompt, nhưng test vẫn cần kiểm tra behavior.
 
 ---
@@ -121,8 +121,8 @@ Quan sát retrieved chunks, source URI và câu trả lời cuối.
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_rag.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_rag_prompt_builder.py
 ```
 
 Expected:
@@ -180,8 +180,8 @@ Một câu trả lời “nghe đúng” nhưng không có chunk hỗ trợ vẫ
 # Verify: từ chunk đến claim
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_rag.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_rag_prompt_builder.py
 ```
 
 Tạo một bảng kiểm:
@@ -197,9 +197,9 @@ Tạo một bảng kiểm:
 
 # Takeaways & bài tập
 
-- Ingestion/retrieval: [`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py)
+- Ingestion/retrieval: [`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py)
 - Document route: [`leobot_router/leobot_knowledge_router.py`](../../leobot_router/leobot_knowledge_router.py)
-- Prompt contract: [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py)
+- Prompt contract: [`leoai/chat/prompts.py`](../../leoai/chat/prompts.py)
 
 **Bài tập:** tạo 5–10 câu hỏi đánh giá retrieval; ghi expected source,
 evidence tối thiểu và behavior khi thiếu nguồn.

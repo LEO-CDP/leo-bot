@@ -1,0 +1,23 @@
+<div class="modal fade" id="record-delete-modal" tabindex="-1"
+  aria-labelledby="record-delete-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form id="record-delete-form" class="modal-content border-0 shadow-lg customer-profile-delete-modal">
+      <div class="modal-body p-4">
+        <div class="d-flex align-items-start gap-3">
+          <span class="customer-profile-delete-icon"><i class="bi bi-trash3" aria-hidden="true"></i></span>
+          <div class="min-w-0">
+            <h2 id="record-delete-title" class="h5" data-i18n="deleteRecord">Delete record</h2>
+            <p id="record-delete-description" class="text-secondary mb-0"></p>
+          </div>
+        </div>
+        <div id="record-delete-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>
+        <button id="record-delete-submit" class="btn btn-danger" type="submit">
+          <i class="bi bi-trash3 me-1" aria-hidden="true"></i><span data-i18n="deleteRecord">Delete record</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</div>

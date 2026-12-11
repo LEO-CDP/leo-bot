@@ -136,6 +136,7 @@ MANIFEST
 # ===========================
 *.log
 logs/
+backups/
 tmp/
 temp/
 *.tmp
@@ -187,6 +188,10 @@ data_windy/
 data_windy/**
 
 # Dagster files and directories
+# data_dagster is the single persistent Dagster home for dev and cluster mode.
+data_dagster/
+data_dagster/**
+# Legacy locations are ignored while existing installations migrate.
 .dagster
 .dagster/**
 .dagster-logs/**

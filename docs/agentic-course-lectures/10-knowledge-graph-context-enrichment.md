@@ -88,17 +88,17 @@ transaction rõ ràng.
 5. Prompt nêu nguồn và giữ place scope.
 
 Code anchors:
-[`leoai/rag_db_manager.py`](../../leoai/rag_db_manager.py),
-[`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py).
+[`leoai/chat/storage.py`](../../leoai/chat/storage.py),
+[`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py).
 
 ---
 
 # Kiểm chứng trade-off
 
 ```bash
-pytest tests/test_nearby_places.py
-pytest tests/test_geo_places_enrichment.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/places/test_nearby_places.py
+pytest tests/places/test_geo_places_enrichment.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Câu hỏi review:
@@ -112,7 +112,7 @@ Câu hỏi review:
 
 # Takeaways & bài tập
 
-- Geo data model: [`leoai/rag_db_manager.py`](../../leoai/rag_db_manager.py)
+- Geo data model: [`leoai/chat/storage.py`](../../leoai/chat/storage.py)
 - Pipeline: [`dags_pipelines/geo_places_pipeline.py`](../../dags_pipelines/geo_places_pipeline.py)
 - Related design notes: [`dags_pipelines/README.md`](../../dags_pipelines/README.md)
 
@@ -168,9 +168,9 @@ Chỉ dùng graph DB khi query nhiều-hop và path/provenance thực sự cần
 # Verify: relationship đến prompt
 
 ```bash
-pytest tests/test_nearby_places.py
-pytest tests/test_geo_places_enrichment.py
-pytest tests/test_geo_places_pipeline.py
+pytest tests/places/test_nearby_places.py
+pytest tests/places/test_geo_places_enrichment.py
+pytest tests/places/test_geo_places_pipeline.py
 ```
 
 Trace một place:

@@ -10,7 +10,7 @@ import unicodedata
 
 from fastapi import HTTPException
 
-from main_config import (
+from leobot_apps.main_config import (
     CHAT_MAX_MESSAGE_LENGTH,
     CHAT_MAX_VISITOR_ID_LENGTH,
     RATE_LIMIT_MAX_MESSAGES,

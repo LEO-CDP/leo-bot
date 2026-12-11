@@ -109,17 +109,16 @@ So sánh:
 4. output claim;
 5. persistence scope.
 
-Code: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py),
-[`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py).
+Code: [`leoai/chat/context.py`](../../leoai/chat/context.py),
+[`leoai/chat/prompts.py`](../../leoai/chat/prompts.py).
 
 ---
 
 # Kiểm chứng
 
 ```bash
-pytest tests/test_conversation_context.py
-pytest tests/test_document_chat.py
-pytest tests/test_recommendation.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Đọc test như policy:
@@ -133,9 +132,9 @@ pytest tests/test_recommendation.py
 
 # Takeaways & bài tập
 
-- State/orchestration: [`leoai/rag_agent.py`](../../leoai/rag_agent.py)
-- Profile state: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py)
-- Personalization helper: [`leoai/leo_personalization.py`](../../leoai/leo_personalization.py)
+- State/orchestration: [`leoai/chat/agent.py`](../../leoai/chat/agent.py)
+- Profile state: [`leoai/chat/context.py`](../../leoai/chat/context.py)
+- Personalization helper: [`leoai/places/personalization.py`](../../leoai/places/personalization.py)
 
 **Bài tập:** viết hai test cho context thiếu và context mâu thuẫn; mỗi test
 phải chỉ ra evidence được dùng và claim nào bị cấm.
@@ -195,9 +194,8 @@ việc request có `cdp_profile_id`.
 # Verify: recommendation có evidence không?
 
 ```bash
-pytest tests/test_conversation_context.py
-pytest tests/test_document_chat.py
-pytest tests/test_recommendation.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Review output theo bốn câu:

@@ -7,21 +7,53 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 APP_NAME="leobot"
-APP_MODULE="main_app:leobot"
+APP_MODULE="leobot_apps.main_app:leobot"
 VENV_PATH="$SCRIPT_DIR/env"
 HOST="${LEOBOT_HOST:-0.0.0.0}"
 PORT="${LEOBOT_PORT:-8888}"
-WORKERS="${UVICORN_WORKERS:-1}"
 SEED_DATA=false
 RESET_DB=false
+REQUESTED_WORKERS=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --seed-data) SEED_DATA=true ;;
-    --reset-db) RESET_DB=true ;;
+usage() {
+  cat <<'USAGE'
+Usage:
+  ./start_app.sh [--seed-data] [--reset-db] [--workers <count|auto>]
+
+Options:
+  --seed-data              Seed place data after PostgreSQL initialization.
+  --reset-db               Destructively reset the PostgreSQL application DB.
+  --workers <count|auto>   Uvicorn worker count. Defaults to
+                           UVICORN_WORKERS, or "auto" when unset.
+USAGE
+}
+
+while (($#)); do
+  case "$1" in
+    --seed-data)
+      SEED_DATA=true
+      shift
+      ;;
+    --reset-db)
+      RESET_DB=true
+      shift
+      ;;
+    --workers)
+      [[ -n "${2:-}" ]] || {
+        echo "--workers requires a positive integer or 'auto'." >&2
+        exit 2
+      }
+      REQUESTED_WORKERS="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
     *)
-      echo "Unknown option: $arg" >&2
-      exit 1
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
       ;;
   esac
 done
@@ -39,46 +71,121 @@ fi
 
 HOST="${LEOBOT_HOST:-$HOST}"
 PORT="${LEOBOT_PORT:-$PORT}"
-WORKERS="${UVICORN_WORKERS:-$WORKERS}"
+WORKERS="${REQUESTED_WORKERS:-${UVICORN_WORKERS:-auto}}"
+MAX_AUTO_WORKERS="${UVICORN_MAX_WORKERS:-8}"
+GRACEFUL_SHUTDOWN_TIMEOUT="${UVICORN_GRACEFUL_SHUTDOWN_TIMEOUT:-10}"
 LOG_DIR="${LEOBOT_LOG_DIR:-$SCRIPT_DIR/logs}"
-DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
+export DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/data_dagster}"
+if [[ "$DAGSTER_HOME" != /* ]]; then
+  DAGSTER_HOME="$SCRIPT_DIR/$DAGSTER_HOME"
+  export DAGSTER_HOME
+fi
+DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$DAGSTER_HOME/pids}"
 PID_DIR="${LEOBOT_PID_DIR:-$DAGSTER_PID_DIR}"
 DAGSTER_WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
 DAGSTER_STARTUP_TIMEOUT="${DAGSTER_STARTUP_TIMEOUT:-60}"
 APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"
+LOG_RETENTION_DAYS="${LEOBOT_LOG_RETENTION_DAYS:-14}"
 APP_PID_FILE="$PID_DIR/chatbot.pid"
 DAGSTER_MANAGER_PID_FILE="$PID_DIR/dagster-cluster.pid"
-DAGSTER_MANAGER_LOG="$LOG_DIR/dagster-cluster-manager.log"
-APP_LOG_FILE="$LOG_DIR/${APP_NAME}-$(date '+%Y-%m-%d_%H-%M-%S').log"
 
-mkdir -p "$LOG_DIR" "$PID_DIR" "$DAGSTER_PID_DIR"
+mkdir -p "$DAGSTER_HOME" "$LOG_DIR" "$PID_DIR" "$DAGSTER_PID_DIR"
+umask 027
+if [[ "${LEOBOT_CLEAR_LOGS_ON_START:-false}" == "true" ]]; then
+  find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
+fi
+
+RUN_ID="$(date '+%Y-%m-%d_%H-%M-%S')"
+START_LOG_FILE="$LOG_DIR/start-$RUN_ID.log"
+DAGSTER_MANAGER_LOG="$LOG_DIR/dagster-cluster-manager-$RUN_ID.log"
+APP_LOG_FILE="$LOG_DIR/${APP_NAME}-${RUN_ID}.log"
+
+exec > >(tee -a "$START_LOG_FILE") 2>&1
+
+log() {
+  local level="$1"
+  shift
+  printf '[%s] [%s] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$level" "$*"
+}
+
+trap 'status=$?; log ERROR "LeoBot start run failed unexpectedly (exit=$status)."; exit "$status"' ERR
+
+log INFO "Starting LeoBot lifecycle run $RUN_ID."
+log INFO "Lifecycle log: $START_LOG_FILE"
+log INFO "Chatbot log: $APP_LOG_FILE"
+log INFO "Dagster manager log: $DAGSTER_MANAGER_LOG"
+ln -sfn "$START_LOG_FILE" "$LOG_DIR/start.log"
+ln -sfn "$APP_LOG_FILE" "$LOG_DIR/leobot.log"
+
+if [[ ! "$LOG_RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]]; then
+  log ERROR "LEOBOT_LOG_RETENTION_DAYS must be a positive integer."
+  exit 1
+fi
 
 if [[ ! "$DAGSTER_STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
-  echo "DAGSTER_STARTUP_TIMEOUT must be a positive integer." >&2
+  log ERROR "DAGSTER_STARTUP_TIMEOUT must be a positive integer."
   exit 1
 fi
 if [[ ! "$APP_STARTUP_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
-  echo "LEOBOT_STARTUP_TIMEOUT must be a positive integer." >&2
+  log ERROR "LEOBOT_STARTUP_TIMEOUT must be a positive integer."
+  exit 1
+fi
+if [[ ! "$MAX_AUTO_WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+  log ERROR "UVICORN_MAX_WORKERS must be a positive integer."
+  exit 1
+fi
+if [[ ! "$GRACEFUL_SHUTDOWN_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+  log ERROR "UVICORN_GRACEFUL_SHUTDOWN_TIMEOUT must be a positive integer."
   exit 1
 fi
 
+resolve_workers() {
+  local requested="$1"
+  local cpu_count
+
+  if [[ "$requested" == "auto" ]]; then
+    cpu_count="$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)"
+    if [[ ! "$cpu_count" =~ ^[1-9][0-9]*$ ]]; then
+      cpu_count=2
+    fi
+    if (( cpu_count > MAX_AUTO_WORKERS )); then
+      printf '%s\n' "$MAX_AUTO_WORKERS"
+    else
+      printf '%s\n' "$cpu_count"
+    fi
+    return 0
+  fi
+
+  [[ "$requested" =~ ^[1-9][0-9]*$ ]] \
+    || {
+      echo "ERROR: UVICORN_WORKERS/--workers must be a positive integer or 'auto'." >&2
+      exit 2
+    }
+  printf '%s\n' "$requested"
+}
+
+WORKERS="$(resolve_workers "$WORKERS")"
+
 if [[ ! -x "$VENV_PATH/bin/python" ]]; then
-  echo "Python virtual environment not found. Creating Python 3.12 environment at $VENV_PATH."
+  log INFO "Python virtual environment not found. Creating Python 3.12 environment at $VENV_PATH."
   if ! command -v python3.12 >/dev/null 2>&1; then
-    echo "Python 3.12 is required but python3.12 was not found." >&2
+    log ERROR "Python 3.12 is required but python3.12 was not found."
     exit 1
   fi
   python3.12 -m venv "$VENV_PATH"
   "$VENV_PATH/bin/python" -m pip install --upgrade pip
   "$VENV_PATH/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 elif [[ ! -f "$VENV_PATH/bin/activate" ]]; then
-  echo "Python virtual environment is incomplete at $VENV_PATH." >&2
+  log ERROR "Python virtual environment is incomplete at $VENV_PATH."
   exit 1
 fi
 
+# shellcheck disable=SC1091
+source env/bin/activate
+
 PYTHON_MINOR="$("$VENV_PATH/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 if [[ "$PYTHON_MINOR" != "3.12" ]]; then
-  echo "Python 3.12 is required; $VENV_PATH uses Python $PYTHON_MINOR." >&2
+  log ERROR "Python 3.12 is required; $VENV_PATH uses Python $PYTHON_MINOR."
   exit 1
 fi
 DEPENDENCY_READY="$(
@@ -87,30 +194,34 @@ DEPENDENCY_READY="$(
     >/dev/null 2>&1 && echo true || echo false
 )"
 if [[ "$DEPENDENCY_READY" != "true" ]]; then
-  echo "Installing missing SQLAlchemy asyncio/runtime dependencies..."
+  log INFO "Installing missing SQLAlchemy asyncio/runtime dependencies..."
   "$VENV_PATH/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 fi
 UVICORN="$VENV_PATH/bin/uvicorn"
 if [[ ! -x "$UVICORN" ]]; then
-  echo "Uvicorn is not installed in $VENV_PATH." >&2
+  log ERROR "Uvicorn is not installed in $VENV_PATH."
   exit 1
 fi
 echo "Using Python $PYTHON_MINOR."
+log INFO "Uvicorn concurrency: $WORKERS worker process(es); graceful shutdown: ${GRACEFUL_SHUTDOWN_TIMEOUT}s."
 
-echo "Stopping any existing managed chatbot and Dagster cluster."
+log INFO "Stopping any existing managed chatbot and Dagster cluster."
 bash "$SCRIPT_DIR/stop_app.sh"
-find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
+find "$LOG_DIR" -type f -mtime "+$LOG_RETENTION_DAYS" \
+  \( -name 'leobot-*.log' -o -name 'start-*.log' -o -name 'stop-*.log' -o \
+     -name 'restart-*.log' -o -name 'dagster-cluster-manager-*.log' \) \
+  -delete 2>/dev/null || true
 
 PGSQL_ARGS=()
 if [[ "$RESET_DB" == true ]]; then
-  echo "WARNING: --reset-db will delete the existing PostgreSQL data."
+  log WARN " --reset-db will delete the existing PostgreSQL data."
   PGSQL_ARGS+=(--reset-db)
 fi
 # Apply the canonical schema and geo-place search indexes before starting services.
 bash "$SCRIPT_DIR/dockers/pgsql/start_pgsql_pgvector.sh" "${PGSQL_ARGS[@]}"
 
 if [[ "$SEED_DATA" == true ]]; then
-  echo "Loading sample place data."
+  log INFO "Loading sample place data."
   bash "$SCRIPT_DIR/start-seeding-data.sh"
 fi
 
@@ -164,19 +275,20 @@ for ((attempt = 1; attempt <= DAGSTER_STARTUP_TIMEOUT; attempt++)); do
 done
 
 if [[ "$DAGSTER_READY" != true ]]; then
-  echo "Dagster cluster did not become ready within ${DAGSTER_STARTUP_TIMEOUT}s." >&2
+  log ERROR "Dagster cluster did not become ready within ${DAGSTER_STARTUP_TIMEOUT}s."
   tail -n 40 "$DAGSTER_MANAGER_LOG" >&2 || true
   bash "$SCRIPT_DIR/stop_app.sh" || true
   exit 1
 fi
-echo "Dagster cluster is ready at http://127.0.0.1:${DAGSTER_WEB_PORT}/."
+log INFO "Dagster cluster is ready at http://127.0.0.1:${DAGSTER_WEB_PORT}/."
 
-echo "Starting $APP_NAME on ${HOST}:${PORT}."
+log INFO "Starting $APP_NAME on ${HOST}:${PORT}."
 UVICORN_ARGS=(
   "$APP_MODULE"
   --host "$HOST"
   --port "$PORT"
   --workers "$WORKERS"
+  --timeout-graceful-shutdown "$GRACEFUL_SHUTDOWN_TIMEOUT"
 )
 if [[ -f "$ENV_FILE" ]]; then
   UVICORN_ARGS+=(--env-file "$ENV_FILE")
@@ -203,19 +315,30 @@ for ((attempt = 1; attempt <= APP_STARTUP_TIMEOUT; attempt++)); do
       "http://127.0.0.1:${PORT}/_leoai/ping" || true
   )"
   if [[ "$HTTP_STATUS" == "200" ]]; then
-    APP_READY=true
-    break
+    if (( WORKERS == 1 )); then
+      APP_READY=true
+      break
+    fi
+    ACTIVE_WORKERS="$(
+      grep -c '^INFO:     Started server process' "$APP_LOG_FILE" \
+        2>/dev/null || true
+    )"
+    if [[ "$ACTIVE_WORKERS" =~ ^[0-9]+$ ]] \
+        && (( ACTIVE_WORKERS >= WORKERS )); then
+      APP_READY=true
+      break
+    fi
   fi
   sleep 1
 done
 
 if [[ "$APP_READY" != true ]]; then
-  echo "$APP_NAME did not become ready within ${APP_STARTUP_TIMEOUT}s." >&2
+  log ERROR "$APP_NAME did not become ready within ${APP_STARTUP_TIMEOUT}s."
   tail -n 40 "$APP_LOG_FILE" >&2 || true
   bash "$SCRIPT_DIR/stop_app.sh" || true
   exit 1
 fi
 
-echo "$APP_NAME is ready at http://127.0.0.1:${PORT}/."
-echo "Chatbot PID: $APP_PID (log: $APP_LOG_FILE)"
-echo "Dagster cluster PID: $DAGSTER_MANAGER_PID (log: $DAGSTER_MANAGER_LOG)"
+log INFO "$APP_NAME is ready at http://127.0.0.1:${PORT}/ with $WORKERS worker(s)."
+log INFO "Chatbot PID: $APP_PID (log: $APP_LOG_FILE)"
+log INFO "Dagster cluster PID: $DAGSTER_MANAGER_PID (log: $DAGSTER_MANAGER_LOG)"

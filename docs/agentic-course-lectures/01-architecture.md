@@ -143,13 +143,13 @@ prompt phân loại vì không cần thiết để xác định mục tiêu.
 
 | Core concept | Source of truth |
 |---|---|
-| LLM/GenAI provider | [`leoai/ai_core.py`](../../leoai/ai_core.py) |
-| Agent state | `ChatMessageState` trong [`leoai/rag_agent.py`](../../leoai/rag_agent.py) |
-| Orchestration/decision | `StateGraph`, conditional edges trong [`leoai/rag_agent.py`](../../leoai/rag_agent.py) |
-| Intent classification | `IntentDetector` / `IntentDetectionResult` trong [`leoai/ai_intent_detection.py`](../../leoai/ai_intent_detection.py) |
-| Memory/context | [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py) |
-| RAG | [`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py) |
-| Tool/action boundary | [`leoai/rag_db_manager.py`](../../leoai/rag_db_manager.py), [`leoai/rag_agent_utils.py`](../../leoai/rag_agent_utils.py) |
+| LLM/GenAI provider | [`leoai/ai/client.py`](../../leoai/ai/client.py) |
+| Agent state | `ChatMessageState` trong [`leoai/chat/agent.py`](../../leoai/chat/agent.py) |
+| Orchestration/decision | `StateGraph`, conditional edges trong [`leoai/chat/agent.py`](../../leoai/chat/agent.py) |
+| Intent classification | `IntentDetector` / `IntentDetectionResult` trong [`leoai/ai/intent.py`](../../leoai/ai/intent.py) |
+| Memory/context | [`leoai/chat/context.py`](../../leoai/chat/context.py) |
+| RAG | [`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py) |
+| Tool/action boundary | [`leoai/chat/storage.py`](../../leoai/chat/storage.py), [`leoai/places/utils.py`](../../leoai/places/utils.py) |
 | Background observation | [`dags_pipelines/geo_places_pipeline.py`](../../dags_pipelines/geo_places_pipeline.py) |
 
 Tên `RAGAgent` chỉ có ý nghĩa khi các behavior này nối với nhau thành một
@@ -309,8 +309,8 @@ async def handle_chat(msg: Message):
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_nearby_places.py
+pytest tests/ai/test_document_chat.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Đọc assertion để trả lời:
@@ -325,10 +325,10 @@ pytest tests/test_nearby_places.py
 
 # Takeaways & bài tập
 
-- Entry point hiện tại: [`main_app.py`](../../main_app.py)
+- Entry point hiện tại: [`main_app.py`](../../leobot_apps/main_app.py)
 - Chat router: [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py)
-- Orchestrator: [`leoai/rag_agent.py`](../../leoai/rag_agent.py)
-- Test bắt đầu từ: [`tests/test_document_chat.py`](../../tests/test_document_chat.py)
+- Orchestrator: [`leoai/chat/agent.py`](../../leoai/chat/agent.py)
+- Test bắt đầu từ: [`tests/ai/test_document_chat.py`](../../tests/ai/test_document_chat.py)
 
 **Bài tập:** chọn một endpoint khác, viết source map gồm input, node xử lý,
 dependency, persistence và test.

@@ -98,18 +98,18 @@ thêm expected dataset.
 Đọc cả response, status code, log và side effect DB/queue.
 
 Code:
-[`main_config.py`](../../main_config.py),
-[`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py).
+[`main_config.py`](../../leobot_apps/main_config.py),
+[`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py).
 
 ---
 
 # Kiểm chứng
 
 ```bash
-pytest tests/test_document_chat.py
-pytest tests/test_conversation_context.py
-pytest tests/test_nearby_places.py
-pytest tests/test_knowledge_creator.py
+pytest tests/ai/test_document_chat.py
+pytest tests/ai/test_conversation_context.py
+pytest tests/places/test_nearby_places.py
+pytest tests/knowledge/test_knowledge_creator.py
 ```
 
 **Expected:** test mô tả invariant và failure path; không dựa vào một output
@@ -120,8 +120,8 @@ ngẫu nhiên của model như bằng chứng duy nhất.
 # Takeaways & bài tập
 
 - API/rate limit: [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py)
-- Prompt safety: [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py)
-- Logging/config: [`main_config.py`](../../main_config.py)
+- Prompt safety: [`leoai/chat/prompts.py`](../../leoai/chat/prompts.py)
+- Logging/config: [`main_config.py`](../../leobot_apps/main_config.py)
 
 **Bài tập:** thêm 3 test cho một feature, gồm happy path, thiếu evidence và
 unauthorized/invalid input; ghi metric và expected log.
@@ -174,9 +174,9 @@ Một lớp bị bypass không được phép biến thành quyền thực thi h
 # Verify: security bằng behavior
 
 ```bash
-pytest tests/test_knowledge_creator.py
-pytest tests/test_document_chat.py
-pytest tests/test_nearby_places.py
+pytest tests/knowledge/test_knowledge_creator.py
+pytest tests/ai/test_document_chat.py
+pytest tests/places/test_nearby_places.py
 ```
 
 Với mỗi negative case, thu thập:

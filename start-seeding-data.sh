@@ -5,6 +5,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$SCRIPT_DIR"
+cd "$PROJECT_ROOT"
+
+VENV_ACTIVATE="$PROJECT_ROOT/env/bin/activate"
+if [[ ! -f "$VENV_ACTIVATE" || ! -x "$PROJECT_ROOT/env/bin/python" ]]; then
+  echo "❌ Python virtual environment not found at $PROJECT_ROOT/env." >&2
+  echo "Create it with ./start_app.sh before running this script." >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+source "$VENV_ACTIVATE"
+
 ENV_FILE="$PROJECT_ROOT/.env"
 SCHEMA_FILE="$PROJECT_ROOT/sql_scripts/leo360_schema.sql"
 CLEAR_DATA_FILE="$PROJECT_ROOT/sql_scripts/clear_all_data.sql"
@@ -106,7 +117,7 @@ if [[ "$CLEAR_ALL" == true && ! -f "$CLEAR_DATA_FILE" ]]; then
 fi
 
 admin_database_url() {
-  python3 - "$DATABASE_URL" <<'PY'
+  python - "$DATABASE_URL" <<'PY'
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import sys
 
@@ -242,13 +253,8 @@ if [[ "$DEMO_REAL_ESTATE" == true ]]; then
   apply_sql_file "$REAL_ESTATE_SEED_FILE"
   EMBEDDING_SEED_SCRIPT="$PROJECT_ROOT/data_seeding/embed_real_estate_seed.py"
   if [[ -f "$EMBEDDING_SEED_SCRIPT" ]]; then
-    if [[ -x "$PROJECT_ROOT/env/bin/python" ]]; then
-      SEED_PYTHON="$PROJECT_ROOT/env/bin/python"
-    else
-      SEED_PYTHON="python3"
-    fi
     echo "🧠 Generating semantic embeddings for seeded knowledge..."
-    "$SEED_PYTHON" -m data_seeding.embed_real_estate_seed \
+    python -m data_seeding.embed_real_estate_seed \
       --tenant "$REAL_ESTATE_TENANT_ID"
   fi
 
@@ -266,17 +272,22 @@ if [[ "$DEMO_REAL_ESTATE" == true ]]; then
     exit 1
   fi
   DEMO_LOGIN_USERS_READY="$(run_query -Atc "
-    SELECT (count(*) = 3)::int
+    SELECT (count(*) = 12)::int
     FROM system_users
     WHERE tenant_id = '$REAL_ESTATE_TENANT_ID'
       AND auth_provider = 'local'
       AND is_active = TRUE
-      AND user_login IN ('ceo', 'director', 'sales');
+      AND user_login IN (
+        'superadmin', 'ceo', 'director', 'sales', 'marketing', 'hr',
+        'security', 'finance', 'accounting', 'legal', 'office', 'partner'
+      );
   " | tail -n 1)"
   if [[ "$DEMO_LOGIN_USERS_READY" != "1" ]]; then
     echo "❌ Demo dashboard login validation failed for tenant '$REAL_ESTATE_TENANT_ID'." >&2
     exit 1
   fi
   echo "✅ Real-estate demo seed applied and validated."
-  echo "🔐 Demo logins: ceo / director / sales (password: Leo@2026)"
+  echo "🔐 Demo logins: superadmin / ceo / director / sales / marketing / hr /"
+  echo "   security / finance / accounting / legal / office / partner"
+  echo "   Shared demo password: Leo@2026"
 fi

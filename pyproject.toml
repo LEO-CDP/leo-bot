@@ -4,10 +4,18 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = ["--import-mode=importlib"]
+norecursedirs = ["poc"]
 filterwarnings = [
     "ignore:The `__fields__` attribute is deprecated:DeprecationWarning:dagster_shared\\.dagster_model\\.pydantic_compat_layer",
     "ignore:The `update_forward_refs` method is deprecated:DeprecationWarning:fastapi_keycloak\\.model",
 ]
 
-[tool.setuptools]
-packages = ["leocdp"]
+[tool.setuptools.packages.find]
+include = ["leobot_apps*", "leobot_router*", "leoai*", "leocdp*"]
+
+[tool.setuptools.package-data]
+"leoai.enterprise.data" = ["*.json"]
+"leoai.email" = ["templates/*.hbs"]

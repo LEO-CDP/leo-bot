@@ -128,13 +128,13 @@ Frontend client tham khảo:
 # Kiểm chứng & bài tập
 
 ```bash
-pytest tests/test_geo_places_pipeline.py
-pytest tests/test_document_chat.py
+pytest tests/places/test_geo_places_pipeline.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Code anchors:
 [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py),
-[`leoai/rag_agent_utils.py`](../../leoai/rag_agent_utils.py).
+[`leoai/places/utils.py`](../../leoai/places/utils.py).
 
 **Bài tập:** thêm test cho terminal failure hoặc client disconnect; ghi rõ
 resource nào phải được cleanup và job có bị hủy hay không.
@@ -183,8 +183,8 @@ Không nên giả định `/ask` đang stream token khi contract hiện tại tr
 # Verify: event và cancellation
 
 ```bash
-pytest tests/test_geo_places_pipeline.py
-pytest tests/test_document_chat.py
+pytest tests/places/test_geo_places_pipeline.py
+pytest tests/ai/test_document_chat.py
 ```
 
 Kiểm tra bằng browser/client:

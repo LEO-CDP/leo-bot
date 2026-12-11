@@ -7,12 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import HttpUrl, StringConstraints
 from redis.exceptions import RedisError
 
-from leoai.chat_response_cache import ChatResponseCache
-from leoai.ai_knowledge_models import KnowledgeSourceType
-from leoai.rag_knowledge_manager import (
+from leoai.infrastructure.cache.chat import ChatResponseCache
+from leoai.knowledge.models import KnowledgeSourceType
+from leoai.knowledge.retrieval import (
     KnowledgeCreator, KnowledgeFetchError, KnowledgeInputError, KnowledgeUpdateResult,
 )
-from main_config import require_data_enrichment_key
+from leobot_apps.main_config import require_data_enrichment_key
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

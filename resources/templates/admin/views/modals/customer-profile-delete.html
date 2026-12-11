@@ -1,0 +1,33 @@
+<div class="modal fade" id="customer-profile-delete-modal" tabindex="-1"
+  aria-labelledby="customer-profile-delete-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg customer-profile-delete-modal">
+      <form id="customer-profile-delete-form">
+        <div class="modal-header border-0 pb-0">
+          <div class="customer-profile-delete-icon" aria-hidden="true">
+            <i class="bi bi-trash3"></i>
+          </div>
+          <button class="btn-close" type="button" data-bs-dismiss="modal"
+            data-i18n-aria-label="close" aria-label="Close"></button>
+        </div>
+        <div class="modal-body pt-3">
+          <h2 id="customer-profile-delete-title" class="h5" data-i18n="deleteCustomerProfile">Delete customer profile</h2>
+          <p class="text-secondary mb-3" id="customer-profile-delete-description"></p>
+          <label class="form-label" for="customer-profile-delete-confirmation" data-i18n="typeDeleteToConfirm">
+            Type <strong>delete</strong> to confirm
+          </label>
+          <input id="customer-profile-delete-confirmation" class="form-control"
+            name="confirmation" type="text" autocomplete="off"
+            spellcheck="false" required>
+          <div id="customer-profile-delete-error" class="invalid-feedback"></div>
+        </div>
+        <div class="modal-footer border-0">
+          <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>
+          <button id="customer-profile-delete-submit" class="btn btn-danger" type="submit" disabled>
+            <i class="bi bi-trash3 me-1" aria-hidden="true"></i><span data-i18n="deletePermanently">Delete permanently</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

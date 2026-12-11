@@ -5,7 +5,7 @@ import structlog
 
 from leocdp.cdp_client import CDPClient
 from leocdp.profile_queue import LEOCDP_PROFILE_QUEUE_NAME
-from main_config import REDIS_HOST, REDIS_PORT
+from leobot_apps.main_config import REDIS_HOST, REDIS_PORT
 
 logger = structlog.get_logger(__name__)
 

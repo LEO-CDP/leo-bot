@@ -30,7 +30,7 @@ selected from `cdp_profile2conversion` where `_from` points to one of those
 profiles.
 
 The transform ops build text summaries and request embeddings through
-`leoai.ai_core.get_embedding_model()`. Each op submits texts in batches of 64
+`leoai.ai.client.get_embedding_model()`. Each op submits texts in batches of 64
 (configurable per op). Profile records preserve the source document in
 `metadata`; transaction records preserve it in `context_data`.
 
@@ -282,11 +282,6 @@ process requires the database, Brave, and AI settings listed below.
 
 Manual validation and execution:
 
-```bash
-env/bin/python -m test_poc.test_trigger_geo_places_tasks --dry-run
-env/bin/python -m test_poc.test_trigger_geo_places_tasks
-```
-
 The proof-of-concept CLI runs this same four-asset pipeline for up to five
 places (its example search term is church) and polls for completion; chat
 requests do not poll.
@@ -343,9 +338,12 @@ PostgreSQL helper creates `TARGET_DB` when it is missing; `TARGET_DB` defaults
 to `leo360` and can be overridden through the environment. Pass
 `--reset-db` to reset the PostgreSQL data before Dagster starts.
 
-The script uses `env/bin/dagster` when available, otherwise `dagster` from
-`PATH`. By default it starts the local Dagster development deployment. To run
-the webserver and daemon as separate supervised processes, use cluster mode:
+The script uses `env/bin/dagster` and starts the local Dagster development
+deployment by default. Both development and cluster mode use
+`$DAGSTER_HOME`; it defaults to the repository's `data_dagster/` directory, so
+run history, schedules, storage, and other instance state remain stable across
+restarts. To run the webserver and daemon as separate supervised processes,
+use cluster mode:
 
 ```bash
 ./start_dagster.sh --cluster
@@ -353,7 +351,8 @@ the webserver and daemon as separate supervised processes, use cluster mode:
 
 Cluster mode shares `DAGSTER_HOME` between both processes, defaults to
 `0.0.0.0:3000`, writes separate webserver and daemon logs under `logs/`, and
-commits each pipeline place independently. Override `DAGSTER_HOME`,
+stores managed PID files under `$DAGSTER_HOME/pids/`. It does not create
+temporary `.tmp_dagster_home_*` instance directories. Override `DAGSTER_HOME`,
 `DAGSTER_WEB_HOST`, `DAGSTER_WEB_PORT`, `DAGSTER_LOG_DIR`, or
 `DAGSTER_PID_DIR` through the environment. Additional Dagster webserver options
 can be passed after `--cluster`.
@@ -364,5 +363,5 @@ weekly schedule. To check the code location and tests:
 
 ```bash
 dagster definitions validate -m dags_pipelines
-env/bin/python -m pytest -q tests/test_dagster_pipelines.py
+env/bin/python -m pytest -q tests/pipelines/test_dagster_pipelines.py
 ```

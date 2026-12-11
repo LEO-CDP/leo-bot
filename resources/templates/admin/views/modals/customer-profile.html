@@ -1,0 +1,36 @@
+<div class="modal fade" id="customer-profile-modal" tabindex="-1"
+  aria-labelledby="customer-profile-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg customer-profile-modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="customer-profile-modal-title" class="modal-title h5 mb-1" data-i18n="customerProfileDetail">Profile detail</h2>
+          <small id="customer-profile-modal-subtitle" class="text-secondary"></small>
+        </div>
+        <button class="btn-close" type="button" data-bs-dismiss="modal"
+          data-i18n-aria-label="close" aria-label="Close"></button>
+      </div>
+      <div id="customer-profile-modal-body" class="modal-body">
+        <div class="py-5 text-center text-secondary">
+          <div class="spinner-border text-primary" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="customer-profile-cancel-edit" class="btn btn-outline-secondary d-none" type="button" data-i18n="cancel">
+          Cancel
+        </button>
+        <button id="customer-profile-save-edit" class="btn btn-primary d-none" type="submit"
+          form="customer-profile-edit-form">
+          <i class="bi bi-check2 me-1" aria-hidden="true"></i><span data-i18n="saveChanges">Save changes</span>
+        </button>
+        <button id="customer-profile-edit" class="btn btn-outline-primary d-none" type="button">
+          <i class="bi bi-pencil me-1" aria-hidden="true"></i><span data-i18n="editProfile">Edit profile</span>
+        </button>
+        <button id="customer-profile-delete" class="btn btn-outline-danger d-none" type="button">
+          <i class="bi bi-trash3 me-1" aria-hidden="true"></i><span data-i18n="deleteProfile">Delete profile</span>
+        </button>
+        <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

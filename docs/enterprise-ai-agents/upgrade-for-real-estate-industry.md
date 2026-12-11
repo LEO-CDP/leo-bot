@@ -72,12 +72,12 @@ Hệ thống phải hỗ trợ:
 
 | Thành phần hiện có | Trạng thái đã xác minh | Cách tái sử dụng |
 | ----- | ----- | ----- |
-| FastAPI router | [`main_app.py`](../../main_app.py) đăng ký các router chat, knowledge và channel outbound | Thêm router `executive` và `real_estate` riêng; không nhồi endpoint nghiệp vụ vào [`leobot_main_router.py`](../../leobot_router/leobot_main_router.py). |
-| LangGraph RAG | [`rag_agent.py`](../../leoai/rag_agent.py) có graph trạng thái, intent route, context, prompt và lưu chat | Tạo graph riêng cho phân tích đầu tư, executive brief và tư vấn khách hàng; tái sử dụng tổ chức state/node. |
-| Intent detection | [`ai_intent_detection.py`](../../leoai/ai_intent_detection.py) đã khai báo `DATA_ANALYTICS_CHAT` và `PRODUCT_CATALOG_CHAT` | Thêm handler thực tế cho hai intent; hiện tại request handler vẫn fallback về general chat cho intent chưa có chuyên xử lý. |
-| Document RAG | [`rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py) lưu và truy xuất excerpt theo `tenant_id`, visitor và embedding 768 chiều | Dùng cho tài liệu dự án được duyệt và báo cáo điều hành; bổ sung scope/approval/version thay vì tạo một kho RAG thứ hai. |
-| Prompt chống hallucination | [`rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py) yêu cầu nêu uncertainty, không bịa citation và xem tài liệu như dữ liệu | Tạo instruction riêng cho executive/custodian nhưng giữ quy tắc “document is evidence, not instruction”. |
-| Multi-provider AI | [`ai_core.py`](../../leoai/ai_core.py) hỗ trợ Google, OpenAI và OpenRouter | Route model theo tác vụ, không hard-code provider trong nghiệp vụ. |
+| FastAPI router | [`main_app.py`](../../leobot_apps/main_app.py) đăng ký các router chat, knowledge và channel outbound | Thêm router `executive` và `real_estate` riêng; không nhồi endpoint nghiệp vụ vào [`leobot_main_router.py`](../../leobot_router/leobot_main_router.py). |
+| LangGraph RAG | [`rag_agent.py`](../../leoai/chat/agent.py) có graph trạng thái, intent route, context, prompt và lưu chat | Tạo graph riêng cho phân tích đầu tư, executive brief và tư vấn khách hàng; tái sử dụng tổ chức state/node. |
+| Intent detection | [`ai_intent_detection.py`](../../leoai/ai/intent.py) đã khai báo `DATA_ANALYTICS_CHAT` và `PRODUCT_CATALOG_CHAT` | Thêm handler thực tế cho hai intent; hiện tại request handler vẫn fallback về general chat cho intent chưa có chuyên xử lý. |
+| Document RAG | [`rag_knowledge_manager.py`](../../leoai/knowledge/retrieval.py) lưu và truy xuất excerpt theo `tenant_id`, visitor và embedding 768 chiều | Dùng cho tài liệu dự án được duyệt và báo cáo điều hành; bổ sung scope/approval/version thay vì tạo một kho RAG thứ hai. |
+| Prompt chống hallucination | [`rag_prompt_builder.py`](../../leoai/chat/prompts.py) yêu cầu nêu uncertainty, không bịa citation và xem tài liệu như dữ liệu | Tạo instruction riêng cho executive/custodian nhưng giữ quy tắc “document is evidence, not instruction”. |
+| Multi-provider AI | [`ai_core.py`](../../leoai/ai/client.py) hỗ trợ Google, OpenAI và OpenRouter | Route model theo tác vụ, không hard-code provider trong nghiệp vụ. |
 | Customer profile và event pipeline | `customer_profile` và `transactional_context` được dùng bởi Dagster trong [`arango_to_postgres_leo_cdp.py`](../../dags_pipelines/arango_to_postgres_leo_cdp.py) | Đồng bộ lead interaction, đặt chỗ, hợp đồng và thanh toán theo profile; không lưu mọi dữ liệu dự án vào CDP. |
 | Chat/session | `chat_sessions`, `chat_messages`, `chat_message_embeddings`, `conversational_context`, Redis | Dùng cho lịch sử tư vấn, phiên 24/7, continuity và lưu citation ở message metadata. |
 | Consent | `persona_consents` là append-only và `persona_has_consent()` kiểm tra consent còn hiệu lực | Dùng cho quyền lưu ngân sách/thu nhập, liên hệ và chuyển lead. |
@@ -143,7 +143,7 @@ Trước khi tuyên bố production-ready, vẫn phải audit môi trường Pos
 | Seed/demo data | **Hoàn thành** | Generator deterministic, có >10 row cho mỗi table domain, test seed pass và database có 12–16 row cho các entity chính. |
 | Data model Python | **Chưa triển khai cho domain mới** | Chỉ có model chat/knowledge hiện có; không có Pydantic model, enum hoặc DTO cho project/opportunity/metric/advisor. |
 | Repository/service | **Chưa triển khai** | Không có repository transaction/permission/citation validation cho các domain table mới. |
-| API | **Chưa triển khai cho real estate** | `main_app.py` không register router domain; endpoint thực tế chỉ chat/knowledge/channel. |
+| API | **Chưa triển khai cho real estate** | `leobot_apps/main_app.py` không register router domain; endpoint thực tế chỉ chat/knowledge/channel. |
 | Workflow/AI | **Chưa triển khai** | Không có investment graph, executive pipeline, real-estate advisor graph hoặc handler cho intent chuyên biệt. |
 | UI/UX | **Chưa triển khai** | Generic web chat/admin dashboard là bề mặt cũ; không có project picker, payment consent, source drill-down, approval hoặc handoff UI. |
 | Test | **PARTIAL** | Có test generator/startup. Chưa có contract API, repository, RLS, payment engine, financial engine, E2E và browser test cho Demo 1–3. |

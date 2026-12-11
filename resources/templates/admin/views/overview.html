@@ -6,7 +6,7 @@
             </div>
           </div>
           <div id="overview-content" class="d-none">
-            <div id="stat-cards" class="row g-3 mb-4"></div>
+            <div id="stat-cards" class="overview-stat-grid mb-4"></div>
             <div class="row g-4 mb-4">
               <div class="col-12 col-xl-6">
                 <section class="panel h-100" aria-labelledby="core-data-title">
@@ -18,9 +18,11 @@
                         <small class="text-secondary" data-i18n="coreDataDescription">Manage the verified business data that supports decisions across the real estate group.</small>
                       </div>
                     </div>
-                    <button class="btn btn-sm btn-link" type="button" data-go-view="projects" data-i18n="manageMasterData">Manage portfolio</button>
+                    <button class="btn btn-sm btn-link overview-section-action" type="button" data-go-view="projects">
+                      <span data-i18n="manageMasterData">Manage portfolio</span><i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                    </button>
                   </div>
-                  <div id="core-data-cards" class="panel-body row g-3"></div>
+                  <div id="core-data-cards" class="panel-body overview-module-grid"></div>
                 </section>
               </div>
               <div class="col-12 col-xl-6">
@@ -29,14 +31,17 @@
                     <div class="d-flex align-items-center gap-3">
                       <span class="stat-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
                       <div>
-                        <h2 id="governance-title" class="h5 mb-1" data-i18n="knowledgeGovernance">Source Governance</h2>
-                        <small class="text-secondary" data-i18n="governanceDescription">Review, approve and control access to the knowledge used by LEO.</small>
+                        <h2 id="governance-title" class="h5 mb-1" data-i18n="knowledgeGovernance">Knowledge Source Health</h2>
+                        <small class="text-secondary" data-i18n="governanceDescription">Track indexing, searchable content and access controls for LEO chat and document search.</small>
                       </div>
                     </div>
-                    <button class="btn btn-sm btn-link" type="button" data-go-view="knowledge-sources" data-i18n="manageGovernance">Manage sources</button>
+                    <button class="btn btn-sm btn-link overview-section-action" type="button" data-go-view="knowledge-sources">
+                      <span data-i18n="manageGovernance">Manage knowledge sources</span><i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                    </button>
                   </div>
                   <div class="panel-body">
-                    <div id="governance-totals" class="row g-2 mb-2"></div>
+                    <div id="governance-health" class="governance-health mb-3"></div>
+                    <div id="governance-totals" class="governance-summary-grid mb-3"></div>
                     <div id="governance-rows"></div>
                   </div>
                 </section>
@@ -53,7 +58,9 @@
                         <small class="text-secondary" data-i18n="recentActivityDescription">Latest authorized portfolio and governance actions.</small>
                       </div>
                     </div>
-                    <button class="btn btn-sm btn-link" type="button" data-go-view="audit-events" data-i18n="viewAll">View all</button>
+                    <button class="btn btn-sm btn-link overview-section-action" type="button" data-go-view="audit-events">
+                      <span data-i18n="viewAll">View all</span><i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+                    </button>
                   </div>
                   <div id="recent-activity" class="panel-body activity-list"></div>
                 </section>
@@ -68,7 +75,7 @@
                     </div>
                   </div>
                   <div class="panel-body">
-                    <p class="text-secondary" data-i18n="aiWorkspaceHint">Ask about project availability, unit inventory, land deals, investment scenarios, sales performance or approved documents.</p>
+                    <p class="text-secondary" data-i18n="aiWorkspaceHint">Ask about project availability, unit inventory, land deals, investment scenarios, sales performance or indexed knowledge sources.</p>
                     <div class="d-flex flex-wrap gap-2">
                       <button class="btn btn-primary" type="button" data-go-view="enterprise-chat">
                         <i class="bi bi-chat-dots me-1" aria-hidden="true"></i><span data-i18n="askAi">Ask LEO</span>
