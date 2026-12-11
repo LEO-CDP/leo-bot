@@ -17,7 +17,7 @@ class EmailAgentRequest(BaseModel):
 
     to_email: str | None = None
     subject: str = "AI Agent Email"
-    template_name: str = "welcome_email.html"
+    template_name: str = "welcome_email.hbs"
     context: dict[str, object] = Field(default_factory=dict)
 
 

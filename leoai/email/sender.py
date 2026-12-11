@@ -97,7 +97,7 @@ class EmailSender:
         self.template_dir = (
             Path(template_dir).resolve()
             if template_dir is not None
-            else Path(__file__).resolve().parents[2] / "resources" / "templates" / "email_templates"
+            else Path(__file__).resolve().parent / "templates"
         )
         self.environment = HandlebarsEnvironment(
             extra_helpers=True,

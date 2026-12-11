@@ -86,7 +86,9 @@ DAGSTER_MANAGER_PID_FILE="$PID_DIR/dagster-cluster.pid"
 
 mkdir -p "$LOG_DIR" "$PID_DIR" "$DAGSTER_PID_DIR"
 umask 027
-find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
+if [[ "${LEOBOT_CLEAR_LOGS_ON_START:-false}" == "true" ]]; then
+  find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
+fi
 
 RUN_ID="$(date '+%Y-%m-%d_%H-%M-%S')"
 START_LOG_FILE="$LOG_DIR/start-$RUN_ID.log"

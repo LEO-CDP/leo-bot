@@ -101,7 +101,7 @@ async def test_email_router_uses_context_recipient_and_template_data(monkeypatch
         lambda: type("EmailService", (), {"send": smtp_send})(),
     )
     request = leobot_email_router.EmailAgentRequest(
-        template_name="welcome_email.html",
+        template_name="welcome_email.hbs",
         context={
             "user_profile": {
                 "first_name": "Alex",

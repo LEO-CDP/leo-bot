@@ -18,3 +18,4 @@ include = ["leobot_apps*", "leobot_router*", "leoai*", "leocdp*"]
 
 [tool.setuptools.package-data]
 "leoai.enterprise.data" = ["*.json"]
+"leoai.email" = ["templates/*.hbs"]

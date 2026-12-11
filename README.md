@@ -1,72 +1,132 @@
-# 🤖 LeoBot — AI Chat Assistant for Businesses & Users
+# 🤖 LeoBot — Public AI Assistant + Enterprise Knowledge Hub
 
 ![LeoBot Screenshot](screenshot/leobot.png)
 
-**LeoBot** is a FastAPI-based AI chatbot platform for intelligent, real-time conversations across multiple channels — including **websites**, **Facebook Messenger**, and **Zalo Official Accounts**.
-It integrates seamlessly with **LEO CDP (Customer Data Platform)** to serve both **admins** and **end-users**, delivering contextual, personalized answers powered by **RAG (Retrieval-Augmented Generation)** and advanced AI models like **Google Gemini**.
+**LeoBot** is a FastAPI-based AI platform with two distinct chatbot
+experiences:
+
+1. **Public visitor chatbot** — for customers and website visitors. It supports
+   QR touchpoints, browser geolocation, nearby-place discovery, document chat,
+   Messenger, and Zalo.
+2. **Enterprise chatbot** — for authenticated organization users. It is
+   grounded in the tenant's approved Knowledge Hub documents, structured
+   business records, and executive permissions.
+
+Both experiences use configurable hosted AI providers and RAG, while keeping
+public visitor data separate from tenant-isolated organization knowledge.
 
 ---
 
-## 🌐 Live Chatbot Demo
+## 🌐 Live Public Chatbot Demo
 
 Try the chatbot in action:
 👉 [https://leobot.leocdp.com](https://leobot.leocdp.com)
 
-LeoBot uses the configured AI provider for natural, context-aware responses.
+This link demonstrates the public visitor experience. The enterprise Knowledge
+Hub chatbot runs inside the authenticated organization dashboard.
+
+Quick navigation:
+
+* [Choose a chatbot experience](#-two-chatbot-experiences)
+* [Understand the architecture](#-architecture-overview)
+* [Install and run LeoBot](#-setup-and-installation)
+* [Explore the API](#-api-endpoints)
+* [Run tests](#-testing)
 
 ---
 
-## 🚀 Features
+## 💬 Two Chatbot Experiences
 
-* **Multi-channel support:** Website chat, Facebook Messenger, and Zalo OA.
-* **Provider-configurable AI:** Google Gemini, OpenAI, or OpenRouter, with
-  configurable chat, reasoning, and embedding models.
-* **RAG and document chat:** Visitor-scoped knowledge retrieval, persistent
-  conversation context, and authenticated web-page ingestion.
-* **Nearby place discovery:** Optional browser geolocation, bilingual
-  recommendations based on nearby place categories, radius-aware PostGIS
-  search, and name-focused full-text matching.
-* **Hybrid nearby search:** Exact place-name matches are returned separately
-  from vector-based `similar_places` recommendations; similar places never
-  replace or inflate the requested exact-match count.
-* **Background place enrichment:** Dagster searches for missing nearby results
-  and enriches discovered places with grounded web context and place knowledge.
-  Redis/SSE notifies the browser as soon as discovery commits places.
-* **FastAPI backend and Redis state:** Async API routes, per-visitor rate
-  limiting, five-minute duplicate-request response caching, and cache
-  invalidation when places or visitor knowledge change.
-* **Custom personas and touchpoints:** Context-aware conversations across
-  profiles, roles, and channels.
-* **Durable chat sessions:** Each web chat has a unique `chat_session_id` that
-  isolates history and conversational context across simultaneous users and
-  simultaneous chats for the same visitor. The UI keeps 20 recent sessions and
-  the server exposes them through `/_leoai/chat-sessions`.
-* **Prebuilt frontend demos:** Localized Jinja2 interfaces and embeddable chat
-  examples.
-* **Visitor identity and context:** Redis-backed visitor profiles, touchpoints,
-  selected places, duplicate-request caching, and rolling-window rate limits.
-* **Web and page chat:** Authenticated URL ingestion, source replacement,
-  visitor-scoped knowledge retrieval, and a dedicated document-chat mode.
-* **Optional Google sign-in and Keycloak:** Google Identity Services One Tap
-  profile login and Keycloak-protected admin pages.
+| | Public Visitor Chatbot | Enterprise Knowledge Hub Chatbot |
+| --- | --- | --- |
+| **Audience** | Anonymous or signed-in visitors, customers, and QR users | Employees, executives, and administrators in an organization |
+| **Entry points** | Website widget, QR touchpoint, Facebook Messenger, Zalo OA | Authenticated `/admin` enterprise chat workspace and tenant APIs |
+| **Context** | Browser location, QR/web touchpoint, visitor profile, selected place, conversation history | Tenant identity, executive role, selected approved sources, structured business records |
+| **Knowledge boundary** | Visitor-scoped pages and public place/document knowledge | Approved internal documents and tenant-owned operational/executive data |
+| **Typical questions** | “What is nearby?”, “Which places match?”, “Answer from this page” | “Which projects are still available?”, “Summarize KPI risk”, “Compare investment scenarios” |
+| **Answer grounding** | Retrieved visitor/public evidence plus place and context data | Evidence references from approved knowledge chunks and current tenant records |
+| **Authentication** | Optional Google profile; visitor ID and rate limiting | Keycloak in deployment or the repository's development admin identity |
+
+### Public visitor chatbot
+
+Visitors can start in the normal website experience, scan a QR touchpoint, or
+allow browser geolocation. QR context tells LeoBot which page, place, or
+campaign the visitor came from. Geolocation enables radius-aware PostGIS
+nearby-place search with separate exact-name matches and vector similarity
+recommendations. A document-chat mode can answer from visitor-scoped ingested
+web pages.
+
+The public workflow includes durable visitor chat sessions, selected-place
+follow-ups, response caching, Redis rate limiting, optional Google sign-in,
+and asynchronous Dagster enrichment when nearby data is incomplete.
+
+### Enterprise Knowledge Hub chatbot
+
+The enterprise experience runs inside the authenticated admin workspace and is
+backed by `EnterpriseChatService`. An organization can upload and govern
+internal knowledge sources, process them into searchable chunks, select which
+approved documents a question may use, and query tenant-scoped records such as
+projects, units, investment opportunities, customer profiles, legal entities,
+and KPIs.
+
+Enterprise answers are role-aware and evidence-oriented. The API enforces
+tenant, role, and view permissions; source and record evidence is returned with
+the answer. Users can choose curated executive questions and maintain pinned
+or expanded question preferences.
+
+---
+
+## 🚀 Platform Features
+
+* **Two isolated chatbot products:** public visitor/location workflows and
+  authenticated enterprise knowledge workflows.
+* **Multi-channel public delivery:** Website chat, Facebook Messenger, and
+  Zalo OA.
+* **Provider-configurable AI:** Google Gemini, OpenAI, or OpenRouter for chat,
+  reasoning, and embeddings.
+* **RAG on two knowledge scopes:** visitor/document knowledge and tenant-owned
+  approved Knowledge Hub sources.
+* **QR and geolocation context:** QR web touchpoints, browser coordinates,
+  nearby-place selection, and durable visitor sessions.
+* **Enterprise governance:** Keycloak/development authentication, tenant and
+  role permissions, approved knowledge sources, upload/ingestion status, and
+  evidence references.
+* **PostgreSQL/PostGIS:** Structured tenant data, chat history, embeddings,
+  touchpoints, and nearby-place search.
+* **Redis resilience:** Visitor state, rate limiting, cached chat responses,
+  enterprise chat caching, and readiness events.
+* **Background processing:** Dagster jobs for place discovery/enrichment and
+  knowledge ingestion.
+* **Reusable email utility:** Handlebars templates, Pydantic contexts, SMTP,
+  plain-text fallback, and attachments.
 
 ---
 
 ## 🧠 Architecture Overview
 
-The FastAPI routers expose the web, webhook, and knowledge-ingestion APIs.
+The FastAPI routers expose the public chat, webhook, knowledge-ingestion,
+survey, and authenticated tenant APIs.
 [`leoai/chat/agent.py`](leoai/chat/agent.py) coordinates document chat,
 nearby-place search, place selection, and standard conversation workflows;
 [`leoai/ai/client.py`](leoai/ai/client.py) selects the configured AI and embedding
 providers. PostgreSQL/PostGIS stores touchpoints, places, and visitor knowledge,
 while Redis stores visitor state and enforces message rate limits.
 
-Each chat exchange is keyed by tenant, visitor, and `chat_session_id`.
-PostgreSQL stores chat-session metadata in `chat_sessions`, messages in
+The organization workflow is separate. Admin authentication creates a
+`TenantIdentity`; tenant routers enforce role and view permissions before
+`TenantKnowledgeService` or `EnterpriseChatService` accesses organization
+records and approved knowledge. `EnterpriseChatService` combines structured
+analytics, vector retrieval, specialist-agent routing, selected sources, and
+evidence references without crossing tenant boundaries.
+
+Public chat exchanges are keyed by tenant, visitor, and `chat_session_id`.
+PostgreSQL stores public chat-session metadata in `chat_sessions`, messages in
 `chat_messages`, and rolling context in `conversational_context`. This prevents
 two browser chats, or two users, from sharing selected-place or conversation
-history state. A cache fingerprint also includes `chat_session_id`, so identical
-messages in different chats do not reuse one another's cached responses.
+history state. The public response-cache fingerprint also includes
+`chat_session_id`, so identical messages in different chats do not reuse one
+another's cached responses. Enterprise chat uses tenant-scoped response and
+question-preference caching; it does not use the public `chat_sessions` table.
 
 Nearby searches first query local place data. When the requested list is
 incomplete, the agent can submit the existing Dagster geo-places pipeline to
@@ -80,14 +140,48 @@ The web UI is split between [`leocdp.chatbot.js`](resources/js/leocdp.chatbot.js
 for chat transport and [`leocdp.agents.js`](resources/js/leocdp.agents.js) for
 localized page behavior and location-aware recommendations.
 
+## 🗂️ `leoai` Package Map
+
+`leoai` is organized by responsibility. New application code should import from
+these canonical packages rather than adding modules to the package root.
+
+| Package | Responsibility | Main entry points |
+| --- | --- | --- |
+| [`leoai/ai/`](leoai/ai) | AI provider adapters, intent classification, embeddings, and structured-output schemas | `AIClient`, `IntentDetector`, `create_provider_adapter` |
+| [`leoai/chat/`](leoai/chat) | RAG orchestration, prompt assembly, conversation context, chat models, and persistence | `RAGAgent`, `ContextManager`, `ChatDBManager` |
+| [`leoai/knowledge/`](leoai/knowledge) | Knowledge models, ingestion, document extraction, public-page fetching, and retrieval | `KnowledgeCreator`, `KnowledgeRetriever` |
+| [`leoai/places/`](leoai/places) | Nearby-place helpers, events, personalization, and external scrapers | `classify_nearby_place_intent`, `_build_recommended_actions` |
+| [`leoai/enterprise/`](leoai/enterprise) | Tenant models, repositories, access control, analytics, executive chat, and curated data | `TenantKnowledgeService`, `EnterpriseChatService` |
+| [`leoai/surveys/`](leoai/surveys) | Survey contracts, Markdown parsing, repository, and application service | `SurveyService`, `SurveyRepository` |
+| [`leoai/infrastructure/`](leoai/infrastructure) | Shared PostgreSQL and Redis/cache adapters | `get_async_pg_conn`, `ChatResponseCache` |
+| [`leoai/email/`](leoai/email) | Handlebars email rendering and asynchronous SMTP delivery | `EmailSender` |
+| [`leoai/domain/`](leoai/domain) | Weather and reporting domain helpers | `build_weather_prompt`, `generate_pie_chart` |
+
+The intended dependency direction is routers and pipelines → application
+services/orchestrators → models and repositories → infrastructure adapters.
+Package `__init__.py` files stay lightweight; callers import concrete modules so
+monkeypatch targets and initialization behavior remain explicit.
+
 ---
 
 ## 🧩 Key Components
 
-### RAGAgent
+### Public chat — `RAGAgent`
 
 Routes document chat, nearby-place lookup and enrichment, place selection, and
 standard conversation generation.
+
+### Enterprise chat — `EnterpriseChatService`
+
+Validates the authenticated tenant and executive role, routes to specialist
+domain agents, resolves relevant records, retrieves approved document evidence,
+and returns citations with the answer. It supports constrained `source_ids`,
+role-prioritized questions, and Redis-backed tenant caches.
+
+### Knowledge Hub — `TenantKnowledgeService`
+
+Owns organization knowledge-source upload, approval, ingestion, record
+management, governance, executive workspaces, and dashboard aggregation.
 
 ### Webhooks
 
@@ -401,6 +495,16 @@ FastAPI chatbot. It waits for Dagster and the chatbot health endpoint before
 reporting success. Dagster webserver and daemon logs are written under `logs/`;
 managed service PID files are kept in the ignored `.dagster-pids/` directory.
 
+After startup:
+
+* Public visitor chatbot: `http://127.0.0.1:8888/`
+* Public page/document chat: `http://127.0.0.1:8888/chat-with-docs`
+* Enterprise Knowledge Hub workspace: `http://127.0.0.1:8888/admin`
+
+The public chatbot works with browser location or a scanned QR touchpoint.
+The enterprise workspace requires a development dashboard login or configured
+Keycloak SSO and an executive role permitted to access the requested view.
+
 Both `start_app.sh` and `dev_start.sh` call the shared PostgreSQL initializer.
 On every startup it applies [`leo360_schema.sql`](sql_scripts/leo360_schema.sql)
 first, then [`geo_places_search_indexes.sql`](sql_scripts/geo_places_search_indexes.sql),
@@ -470,7 +574,7 @@ validating the Demo 1–3 records for tenant `enterprise_demo`. To backfill only
 the pending or legacy synthetic chunks without replaying the SQL seed, run
 `env/bin/python -m data_seeding.embed_real_estate_seed --tenant enterprise_demo`.
 The synthetic
-portfolio includes at least 11 records in each of the 25 seeded tables, with
+portfolio includes at least 11 records in each core seeded table, with
 linked projects, investment cases, executive briefs and sales handoffs.
 It also creates 1,000 project-linked customer profiles distributed across the
 seeded real-estate projects, with validated project metadata, buyer budgets,
@@ -497,10 +601,11 @@ Development mode:
 ./dev_start.sh
 ```
 
-`dev_start.sh` starts PostgreSQL and the chatbot and also supports optional
-Keycloak and seed-data flags. To enable background nearby-place
-enrichment in development, start the Dagster cluster separately with
-`./start_dagster.sh --cluster`.
+`dev_start.sh` starts PostgreSQL, the Dagster cluster, and the chatbot. It also
+supports optional Keycloak and seed-data flags. Use `./start_dagster.sh` by
+itself only when working on Dagster jobs without starting the FastAPI
+development server; add `--cluster` for separate webserver and daemon
+processes.
 
 Development mode with sample place data:
 
@@ -593,20 +698,35 @@ The application also exposes FastAPI's generated `/docs`, `/redoc`, and
 | `/_leoai/zalo-webhook` | POST | Receive Zalo OA events and send RAG replies | Zalo OA event payload |
 | `/_leoai/email-agent` | POST | Render and send an email through SMTP | HTTP Basic user |
 | `/_leoai/is-admin-ready` | GET | Report Keycloak initialization readiness | None |
+| `/api/v1/tenant-knowledge/overview` | GET | Read the tenant executive/Knowledge Hub overview | Authenticated organization role |
+| `/api/v1/tenant-knowledge/knowledge-sources/upload` | POST | Upload a tenant knowledge source for background ingestion | Permissioned organization role |
+| `/api/v1/tenant-knowledge/knowledge-sources/{source_id}/ingestion-status` | GET | Read knowledge ingestion state and work-run details | Permissioned organization role |
+| `/api/v1/tenant-knowledge/enterprise-chat` | POST | Ask a role-aware question over approved internal knowledge and tenant records | Authenticated organization role with `enterprise-chat` access |
+| `/api/v1/tenant-knowledge/enterprise-chat/questions` | GET | List role-prioritized executive question prompts | Authenticated organization role |
+| `/api/v1/tenant-knowledge/enterprise-chat/questions/preferences` | PUT | Save pinned or expanded enterprise question preferences | Authenticated organization role |
 | `/_leoai/sso/error` | GET | Return or render a structured SSO error | None |
 | `/_leoai/sso/login` | GET | Start Keycloak login | None |
 | `/_leoai/sso/callback` | GET | Exchange the Keycloak code and create a Redis session | Keycloak callback parameters |
 | `/_leoai/sso/me` | GET | Return the Keycloak-backed session | `sid` or bearer session |
 | `/_leoai/sso/logout` | GET | Clear the local session and redirect to Keycloak logout | Optional session |
-| `/admin` | GET | Render the admin dashboard or configuration error | Keycloak session when enabled |
+| `/admin` | GET | Render the admin dashboard or configuration error | Development admin session or Keycloak session |
 | `/`, `/_leoai` | GET | Render the main chatbot demo | None |
 | `/chat-with-docs`, `/_leoai/chat-with-docs` | GET | Render the document-chat demo | None |
 | `/_leoai/demo-chatbot-ishop` | GET | Render the iShop chatbot demo | None |
 | `/resources/*` | GET | Serve mounted frontend resources | None |
 | `/favicon.ico`, `/apple-touch-icon.png`, `/favicon-32x32.png`, `/favicon-16x16.png`, `/site.webmanifest` | GET | Serve PWA and browser assets | None |
 
-Keycloak routes are registered only when `KEYCLOAK_ENABLED=true`. With
-Keycloak disabled, `/admin` and `/_leoai/sso/login` return configuration errors.
+Keycloak SSO routes are registered only when `KEYCLOAK_ENABLED=true`. With
+Keycloak disabled, `/admin` remains usable in development when
+`LEOBOT_DEV_MODE=true` by signing in at `/admin/login`; outside development it
+returns a configuration error. `/_leoai/sso/login` is unavailable without
+Keycloak.
+
+Tenant Knowledge APIs use the same admin identity but add organization,
+executive-role, and view/action authorization. The knowledge upload and chat
+endpoints are not interchangeable with the public visitor ingestion endpoint:
+`/_leoai/update-knowledge` is visitor-scoped, while
+`/api/v1/tenant-knowledge/*` is authenticated and tenant-scoped.
 
 ### Chat request and response
 
@@ -788,7 +908,7 @@ deployment. `POST /_leoai/email-agent` expects:
 {
   "to_email": "recipient@example.com",
   "subject": "Custom Subject",
-  "template_name": "template.html",
+  "template_name": "welcome_email.hbs",
   "context": {}
 }
 ```
@@ -797,12 +917,85 @@ The response is `{"ok": true, "message": "Email sent successfully"}` on success.
 Missing recipients, SMTP failures, and unexpected processing errors are
 returned as JSON HTTP errors.
 
+The reusable Python API is `EmailSender` in [`leoai/email/`](leoai/email). It
+renders Handlebars templates with `pydantic-handlebars`, supports optional
+Pydantic context validation, and sends asynchronous MIME email through
+`aiosmtplib`. Default templates are packaged in
+[`leoai/email/templates/`](leoai/email/templates). Applications can render and
+send independently or attach local files:
+
+```python
+from leoai.email import EmailSender
+
+sender = EmailSender()
+html = sender.render(
+    "welcome_email.hbs",
+    {
+        "user_profile": {"first_name": "Alex"},
+        "user_context": {"datetime": "2026-12-11 18:00"},
+    },
+)
+await sender.send_message(
+    "alex@example.com",
+    "Welcome",
+    html,
+    attachments=["report.pdf"],
+)
+```
+
+For custom deployment templates, pass `template_dir=` to `EmailSender`.
+
 Keycloak readiness is available at `GET /_leoai/is-admin-ready`.
 When Keycloak is enabled, `/_leoai/sso/me` accepts `sid` or a bearer session,
 `/_leoai/sso/logout` clears that Redis session, and `/admin` renders the
 dashboard for a valid session. Callback, login, and logout routes use redirects
-for browser navigation. With Keycloak disabled, `/admin` and SSO login/logout
-endpoints return explicit configuration responses.
+for browser navigation. With Keycloak disabled, development mode uses `/admin/login` and Redis-backed
+development sessions; outside development mode, `/admin` and SSO login/logout
+return explicit configuration responses.
+
+### Enterprise Knowledge Hub chat
+
+Open `/admin` and choose the **LEO Enterprise Assistant** view. The workspace
+loads role-prioritized executive questions and approved Knowledge Hub sources.
+Users can ask across the organization data available to their role or select
+specific source IDs to constrain the answer to chosen documents.
+
+```json
+POST /api/v1/tenant-knowledge/enterprise-chat
+
+{
+  "question": "Which available units and investment risks should I review?",
+  "language": "en",
+  "agent_type": "auto",
+  "source_ids": ["00000000-0000-0000-0000-000000000000"]
+}
+```
+
+The response includes the selected specialist agent, answer, and evidence
+references:
+
+```json
+{
+  "tenant_id": "enterprise_demo",
+  "question": "Which available units and investment risks should I review?",
+  "agent_type": "projects_inventory",
+  "answer": "Grounded answer...",
+  "evidence": [
+    {
+      "reference": "K1",
+      "kind": "knowledge",
+      "title": "Approved project document",
+      "snippet": "Relevant approved excerpt..."
+    }
+  ],
+  "generated_at": "2026-12-11T18:00:00+07:00"
+}
+```
+
+`agent_type` supports automatic routing or an explicit supported enterprise
+agent. Leave `source_ids` empty to use the approved evidence available to that
+tenant workflow; provide IDs to scope a document-focused question. The server
+still applies tenant and role permissions after source selection.
 
 ### Nearby search response contract
 
@@ -1032,11 +1225,13 @@ RUN_DOCUMENT_DB_TESTS=1 env/bin/python -m pytest -q tests/ai/test_document_chat.
   the conversation context. If permission is denied, normal chat continues
   without location context.
 
-To extend LeoBot:
+Extension points:
 
 * Add webhook routes for new channels (Telegram, LINE, etc.)
-* Create custom response modules in `rag_agent`
-* Integrate new LLM APIs or plugins
+* Extend workflow nodes in [`leoai/chat/agent.py`](leoai/chat/agent.py)
+* Add provider adapters in [`leoai/ai/providers.py`](leoai/ai/providers.py)
+* Add feature-specific services and repositories under the matching `leoai`
+  subpackage instead of creating new root modules
 
 ---
 
@@ -1070,21 +1265,11 @@ curl -X POST http://localhost:8888/ask \
 
 ---
 
-## 🌱 Future Roadmap
-
-* [ ] Support Telegram, LINE, and WhatsApp
-* [ ] Add knowledge-graph search (PostgreSQL + pgvector)
-* [x] Geo-place readiness notifications via Redis/SSE
-* [ ] AI analytics dashboard for admins
-* [ ] Plugin SDK for external integrations
-
----
-
 ## Shell scripts
 
 | Script | Purpose |
 | --- | --- |
-| [`dev_start.sh`](dev_start.sh) | Starts PostgreSQL, optional Keycloak and seed data, and the development FastAPI server. |
+| [`dev_start.sh`](dev_start.sh) | Starts PostgreSQL, Dagster, optional Keycloak/seed data, and the development FastAPI server. |
 | [`start_app.sh`](start_app.sh) | Starts PostgreSQL, Dagster, and LeoBot as managed background services. |
 | [`stop_app.sh`](stop_app.sh) | Stops managed and legacy LeoBot and Dagster processes. |
 | [`restart_app.sh`](restart_app.sh) | Stops and restarts LeoBot and Dagster under the configured service account. |
@@ -1100,14 +1285,50 @@ curl -X POST http://localhost:8888/ask \
 
 ---
 
-## 📜 License
-
-MIT License — free to use, modify, and share.
-Attribution is appreciated but not required.
-
----
-
 ## 💡 Vision
 
 LeoBot embodies the union of **Dataism** and **AI pragmatism** — an assistant that connects people and data through natural conversation.
 It’s not just automation; it’s augmentation — amplifying human understanding through intelligent dialogue.
+
+---
+
+## 🌱 Roadmap
+
+### Production hardening
+
+- [ ] Add tenant-aware distributed quotas and cost controls for hosted AI.
+- [ ] Expand end-to-end deployment checks for PostgreSQL RLS, Keycloak claims,
+  Redis failure modes, and multi-worker operation.
+- [ ] Define retention, export, and deletion policies for enterprise and public
+  chat data.
+
+### Public visitor experience
+
+- [x] QR and geolocation touchpoints, visitor sessions, and selected-place
+  follow-ups.
+- [x] Redis/SSE notifications for geo-place discovery readiness.
+- [ ] Add Telegram, LINE, and WhatsApp channels.
+- [ ] Improve multilingual evaluation and citation coverage for document chat.
+
+### Enterprise Knowledge Hub
+
+- [x] Tenant-scoped, role-aware enterprise chat over approved knowledge and
+  structured records.
+- [x] Source governance, upload/ingestion status, evidence references, and
+  executive question preferences.
+- [ ] Add more specialist agents and cross-domain analysis.
+- [ ] Add an external connector SDK with governed refresh and lineage.
+
+### Platform
+
+- [ ] Add optional knowledge-graph retrieval alongside PostgreSQL + pgvector.
+- [ ] Publish a plugin SDK for external tools and channel integrations.
+- [ ] Add model policy/routing and observability for quality, latency, and cost.
+
+---
+
+## 📜 License
+
+This repository does not currently include a standalone `LICENSE` file. Contact
+the repository owner before redistributing, sublicensing, or using the project
+outside its current agreement.
