@@ -10,7 +10,7 @@ import logging
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
-from leoai.rag_agent import RAGAgent
+from leoai.chat.agent import RAGAgent
 from leobot_router.leobot_request_filter import (
     FilteredChatRequest,
     filter_webhook_message,

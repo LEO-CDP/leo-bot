@@ -106,7 +106,7 @@ Theo dõi `POST` knowledge route:
 
 Code anchors:
 [`leobot_router/leobot_knowledge_router.py`](../../leobot_router/leobot_knowledge_router.py),
-[`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py).
+[`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py).
 
 ---
 
@@ -188,7 +188,7 @@ Mỗi test cần trả lời: ai được phép gọi, input nào hợp lệ, si
 # Takeaways & bài tập
 
 - Auth boundary: [`main_config.py`](../../leobot_apps/main_config.py)
-- Enrichment trigger: [`leoai/rag_agent_utils.py`](../../leoai/rag_agent_utils.py)
+- Enrichment trigger: [`leoai/places/utils.py`](../../leoai/places/utils.py)
 - Background tool: [`dags_pipelines/geo_places_pipeline.py`](../../dags_pipelines/geo_places_pipeline.py)
 
 **Bài tập:** viết tool contract cho một capability mới, kèm input schema,

@@ -62,16 +62,16 @@ from dags_pipelines.geo_places_utils import (
     safe_website_url,
     text_value,
 )
-from leoai.ai_core import AIClient
-from leoai.ai_knowledge_models import (
+from leoai.ai.client import AIClient
+from leoai.knowledge.models import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_OVERLAP_TOKENS,
     KnowledgeSourceType,
     tokenized_chunk_text,
 )
-from leoai.db_utils import to_pgvector
-from leoai.geo_place_events import publish_geo_places_ready
-from leoai.rag_knowledge_manager import (
+from leoai.infrastructure.database import to_pgvector
+from leoai.places.events import publish_geo_places_ready
+from leoai.knowledge.retrieval import (
     KnowledgeFetchError,
     KnowledgeInputError,
     PublicWebPageFetcher,

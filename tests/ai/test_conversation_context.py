@@ -10,14 +10,14 @@ import asyncpg
 import numpy as np
 import pytest
 
-from leoai import rag_context_manager
-from leoai.ai_core import AIClient
-from leoai.ai_provider import GoogleAIProvider
-from leoai.db_utils import DATABASE_URL
-from leoai.rag_agent import RAGAgent
-from leoai.rag_context_manager import ContextManager
-from leoai.rag_prompt_builder import AgentOrchestrator, PLACE_FOLLOWUP_INSTRUCTIONS
-from leoai.rag_db_manager import ChatDBManager
+from leoai.chat import context as rag_context_manager
+from leoai.ai.client import AIClient
+from leoai.ai.providers import GoogleAIProvider
+from leoai.infrastructure.database import DATABASE_URL
+from leoai.chat.agent import RAGAgent
+from leoai.chat.context import ContextManager
+from leoai.chat.prompts import AgentOrchestrator, PLACE_FOLLOWUP_INSTRUCTIONS
+from leoai.chat.storage import ChatDBManager
 
 
 PLACES = [
@@ -59,7 +59,7 @@ def test_save_context_drops_orphan_profile_and_normalizes_confidence(monkeypatch
             yield connection
 
         monkeypatch.setattr(
-            "leoai.rag_db_manager.get_async_pg_conn",
+            "leoai.chat.storage.get_async_pg_conn",
             fake_connection,
         )
 
@@ -458,7 +458,7 @@ def test_postgres_selection_survives_summary_refresh(monkeypatch):
             async def connect(tenant_id=None):
                 yield conn
 
-            from leoai import rag_db_manager
+            from leoai.chat import storage as rag_db_manager
             monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
             db = ChatDBManager(SimpleNamespace(encode=lambda *args, **kwargs: np.ones(768)))
             original = {

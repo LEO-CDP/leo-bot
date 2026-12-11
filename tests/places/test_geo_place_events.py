@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from leoai import geo_place_events as events
+from leoai.places import events
 
 
 def test_publish_stores_replay_and_publishes_atomically(monkeypatch):

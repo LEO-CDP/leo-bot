@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from leoai import ai_core
-from leoai.ai_intent_detection import IntentDetector
+from leoai.ai import client as ai_core
+from leoai.ai.intent import IntentDetector
 
 
 def test_remote_embedding_model_batches_normalizes_and_orders_results(monkeypatch):

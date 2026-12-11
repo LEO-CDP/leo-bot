@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from leoai import rag_db_manager
-from leoai.rag_db_manager import ChatDBManager
+from leoai.chat import storage as rag_db_manager
+from leoai.chat.storage import ChatDBManager
 
 
 def _route_client(monkeypatch):

@@ -42,7 +42,7 @@ schema, kích thước và lỗi provider.
 
 # Provider abstraction trong repo
 
-`leoai/ai_core.py` chọn provider từ environment:
+`leoai/ai/client.py` chọn provider từ environment:
 
 ```text
 AI_PROVIDER = google | openai | openrouter
@@ -133,8 +133,8 @@ Quan sát:
 3. test nào chứng minh failure không đi vào business logic?
 
 Code anchors:
-[`leoai/ai_core.py`](../../leoai/ai_core.py),
-[`leoai/ai_data_schema.py`](../../leoai/ai_data_schema.py).
+[`leoai/ai/client.py`](../../leoai/ai/client.py),
+[`leoai/ai/schemas.py`](../../leoai/ai/schemas.py).
 
 ---
 
@@ -231,8 +231,8 @@ business logic.
 
 # Takeaways & bài tập
 
-- Provider adapter: [`leoai/ai_core.py`](../../leoai/ai_core.py)
-- Schema/domain: [`leoai/ai_data_schema.py`](../../leoai/ai_data_schema.py)
+- Provider adapter: [`leoai/ai/client.py`](../../leoai/ai/client.py)
+- Schema/domain: [`leoai/ai/schemas.py`](../../leoai/ai/schemas.py)
 - Regression: [`tests/ai/test_ai_core.py`](../../tests/ai/test_ai_core.py)
 
 **Bài tập:** viết một test cho provider error hoặc timeout, xác định rõ

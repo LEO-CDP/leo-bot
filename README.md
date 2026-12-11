@@ -55,9 +55,9 @@ LeoBot uses the configured AI provider for natural, context-aware responses.
 ## 🧠 Architecture Overview
 
 The FastAPI routers expose the web, webhook, and knowledge-ingestion APIs.
-[`leoai/rag_agent.py`](leoai/rag_agent.py) coordinates document chat,
+[`leoai/chat/agent.py`](leoai/chat/agent.py) coordinates document chat,
 nearby-place search, place selection, and standard conversation workflows;
-[`leoai/ai_core.py`](leoai/ai_core.py) selects the configured AI and embedding
+[`leoai/ai/client.py`](leoai/ai/client.py) selects the configured AI and embedding
 providers. PostgreSQL/PostGIS stores touchpoints, places, and visitor knowledge,
 while Redis stores visitor state and enforces message rate limits.
 

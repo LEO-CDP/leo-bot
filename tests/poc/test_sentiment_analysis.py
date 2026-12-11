@@ -5,7 +5,7 @@ try:
 except ImportError:
     import _bootstrap
 
-from leoai.ai_core import AIClient
+from leoai.ai.client import AIClient
 
 
 def main() -> None:

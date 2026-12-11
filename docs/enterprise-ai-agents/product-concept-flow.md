@@ -178,7 +178,7 @@ Demo dashboard hiện chỉ triển khai 3 role/preset:
 | Các vai trò còn lại | Chưa có | Chưa có | Phạm vi enterprise mục tiêu; phải mở rộng RBAC, UI, seed và test |
 
 Các role demo hiện được chuẩn hóa trong
-`leoai/dashboard_auth.py` và `leoai/tenant_knowledge_models.py`. Hệ thống phân
+`leoai/enterprise/auth.py` và `leoai/enterprise/models.py`. Hệ thống phân
 quyền UI/API hiện sử dụng `view` và `manage` theo thực thể như enterprise chat,
 executive brief, investment pipeline, project, unit, opportunity, KPI,
 knowledge source, customer profile, survey, audit log và user management.

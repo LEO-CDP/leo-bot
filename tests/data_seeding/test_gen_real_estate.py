@@ -8,7 +8,7 @@ from data_seeding import gen_real_estate
 
 def test_seed_covers_every_enterprise_agent_data_entity():
     catalog = json.loads(
-        Path("leoai/agent_base_data/entity_sql_queries.json").read_text(
+        Path("leoai/enterprise/data/entity_sql_queries.json").read_text(
             encoding="utf-8"
         )
     )

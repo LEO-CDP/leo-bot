@@ -9,8 +9,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 
-from leoai.db_utils import DEFAULT_TENANT_ID
-from leoai.survey_models import (
+from leoai.infrastructure.database import DEFAULT_TENANT_ID
+from leoai.surveys.models import (
     SurveyCreateRequest,
     SurveyDetail,
     SurveyListResponse,
@@ -23,16 +23,16 @@ from leoai.survey_models import (
     SurveySubmissionResponse,
     SurveyUpdateRequest,
 )
-from leoai.survey_service import SurveyService
-from leoai.survey_parser import SurveyParseError, parse_survey_markdown
-from leoai.tenant_knowledge_errors import (
+from leoai.surveys.service import SurveyService
+from leoai.surveys.parser import SurveyParseError, parse_survey_markdown
+from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
     TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
 )
-from leoai.tenant_knowledge_models import TenantIdentity
+from leoai.enterprise.models import TenantIdentity
 from leobot_router.leobot_tenant_knowledge_router import (
     _identity,
     _require_view_access,

@@ -8,8 +8,8 @@ import pytest
 
 from dags_pipelines import knowledge_ingestion_pipeline as pipeline
 from dags_pipelines.knowledge_ingestion_pipeline import KnowledgeIngestionConfig
-from leoai import knowledge_ingestion_events as events
-from leoai.knowledge_document_utils import (
+from leoai.knowledge.ingestion import events
+from leoai.knowledge.documents import (
     MAX_KNOWLEDGE_UPLOAD_BYTES,
     validate_uploaded_document_metadata,
 )

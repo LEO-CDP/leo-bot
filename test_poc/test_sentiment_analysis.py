@@ -2,7 +2,7 @@ try:
     from . import _bootstrap
 except ImportError:
     import _bootstrap
-from leoai.ai_core import AIClient
+from leoai.ai.client import AIClient
 
 text_vi = "iPhone 15 chả có gì mới, Apple Watch vẫn chán như mọi khi"
 

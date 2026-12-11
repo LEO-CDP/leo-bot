@@ -19,10 +19,10 @@ from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from redis.exceptions import RedisError
-from leoai.geo_place_events import wait_for_geo_places_ready
-from leoai.chat_response_cache import ChatResponseCache
-from leoai.ai_intent_detection import IntentDetector, IntentType, RequestContext
-from leoai.leo_datamodel import (
+from leoai.places.events import wait_for_geo_places_ready
+from leoai.infrastructure.cache.chat import ChatResponseCache
+from leoai.ai.intent import IntentDetector, IntentType, RequestContext
+from leoai.chat.models import (
     ChatSessionUpdateRequest,
     GeolocationTouchpointRequest,
     GooglePopupCallbackRequest,
@@ -32,19 +32,19 @@ from leoai.leo_datamodel import (
     ResetTouchpointRequest,
     WebQrTouchpointRequest,
 )
-from leoai.rag_knowledge_manager import KnowledgeFetchError, KnowledgeInputError
-from leoai.leo_personalization import _build_recommended_actions
-from leoai.rag_agent import (
+from leoai.knowledge.retrieval import KnowledgeFetchError, KnowledgeInputError
+from leoai.places.personalization import _build_recommended_actions
+from leoai.chat.agent import (
     DOCUMENT_CHAT_TOUCHPOINT_ID, RAGAgent,
     nearby_result_limit,
 )
-from leoai.rag_db_manager import ChatDBManager
-from leoai.rag_agent_utils import (
+from leoai.chat.storage import ChatDBManager
+from leoai.places.utils import (
     get_geo_places_enrichment_status,
     nearby_radius_meters,
     format_nearby_places_answer,
 )
-from leoai.ai_core import is_ai_model_ready
+from leoai.ai.client import is_ai_model_ready
 
 from leobot_apps.main_config import (
     CDP_TRACKING,

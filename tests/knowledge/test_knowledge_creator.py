@@ -14,11 +14,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from leoai import rag_knowledge_manager as knowledge
-from leoai.ai_knowledge_models import KnowledgeSourceType
-from leoai.db_utils import DATABASE_URL
-from leoai.db_utils import to_pgvector, validate_embedding
-from leoai.rag_knowledge_manager import (
+from leoai.knowledge import retrieval as knowledge
+from leoai.knowledge.models import KnowledgeSourceType
+from leoai.infrastructure.database import DATABASE_URL
+from leoai.infrastructure.database import to_pgvector, validate_embedding
+from leoai.knowledge.retrieval import (
     KnowledgeCreator, KnowledgeFetchError, KnowledgeInputError,
     KnowledgeRetriever, KnowledgeUpdateResult, PublicWebPageFetcher, WebDocument,
     _WebPageParser,

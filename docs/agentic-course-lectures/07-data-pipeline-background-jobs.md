@@ -199,7 +199,7 @@ Nếu số record tăng do duplicate thay vì upsert, idempotency contract chưa
 # Takeaways & bài tập
 
 - Pipeline: [`dags_pipelines/geo_places_pipeline.py`](../../dags_pipelines/geo_places_pipeline.py)
-- Trigger: [`leoai/rag_agent_utils.py`](../../leoai/rag_agent_utils.py)
+- Trigger: [`leoai/places/utils.py`](../../leoai/places/utils.py)
 - Pipeline docs: [`dags_pipelines/README.md`](../../dags_pipelines/README.md)
 
 **Bài tập:** viết runbook một trang cho một lỗi pipeline: triệu chứng, query

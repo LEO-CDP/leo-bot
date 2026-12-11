@@ -30,7 +30,7 @@ selected from `cdp_profile2conversion` where `_from` points to one of those
 profiles.
 
 The transform ops build text summaries and request embeddings through
-`leoai.ai_core.get_embedding_model()`. Each op submits texts in batches of 64
+`leoai.ai.client.get_embedding_model()`. Each op submits texts in batches of 64
 (configurable per op). Profile records preserve the source document in
 `metadata`; transaction records preserve it in `context_data`.
 

@@ -11,8 +11,9 @@ from fastapi.testclient import TestClient
 from redis import Redis
 from redis.exceptions import ConnectionError
 
-from leoai import chat_response_cache as caching, geo_place_events
-from leoai.ai_intent_detection import IntentDetectionResult, IntentType
+from leoai.infrastructure.cache import chat as caching
+from leoai.places import events as geo_place_events
+from leoai.ai.intent import IntentDetectionResult, IntentType
 
 
 class MemoryStore:

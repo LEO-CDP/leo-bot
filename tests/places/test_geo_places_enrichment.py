@@ -11,9 +11,11 @@ from dagster import validate_run_config
 from dags_pipelines import defs
 from dags_pipelines import geo_places_pipeline as pipeline
 from dags_pipelines import geo_places_sql_code
-from leoai.ai_intent_detection import IntentDetectionResult, IntentType
-from leoai import rag_agent, rag_agent_utils, rag_db_manager
-from leoai.rag_db_manager import ChatDBManager, NearbyLocationUnavailable
+from leoai.ai.intent import IntentDetectionResult, IntentType
+from leoai.chat import agent as rag_agent
+from leoai.chat import storage as rag_db_manager
+from leoai.places import utils as rag_agent_utils
+from leoai.chat.storage import ChatDBManager, NearbyLocationUnavailable
 
 
 @pytest.fixture(autouse=True)

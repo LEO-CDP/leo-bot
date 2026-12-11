@@ -4,13 +4,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from leoai.ai_intent_detection import (
+from leoai.ai.intent import (
     IntentDetectionResult,
     IntentType,
     PurposeType,
 )
-from leoai.rag_agent import RAGAgent
-from leoai.rag_prompt_builder import (
+from leoai.chat.agent import RAGAgent
+from leoai.chat.prompts import (
     AgentOrchestrator,
     CURRENT_QUESTION_INSTRUCTIONS,
     DOCUMENT_CHAT_INSTRUCTIONS,

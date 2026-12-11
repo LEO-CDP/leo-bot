@@ -388,7 +388,7 @@ def _find_mass_schedule(response, page_text):
 def test_mass_schedule_schemas_are_accepted_by_google_genai():
     from google.genai import types
 
-    from leoai.ai_provider import google_response_schema
+    from leoai.ai.providers import google_response_schema
 
     types.Schema.model_validate(google_response_schema(MASS_SCHEMA))
     types.Schema.model_validate(google_response_schema(PlaceEnricher.SCHEMA))

@@ -2,7 +2,7 @@ import base64
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from leoai.ai_provider import (
+from leoai.ai.providers import (
     OpenAICompatibleProvider,
     create_provider_adapter,
     google_response_schema,

@@ -11,19 +11,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
-from leoai.tenant_knowledge_errors import (
+from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeValidationError,
 )
-from leoai.tenant_knowledge_models import (
+from leoai.enterprise.models import (
     GovernanceAction,
     KnowledgeSourceCreateRequest,
     KnowledgeSourceUpdateRequest,
     TenantIdentity,
     normalize_executive_role,
 )
-from leoai.tenant_knowledge_repository import TenantKnowledgeUnitOfWork
-from leoai.tenant_knowledge_service import TenantKnowledgeService
+from leoai.enterprise.repository import TenantKnowledgeUnitOfWork
+from leoai.enterprise.service import TenantKnowledgeService
 from leobot_router.leobot_admin_router import require_authenticated_admin
 from leobot_router.leobot_tenant_knowledge_router import router
 
@@ -84,15 +84,15 @@ async def test_upload_stages_pending_source_without_extraction_or_embedding(monk
     embedding = Mock(name="embedding_model")
     submit = Mock(return_value="dagster-run-1")
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.extract_uploaded_text",
+        "leoai.enterprise.service.extract_uploaded_text",
         extractor,
     )
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.stage_upload",
+        "leoai.enterprise.service.stage_upload",
         lambda *_args, **_kwargs: staged,
     )
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.trigger_knowledge_ingestion",
+        "leoai.enterprise.service.trigger_knowledge_ingestion",
         submit,
     )
 
@@ -176,7 +176,7 @@ async def test_ingestion_status_reconciles_dagster_success(monkeypatch):
             reconcile_calls.append(dagster_status)
 
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service."
+        "leoai.enterprise.service."
         "get_knowledge_ingestion_dagster_status",
         lambda _run_id: "SUCCESS",
     )
@@ -226,11 +226,11 @@ async def test_duplicate_upload_reuses_existing_source(monkeypatch):
 
     submit = Mock()
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.stage_upload",
+        "leoai.enterprise.service.stage_upload",
         lambda *_args, **_kwargs: staged,
     )
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.trigger_knowledge_ingestion",
+        "leoai.enterprise.service.trigger_knowledge_ingestion",
         submit,
     )
     service = TenantKnowledgeService(
@@ -303,11 +303,11 @@ async def test_retry_queues_same_staged_file_as_new_dagster_run(monkeypatch):
 
     submit = Mock(return_value="dagster-retry-1")
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.staged_upload_path",
+        "leoai.enterprise.service.staged_upload_path",
         lambda path: Path(path).absolute(),
     )
     monkeypatch.setattr(
-        "leoai.tenant_knowledge_service.trigger_knowledge_ingestion",
+        "leoai.enterprise.service.trigger_knowledge_ingestion",
         submit,
     )
 

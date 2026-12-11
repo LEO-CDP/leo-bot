@@ -10,7 +10,7 @@ from typing import Any, Iterable
 
 from bs4 import BeautifulSoup
 
-from leoai.rag_knowledge_manager import KnowledgeInputError, PublicWebPageFetcher
+from leoai.knowledge.retrieval import KnowledgeInputError, PublicWebPageFetcher
 
 LOGGER = logging.getLogger(__name__)
 

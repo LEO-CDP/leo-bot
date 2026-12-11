@@ -124,14 +124,14 @@ component giả định ngoài repository.
 - State graph là cách biến một conversation flow thành một hệ thống có trạng
   thái và điều kiện.
 - `IntentDetector` trong
-  [leoai/ai_intent_detection.py](../../leoai/ai_intent_detection.py) phân loại
+  [leoai/ai/intent.py](../../leoai/ai/intent.py) phân loại
   mục tiêu trước graph qua `AIClient` và schema JSON. Kết quả đầy đủ gồm
   `primary_intent`, `purpose`, secondary intents, confidence, entities và
   `needs_clarification`; channel chỉ mô tả transport. Confidence dưới 0.55
   yêu cầu clarification; đây là model estimate, chưa phải probability đã được
   hiệu chuẩn bằng một bộ dữ liệu đánh giá.
 - Đọc `ChatMessageState`, `START`, `END`, nodes và conditional edges trong
-  [leoai/rag_agent.py](../../leoai/rag_agent.py).
+  [leoai/chat/agent.py](../../leoai/chat/agent.py).
 - Routing thực tế của LEO Bot:
   low-confidence intent dừng ở clarification; nếu đủ rõ, result được truyền
   nguyên vẹn vào RAG graph và route document, location hoặc standard flow.
@@ -167,7 +167,7 @@ side effect và điểm kết thúc rõ ràng.
 **Thời lượng:** 60 phút  
 **Theory**
 
-- Provider-neutral interface trong [leoai/ai_core.py](../../leoai/ai_core.py).
+- Provider-neutral interface trong [leoai/ai/client.py](../../leoai/ai/client.py).
 - `AIClient`, `GeminiClient`, `generate_content()` và structured JSON output.
 - Ba provider đã được cấu hình: `google`, `openai` và `openrouter`.
 - Phân biệt chat model, reasoning model, embedding model và touchpoint
@@ -198,10 +198,10 @@ orchestration và retrieval contract.
 - Context của agent gồm current request, conversation messages, summary,
   profile, selected place và location facts.
 - `ContextManager` trong
-  [leoai/rag_context_manager.py](../../leoai/rag_context_manager.py): refresh
+  [leoai/chat/context.py](../../leoai/chat/context.py): refresh
   interval, recent turns, semantic matches và summary persistence.
 - `AgentOrchestrator` trong
-  [leoai/rag_prompt_builder.py](../../leoai/rag_prompt_builder.py): current
+  [leoai/chat/prompts.py](../../leoai/chat/prompts.py): current
   question priority, selected-place continuity và evidence boundaries.
 - Redis visitor state: name, touchpoint, profile/session data và sorted-set
   rate limiting.
@@ -228,7 +228,7 @@ không phải một chuỗi hội thoại không giới hạn.
 - `POST /_leoai/update-knowledge` trong
   [leobot_router/leobot_knowledge_router.py](../../leobot_router/leobot_knowledge_router.py).
 - `KnowledgeCreator`, `PublicWebPageFetcher` và `KnowledgeRetriever` trong
-  [leoai/rag_knowledge_manager.py](../../leoai/rag_knowledge_manager.py).
+  [leoai/knowledge/retrieval.py](../../leoai/knowledge/retrieval.py).
 - Giới hạn source: public HTTP(S), validated redirects, content type, 2 MB
   download và 100,000 ký tự extracted text.
 - `knowledge_sources` và `knowledge_chunks` trong
@@ -256,7 +256,7 @@ không phải một chuỗi hội thoại không giới hạn.
 
 - Browser geolocation tạo touchpoint; touchpoint được lưu với coordinates,
   geometry, keywords và embedding.
-- `ChatDBManager` trong [leoai/rag_db_manager.py](../../leoai/rag_db_manager.py):
+- `ChatDBManager` trong [leoai/chat/storage.py](../../leoai/chat/storage.py):
   upsert touchpoint, resolve location và `find_nearby_places()`.
 - PostGIS `ST_DWithin`, `ST_Distance`, geography indexes và nearest-first
   ordering.
@@ -450,9 +450,9 @@ PostgreSQL/pgvector/PostGIS đang có trong LEO Bot.
 **Lab / Demo**
 
 1. Trace `persona_id` từ request, message persistence và prompt construction
-   trong [leoai/leo_datamodel.py](../../leoai/leo_datamodel.py),
-   [leoai/rag_agent.py](../../leoai/rag_agent.py) và
-   [leoai/rag_prompt_builder.py](../../leoai/rag_prompt_builder.py).
+   trong [leoai/chat/models.py](../../leoai/chat/models.py),
+   [leoai/chat/agent.py](../../leoai/chat/agent.py) và
+   [leoai/chat/prompts.py](../../leoai/chat/prompts.py).
 2. Thiết kế database persona cho một use case của LEO Bot: xác định schema,
    dimensions, consent scopes, goals, evidence, states và expiring contexts.
 3. Viết SQL/query plan để lấy persona context đúng tenant, đúng user và đúng
@@ -524,11 +524,11 @@ thay vì chỉ trình bày một prompt demo.
 | Chủ đề | Source of truth |
 | --- | --- |
 | Application startup và configuration | [main_app.py](../../leobot_apps/main_app.py), [main_config.py](../../leobot_apps/main_config.py) |
-| Agent workflow | [leoai/rag_agent.py](../../leoai/rag_agent.py) |
-| AI providers và embeddings | [leoai/ai_core.py](../../leoai/ai_core.py) |
-| Context và prompt rules | [leoai/rag_context_manager.py](../../leoai/rag_context_manager.py), [leoai/rag_prompt_builder.py](../../leoai/rag_prompt_builder.py) |
-| Chat, touchpoint và nearby SQL | [leoai/rag_db_manager.py](../../leoai/rag_db_manager.py) |
-| Knowledge ingestion và retrieval | [leoai/rag_knowledge_manager.py](../../leoai/rag_knowledge_manager.py), [leobot_router/leobot_knowledge_router.py](../../leobot_router/leobot_knowledge_router.py) |
+| Agent workflow | [leoai/chat/agent.py](../../leoai/chat/agent.py) |
+| AI providers và embeddings | [leoai/ai/client.py](../../leoai/ai/client.py) |
+| Context và prompt rules | [leoai/chat/context.py](../../leoai/chat/context.py), [leoai/chat/prompts.py](../../leoai/chat/prompts.py) |
+| Chat, touchpoint và nearby SQL | [leoai/chat/storage.py](../../leoai/chat/storage.py) |
+| Knowledge ingestion và retrieval | [leoai/knowledge/retrieval.py](../../leoai/knowledge/retrieval.py), [leobot_router/leobot_knowledge_router.py](../../leobot_router/leobot_knowledge_router.py) |
 | HTTP and channel adapters | [leobot_router/](../../leobot_router/) |
 | Browser UI and transport | [resources/](../../resources/) |
 | Schema, vectors, geospatial data, tenancy | [sql_scripts/leo360_schema.sql](../../sql_scripts/leo360_schema.sql) |

@@ -7,7 +7,7 @@ try:
     from . import _bootstrap
 except ImportError:
     import _bootstrap
-from leoai.ai_core import get_embedding_model
+from leoai.ai.client import get_embedding_model
 
 # POC: manual PostgreSQL/pgvector/PostGIS experiment.
 # This file is intentionally not an automated pytest regression test.

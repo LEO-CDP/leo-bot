@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
 
-from leoai.tenant_knowledge_models import (
+from leoai.enterprise.models import (
     CustomerProfileCreateRequest,
     GovernanceAction,
     GovernanceTransitionRequest,
@@ -27,32 +27,32 @@ from leoai.tenant_knowledge_models import (
     default_executive_permissions,
     normalize_executive_permissions,
 )
-from leoai.tenant_knowledge_errors import TenantKnowledgeValidationError
-from leoai.enterprise_chat_cache import EnterpriseChatCache
-from leoai.dashboard_overview_cache import DashboardOverviewCache
-from leoai.tenant_knowledge_repository import (
+from leoai.enterprise.errors import TenantKnowledgeValidationError
+from leoai.enterprise.cache import EnterpriseChatCache
+from leoai.enterprise.overview_cache import DashboardOverviewCache
+from leoai.enterprise.repository import (
     RESOURCE_CATALOG,
     ResourceQueryBuilder,
     TenantKnowledgeRepository,
     async_database_url,
 )
-from leoai.tenant_knowledge_service import (
+from leoai.enterprise.service import (
     EnterpriseChatService,
     TenantKnowledgeService,
 )
-from leoai.agent_base_data.executive_questions import (
+from leoai.enterprise.data.executive_questions import (
     DATA_PATH,
     ExecutiveQuestionDocument,
     load_executive_question_data,
 )
-from leoai.agent_base_data.enterprise_chat import (
+from leoai.enterprise.data.enterprise_chat import (
     DATA_PATH as ENTERPRISE_CHAT_DATA_PATH,
     ENTERPRISE_AGENT_CONFIG,
     ENTERPRISE_CHAT_SYSTEM_INSTRUCTION,
     load_enterprise_chat_data,
 )
-from leoai.agent_base_data.enterprise_data_query import EnterpriseDataQuery
-from leoai.agent_base_data.entity_sql_queries import (
+from leoai.enterprise.data.enterprise_data_query import EnterpriseDataQuery
+from leoai.enterprise.data.entity_sql_queries import (
     DATA_PATH as ENTITY_SQL_QUERY_DATA_PATH,
     EntitySqlQueryDocument,
     load_entity_sql_query_data,
@@ -2412,7 +2412,7 @@ def test_unit_update_accepts_frontend_version_alias():
 
 
 def test_customer_profile_patch_ignores_identifier_and_rejects_tenant():
-    from leoai.tenant_knowledge_models import CustomerProfileUpdateRequest
+    from leoai.enterprise.models import CustomerProfileUpdateRequest
 
     payload = CustomerProfileUpdateRequest.model_validate(
         {

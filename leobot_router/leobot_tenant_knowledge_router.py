@@ -18,8 +18,8 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from redis.exceptions import RedisError
 
-from leoai.chat_response_cache import ChatResponseCache
-from leoai.tenant_knowledge_models import (
+from leoai.infrastructure.cache.chat import ChatResponseCache
+from leoai.enterprise.models import (
     CustomerProfileDetail,
     CustomerProfileDeleteRequest,
     CustomerProfileCreateRequest,
@@ -46,19 +46,19 @@ from leoai.tenant_knowledge_models import (
     identity_can_access,
     normalize_executive_role,
 )
-from leoai.tenant_knowledge_errors import (
+from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
     TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
 )
-from leoai.tenant_knowledge_service import EnterpriseChatService, TenantKnowledgeService
-from leoai.knowledge_document_utils import MAX_KNOWLEDGE_UPLOAD_BYTES
-from leoai.knowledge_ingestion_dagster import (
+from leoai.enterprise.service import EnterpriseChatService, TenantKnowledgeService
+from leoai.knowledge.documents import MAX_KNOWLEDGE_UPLOAD_BYTES
+from leoai.knowledge.ingestion.dagster import (
     get_knowledge_ingestion_dagster_status,
 )
-from leoai.knowledge_ingestion_events import (
+from leoai.knowledge.ingestion.events import (
     knowledge_ingestion_source_event_key,
     decode_knowledge_ingestion_event,
     subscribe_knowledge_ingestion_events,

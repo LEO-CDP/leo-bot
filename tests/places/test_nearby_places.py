@@ -16,18 +16,18 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from leoai import rag_db_manager
-from leoai import rag_agent as rag_agent_module
-from leoai.db_utils import DATABASE_URL
-from leoai.leo_datamodel import Message
-from leoai.rag_agent import (
+from leoai.chat import agent as rag_agent_module
+from leoai.chat import storage as rag_db_manager
+from leoai.infrastructure.database import DATABASE_URL
+from leoai.chat.models import Message
+from leoai.chat.agent import (
     RAGAgent,
     format_nearby_places_answer,
     is_nearby_place_question,
     nearby_place_terms,
     nearby_result_limit,
 )
-from leoai.rag_db_manager import ChatDBManager, NearbyLocationUnavailable
+from leoai.chat.storage import ChatDBManager, NearbyLocationUnavailable
 
 
 @pytest.fixture(autouse=True)
@@ -985,7 +985,7 @@ def test_mien_name_matches_and_similar_suggestions_have_independent_api_keys(
 
 
 def test_handle_chat_returns_queued_enrichment_notice_for_no_data(route_client, monkeypatch):
-    from leoai import rag_agent
+    from leoai.chat import agent as rag_agent
     from leobot_router import leobot_main_router as routes
 
     client, agent = route_client
@@ -1196,7 +1196,7 @@ def test_redis_readiness_does_not_wait_for_slow_dagster_status(monkeypatch):
 
 
 def test_unaccented_noodle_question_queues_dagster_enrichment(route_client, monkeypatch):
-    from leoai import rag_agent
+    from leoai.chat import agent as rag_agent
 
     client, agent = route_client
     agent.db.find_nearby_places.return_value = []
@@ -1352,7 +1352,7 @@ def test_real_postgis_filters_orders_and_returns_requested_counts(monkeypatch):
 def test_count_and_radius_come_from_request_text_not_ai_defaults(
     question, expected_count, expected_meters,
 ):
-    from leoai.rag_agent_utils import nearby_radius_meters
+    from leoai.places.utils import nearby_radius_meters
 
     assert nearby_result_limit(question, intent_limit=3) == expected_count
     assert nearby_radius_meters(question, 1_000) == expected_meters

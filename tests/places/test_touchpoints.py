@@ -1,8 +1,8 @@
 import numpy as np
 
-from leoai.ai_core import get_embedding_model, get_touchpoint_embedding_model
-from leoai.leo_datamodel import GeolocationTouchpointRequest
-from leoai.rag_db_manager import build_touchpoint_embedding_text
+from leoai.ai.client import get_embedding_model, get_touchpoint_embedding_model
+from leoai.chat.models import GeolocationTouchpointRequest
+from leoai.chat.storage import build_touchpoint_embedding_text
 
 
 def test_touchpoint_embedding_configuration_is_separate_from_chat_embeddings():

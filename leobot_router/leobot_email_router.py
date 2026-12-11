@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from leoai.email import EmailDeliveryError, EmailSender, EmailTemplateError
-from leoai.rag_context_utils import get_base_context
+from leoai.chat.context_utils import get_base_context
 from leobot_apps.main_config import get_current_user
 
 logger = logging.getLogger("leobot-email")

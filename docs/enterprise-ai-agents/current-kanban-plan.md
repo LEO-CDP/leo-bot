@@ -151,20 +151,20 @@ Một card chỉ được chuyển `Done` khi có đủ:
 
 | ID | Năng lực hiện tại | Bằng chứng | Giới hạn cần nhớ |
 |---|---|---|---|
-| CUR-01 | Web chatbot qua FastAPI, giữ session/chat, Google sign-in tuỳ chọn | `leobot_router/leobot_main_router.py`, `leoai/rag_agent.py` | Cần production auth/session hardening |
-| CUR-02 | RAG theo tài liệu, vector 768 chiều, pgvector, citation/evidence và lịch sử hội thoại | `leoai/rag_knowledge_manager.py`, `leoai/rag_prompt_builder.py` | Client không yêu cầu giữ lịch sử mặc định; cần retention/config |
-| CUR-03 | AI provider có thể cấu hình: Google, OpenAI, OpenRouter | `leoai/ai_provider.py`, `leoai/ai_core.py` | Chưa có routing/cost policy theo agent hoặc tenant |
-| CUR-04 | Hỗ trợ tìm kiếm địa điểm/hybrid search, PostGIS và geospatial enrichment | `leoai/rag_db_manager.py`, `dags_pipelines/geo_places_pipeline.py` | Là năng lực bổ sung, không thay cho domain data bất động sản |
+| CUR-01 | Web chatbot qua FastAPI, giữ session/chat, Google sign-in tuỳ chọn | `leobot_router/leobot_main_router.py`, `leoai/chat/agent.py` | Cần production auth/session hardening |
+| CUR-02 | RAG theo tài liệu, vector 768 chiều, pgvector, citation/evidence và lịch sử hội thoại | `leoai/knowledge/retrieval.py`, `leoai/chat/prompts.py` | Client không yêu cầu giữ lịch sử mặc định; cần retention/config |
+| CUR-03 | AI provider có thể cấu hình: Google, OpenAI, OpenRouter | `leoai/ai/providers.py`, `leoai/ai/client.py` | Chưa có routing/cost policy theo agent hoặc tenant |
+| CUR-04 | Hỗ trợ tìm kiếm địa điểm/hybrid search, PostGIS và geospatial enrichment | `leoai/chat/storage.py`, `dags_pipelines/geo_places_pipeline.py` | Là năng lực bổ sung, không thay cho domain data bất động sản |
 | CUR-05 | Website, Facebook Messenger, Zalo OA, email endpoint và webhook processor dùng chung | `leobot_router/`, `leobot_router/common/webhook_processor.py` | Chưa được audit đầy đủ cho webhook production |
-| CUR-06 | Ingest PDF, DOCX, XLSX, PPTX, MD, TXT; tách text/chunk/embed; background job qua Dagster; retry và SSE trạng thái | `leoai/knowledge_document_utils.py`, `leoai/tenant_knowledge_service.py`, `dags_pipelines/knowledge_ingestion_pipeline.py` | Chưa OCR scan/ảnh và chưa chứng minh throughput yêu cầu |
-| CUR-07 | Quản trị tài liệu: pending/processing/active/failed, visibility, approval, version/effective date, checksum, review/audit | `leobot_router/leobot_tenant_knowledge_router.py`, `leoai/tenant_knowledge_service.py` | Resource-grant sâu chưa được triển khai |
-| CUR-08 | Enterprise dashboard quản lý legal entity, project, unit, investment opportunity, KPI, knowledge source và customer profile | `resources/templates/admin/`, `leoai/tenant_knowledge_repository.py` | Cần UAT dữ liệu thật và quy trình nghiệp vụ |
-| CUR-09 | Executive workspace: overview, investment pipeline, project performance, executive brief và opportunity detail | `leoai/tenant_knowledge_service.py`, `resources/templates/admin/views/executive.html` | Số liệu demo/seed không phải integration chứng minh |
-| CUR-10 | Enterprise Chat với tenant scope, specialist-agent classification, entity resolution, question catalog, structured analytics và evidence | `leoai/agent_base_data/`, `leoai/enterprise_entity_resolver.py`, `EnterpriseChatService` | Không thay cho kết nối source system thật |
-| CUR-11 | 12 product roles và permission matrix `view/manage`; Keycloak SSO hoặc local demo auth; Redis session | `leoai/dashboard_auth.py`, `leobot_router/leobot_admin_router.py`, `leoai/tenant_knowledge_models.py` | MFA, HR sync, access grant theo project/entity vẫn thiếu |
-| CUR-12 | Tenant transaction đặt `SET LOCAL app.tenant_id`; schema có RLS/FORCE RLS và tenant key ở domain table | `leoai/tenant_knowledge_repository.py`, `sql_scripts/leo360_schema.sql` | Phải test bằng app role non-superuser; chưa chứng minh production isolation |
-| CUR-13 | Survey/assessment management: Markdown parser, draft/publish/archive/version, public session/submission, responses, analytics, raw Markdown | `leoai/survey_parser.py`, `leoai/survey_service.py`, `leoai/survey_repository.py`, `resources/js/admin/survey/management.js` | Cần abuse/retention/consent review khi dùng public production |
-| CUR-14 | Redis cache và rate limiting cho chat/survey; tenant-aware cache invalidation | `leoai/chat_response_cache.py`, `leoai/enterprise_chat_cache.py`, `leobot_router/leobot_survey_router.py` | Distributed limit và quota chi phí chưa hoàn chỉnh |
+| CUR-06 | Ingest PDF, DOCX, XLSX, PPTX, MD, TXT; tách text/chunk/embed; background job qua Dagster; retry và SSE trạng thái | `leoai/knowledge/documents.py`, `leoai/enterprise/service.py`, `dags_pipelines/knowledge_ingestion_pipeline.py` | Chưa OCR scan/ảnh và chưa chứng minh throughput yêu cầu |
+| CUR-07 | Quản trị tài liệu: pending/processing/active/failed, visibility, approval, version/effective date, checksum, review/audit | `leobot_router/leobot_tenant_knowledge_router.py`, `leoai/enterprise/service.py` | Resource-grant sâu chưa được triển khai |
+| CUR-08 | Enterprise dashboard quản lý legal entity, project, unit, investment opportunity, KPI, knowledge source và customer profile | `resources/templates/admin/`, `leoai/enterprise/repository.py` | Cần UAT dữ liệu thật và quy trình nghiệp vụ |
+| CUR-09 | Executive workspace: overview, investment pipeline, project performance, executive brief và opportunity detail | `leoai/enterprise/service.py`, `resources/templates/admin/views/executive.html` | Số liệu demo/seed không phải integration chứng minh |
+| CUR-10 | Enterprise Chat với tenant scope, specialist-agent classification, entity resolution, question catalog, structured analytics và evidence | `leoai/enterprise/data/`, `leoai/enterprise/resolver.py`, `EnterpriseChatService` | Không thay cho kết nối source system thật |
+| CUR-11 | 12 product roles và permission matrix `view/manage`; Keycloak SSO hoặc local demo auth; Redis session | `leoai/enterprise/auth.py`, `leobot_router/leobot_admin_router.py`, `leoai/enterprise/models.py` | MFA, HR sync, access grant theo project/entity vẫn thiếu |
+| CUR-12 | Tenant transaction đặt `SET LOCAL app.tenant_id`; schema có RLS/FORCE RLS và tenant key ở domain table | `leoai/enterprise/repository.py`, `sql_scripts/leo360_schema.sql` | Phải test bằng app role non-superuser; chưa chứng minh production isolation |
+| CUR-13 | Survey/assessment management: Markdown parser, draft/publish/archive/version, public session/submission, responses, analytics, raw Markdown | `leoai/surveys/parser.py`, `leoai/surveys/service.py`, `leoai/surveys/repository.py`, `resources/js/admin/survey/management.js` | Cần abuse/retention/consent review khi dùng public production |
+| CUR-14 | Redis cache và rate limiting cho chat/survey; tenant-aware cache invalidation | `leoai/infrastructure/cache/chat.py`, `leoai/enterprise/cache.py`, `leobot_router/leobot_survey_router.py` | Distributed limit và quota chi phí chưa hoàn chỉnh |
 | CUR-15 | Test tập trung cho RAG, tenant knowledge, survey, auth, geospatial, knowledge ingestion, webhook và provider | `tests/` | Tập test chưa bao phủ toàn bộ production NFR/E2E/browser |
 
 ### 3.2 REVIEW / VERIFY — có nền móng, chưa đạt production acceptance
@@ -382,7 +382,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 - **Labels:** `security`, `configuration`, `backend`
 - **Dependencies:** None
 - **Tech notes:** change `leobot_apps/main_app.py` CORS, `main_config.py` auth
-  defaults and `leoai/db_utils.py` DSN fallback. Use explicit environment profiles
+  defaults and `leoai/infrastructure/database.py` DSN fallback. Use explicit environment profiles
   and secret references; do not introduce a second configuration mechanism.
 - **Tasks:**
   - [ ] Define development, staging and production profiles.
@@ -462,7 +462,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 - **Labels:** `privacy`, `ai`, `security`, `on-prem`
 - **Dependencies:** SEC-03, BLK-02, BLK-06
 - **Tech notes:** place the data-boundary policy before provider adapters in
-  `leoai/ai_provider.py`. Original uploads and database facts stay on-premise;
+  `leoai/ai/providers.py`. Original uploads and database facts stay on-premise;
   provider requests must carry the minimum authorized question/evidence and a
   data classification decision.
 - **Tasks:**

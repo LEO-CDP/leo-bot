@@ -93,7 +93,7 @@ thiếu `user_context`, `ContextManager` giữ context cũ và log warning.
 4. Sửa timestamp để ép refresh.
 5. Quan sát recent turns và semantic matches được gộp, deduplicate theo hash.
 
-Code: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py).
+Code: [`leoai/chat/context.py`](../../leoai/chat/context.py).
 
 ---
 
@@ -177,8 +177,8 @@ bị phá vỡ dù câu trả lời nghe hợp lý.
 
 # Takeaways & bài tập
 
-- Memory owner: [`leoai/rag_context_manager.py`](../../leoai/rag_context_manager.py)
-- Persistence owner: [`leoai/rag_db_manager.py`](../../leoai/rag_db_manager.py)
+- Memory owner: [`leoai/chat/context.py`](../../leoai/chat/context.py)
+- Persistence owner: [`leoai/chat/storage.py`](../../leoai/chat/storage.py)
 - Test: [`tests/ai/test_conversation_context.py`](../../tests/ai/test_conversation_context.py)
 
 **Bài tập:** viết một context policy cho use case mới: nguồn nào được phép

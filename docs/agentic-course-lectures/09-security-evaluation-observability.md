@@ -99,7 +99,7 @@ thêm expected dataset.
 
 Code:
 [`main_config.py`](../../leobot_apps/main_config.py),
-[`leoai/rag_knowledge_manager.py`](../../leoai/rag_knowledge_manager.py).
+[`leoai/knowledge/retrieval.py`](../../leoai/knowledge/retrieval.py).
 
 ---
 
@@ -120,7 +120,7 @@ ngẫu nhiên của model như bằng chứng duy nhất.
 # Takeaways & bài tập
 
 - API/rate limit: [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py)
-- Prompt safety: [`leoai/rag_prompt_builder.py`](../../leoai/rag_prompt_builder.py)
+- Prompt safety: [`leoai/chat/prompts.py`](../../leoai/chat/prompts.py)
 - Logging/config: [`main_config.py`](../../leobot_apps/main_config.py)
 
 **Bài tập:** thêm 3 test cho một feature, gồm happy path, thiếu evidence và

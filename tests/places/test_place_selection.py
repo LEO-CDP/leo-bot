@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from leoai.rag_agent import (
+from leoai.chat.agent import (
     format_place_picker,
     format_place_selection_confirmation,
     format_nearby_places_answer,

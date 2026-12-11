@@ -4,11 +4,11 @@
 
 # Overview
 
-[`leoai/rag_agent.py`](../leoai/rag_agent.py) coordinates the retrieval-augmented
+[`leoai/chat/agent.py`](../leoai/chat/agent.py) coordinates the retrieval-augmented
 chat flow used by LeoBot. Intent detection lives in
-[`leoai/ai_intent_detection.py`](../leoai/ai_intent_detection.py); parsing,
+[`leoai/ai/intent.py`](../leoai/ai/intent.py); parsing,
 response-formatting, and enrichment submission helpers live in
-[`leoai/rag_agent_utils.py`](../leoai/rag_agent_utils.py). Together, the
+[`leoai/places/utils.py`](../leoai/places/utils.py). Together, the
 modules support three user-facing paths:
 
 1. **Document chat** is selected by `IntentDetector` from the message and
@@ -31,7 +31,7 @@ being routed to a specialized handler.
 
 # Answer instruction contracts
 
-[`leoai/rag_prompt_builder.py`](../leoai/rag_prompt_builder.py) supplies the
+[`leoai/chat/prompts.py`](../leoai/chat/prompts.py) supplies the
 following instructions in both the generated prompt and the system instruction:
 
 - `CURRENT_QUESTION_INSTRUCTIONS` prioritizes the current request, including
@@ -53,7 +53,7 @@ evidence that a model will always comply.
 
 # Module responsibilities
 
-## `leoai.rag_agent_utils`
+## `leoai.places.utils`
 
 This module has no agent state or direct database writes. It provides:
 
@@ -74,10 +74,10 @@ common unaccented input such as `gần toi` still enters nearby classification.
 The AI intent prompt interprets `quán mì/mỳ` as noodle places rather than a
 generic request for religious locations or restaurants.
 
-The helpers are imported into `rag_agent.py`, so existing imports such as
-`from leoai.rag_agent import nearby_result_limit` remain compatible.
+The helpers are imported by `leoai.chat.agent` and should be imported directly
+from `leoai.places.utils` by other callers.
 
-## `leoai.rag_agent`
+## `leoai.chat.agent`
 
 This module owns the `ChatMessageState` workflow state and the `RAGAgent`
 orchestrator. It coordinates the database, context manager, knowledge
@@ -90,8 +90,8 @@ Every exchange is persisted under tenant, visitor, and chat-session boundaries.
 
 # Public helpers
 
-The following helpers are implemented in `rag_agent_utils.py` and re-exported
-by `rag_agent.py` for backwards compatibility.
+The following helpers are implemented in `leoai.places.utils` and are imported
+by `leoai.chat.agent` where they are used by the workflow.
 
 ## `is_greeting_message(message)`
 

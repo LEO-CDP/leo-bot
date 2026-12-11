@@ -28,8 +28,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from leoai.dashboard_auth import executive_role_code, hash_password
-from leoai.tenant_knowledge_models import default_executive_permissions
+from leoai.enterprise.auth import executive_role_code, hash_password
+from leoai.enterprise.models import default_executive_permissions
 
 # The generated sample data must cover Demo use cases 1, 2, and 3 in
 # docs/enterprise-ai-agents/use_case_demo.md. All seeded people and
@@ -1925,10 +1925,6 @@ def portfolio_sql() -> str:
             ("selling", "suspended"),
             ("draft", "draft"),
         )[(index - 1) % 7]
-        inventory_status = (
-            "available", "hold", "reserved", "booking", "blocked",
-            "sold", "contracted", "withdrawn", "draft",
-        )[(index - 1) % 9]
         deal_status = (
             "new", "screening", "needs_input", "ready_for_review",
             "approved", "converted", "rejected", "archived",
@@ -1994,11 +1990,17 @@ def portfolio_sql() -> str:
             "reserved", "reserved", "booking", "contracted", "sold", "sold",
             "sold", "blocked", "withdrawn", "draft",
         ]
-        for unit_position in range(1, PORTFOLIO_UNITS_PER_PROJECT + 1):
+        # Keep the unit described by the public knowledge document last in the
+        # insert batch, making it the canonical inventory row for that project.
+        unit_positions = [
+            *range(2, PORTFOLIO_UNITS_PER_PROJECT + 1),
+            1,
+        ]
+        for unit_position in unit_positions:
             generated_unit_id = portfolio_unit_id(index, unit_position)
             generated_unit_code = portfolio_unit_code(index, unit_position)
             generated_status = (
-                inventory_status
+                "available"
                 if unit_position == 1
                 else unit_status_mix[
                     (unit_position * 7 + index * 3) % len(unit_status_mix)
@@ -2018,14 +2020,18 @@ def portfolio_sql() -> str:
                 if generated_type == "apartment"
                 else 92 + ((unit_position * 5) % 48)
             )
-            generated_price = round(
-                (
-                    price
-                    + (generated_area - area) * 58_000_000
-                    + ((unit_position - 1) % 24) * 12_000_000
-                )
-                / 1_000_000
-            ) * 1_000_000
+            generated_price = (
+                price
+                if unit_position == 1
+                else round(
+                    (
+                        price
+                        + (generated_area - area) * 58_000_000
+                        + ((unit_position - 1) % 24) * 12_000_000
+                    )
+                    / 1_000_000
+                ) * 1_000_000
+            )
             generated_floor = 2 + ((unit_position - 1) % 24)
             add(
                 "real_estate_units",
@@ -2391,6 +2397,7 @@ def customer_project_profiles_sql() -> str:
     ))
 
     rows: list[list[str]] = []
+    consent_rows: list[list[str]] = []
     lead_rows: list[list[str]] = []
     for index in range(1, 1001):
         project = projects[(index - 1) % len(projects)]
@@ -2537,6 +2544,26 @@ def customer_project_profiles_sql() -> str:
         ])
 
         if profile_kind in {"lead", "customer"}:
+            consent_id = stable_uuid(f"profile-sales-consent:{index:04d}")
+            consent_rows.append([
+                quote(str(consent_id)),
+                quote(TENANT_ID),
+                quote(profile_id),
+                quote(profile_id),
+                quote("interaction"),
+                quote("sales_handoff"),
+                quote("Kết nối chuyên viên tư vấn"),
+                quote(
+                    "crm_import"
+                    if profile_kind == "customer"
+                    else "webchat"
+                ),
+                quote("granted"),
+                quote("demo-privacy-v1"),
+                quote("2026-12-01T08:00:00+07:00"),
+                quote("2027-12-01T08:00:00+07:00"),
+                quote(f"demo-profile-consent-{index:04d}"),
+            ])
             lead_status = (
                 "won"
                 if profile_kind == "customer"
@@ -2560,7 +2587,7 @@ def customer_project_profiles_sql() -> str:
                 quote(str(stable_uuid(f"profile-sales-lead:{index:04d}"))),
                 quote(TENANT_ID),
                 quote(profile_id),
-                "NULL",
+                quote(profile_id),
                 "NULL",
                 quote(str(project["id"])),
                 quote(str(unit_id)),
@@ -2593,7 +2620,7 @@ def customer_project_profiles_sql() -> str:
                     else f"demo-portfolio-advisor-{project['portfolio_index']:02d}"
                 ) if assigned else "NULL",
                 quote("Sales") if assigned else "NULL",
-                "NULL",
+                quote(str(consent_id)),
                 quote("unique"),
                 "NULL",
                 quote(first_response_at) if first_response_at else "NULL",
@@ -2634,7 +2661,17 @@ def customer_project_profiles_sql() -> str:
         lead_rows,
         "ON CONFLICT (id) DO NOTHING",
     )
-    return profiles_sql + "\n" + sales_leads_sql
+    consents_sql = insert(
+        "persona_consents",
+        (
+            "id", "tenant_id", "user_id", "cdp_profile_id", "scope_type",
+            "scope_key", "purpose", "channel", "status", "notice_version",
+            "effective_at", "expires_at", "evidence_ref",
+        ),
+        consent_rows,
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return profiles_sql + "\n" + consents_sql + "\n" + sales_leads_sql
 
 
 def customer_surveys_sql() -> str:
@@ -2699,6 +2736,7 @@ def customer_surveys_sql() -> str:
     survey_rows: list[list[str]] = []
     version_rows: list[list[str]] = []
     response_rows: list[list[str]] = []
+    survey_consent_rows: list[list[str]] = []
     survey_lead_rows: list[list[str]] = []
     for survey_index, spec in enumerate(survey_specs, start=1):
         survey_id = stable_uuid(f"survey:{spec['key']}")
@@ -2809,11 +2847,29 @@ def customer_surveys_sql() -> str:
                 lead_status = ("new", "contacted", "qualified", "assigned")[
                     (response_index // 7 - 1) % 4
                 ]
+                consent_id = stable_uuid(
+                    f"survey-lead-consent:{spec['key']}:{response_index:03d}"
+                )
+                survey_consent_rows.append([
+                    quote(str(consent_id)),
+                    quote(TENANT_ID),
+                    quote(profile_id),
+                    quote(profile_id),
+                    quote("interaction"),
+                    quote("sales_handoff"),
+                    quote("Kết nối chuyên viên tư vấn"),
+                    quote("web_survey"),
+                    quote("granted"),
+                    quote("demo-privacy-v1"),
+                    submitted_at,
+                    quote("2027-11-15T08:00:00+07:00"),
+                    quote(f"demo-{response_code.lower()}-consent"),
+                ])
                 survey_lead_rows.append([
                     quote(str(stable_uuid(f"survey-lead:{spec['key']}:{response_index:03d}"))),
                     quote(TENANT_ID),
                     quote(profile_id),
-                    "NULL",
+                    quote(profile_id),
                     "NULL",
                     "NULL",
                     "NULL",
@@ -2823,11 +2879,12 @@ def customer_surveys_sql() -> str:
                     quote("Chưa xác định"),
                     "NULL",
                     quote(lead_status),
-                    quote("survey_qualified" if lead_status == "qualified" else None)
-                    if lead_status == "qualified" else "NULL",
+                    quote("survey_qualified")
+                    if lead_status == "qualified"
+                    else "NULL",
                     "NULL",
                     quote("Sales"),
-                    "NULL",
+                    quote(str(consent_id)),
                     quote("unchecked"),
                     "NULL",
                     "NULL",
@@ -2883,7 +2940,27 @@ def customer_surveys_sql() -> str:
         survey_lead_rows,
         "ON CONFLICT (id) DO NOTHING",
     )
-    return surveys + "\n" + versions + "\n" + responses + "\n" + survey_leads
+    survey_consents = insert(
+        "persona_consents",
+        (
+            "id", "tenant_id", "user_id", "cdp_profile_id", "scope_type",
+            "scope_key", "purpose", "channel", "status", "notice_version",
+            "effective_at", "expires_at", "evidence_ref",
+        ),
+        survey_consent_rows,
+        "ON CONFLICT (id) DO NOTHING",
+    )
+    return (
+        surveys
+        + "\n"
+        + versions
+        + "\n"
+        + responses
+        + "\n"
+        + survey_consents
+        + "\n"
+        + survey_leads
+    )
 
 
 def validation_sql() -> str:
@@ -3055,6 +3132,9 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM customer_surveys WHERE tenant_id = {tenant}) < 4 THEN
         RAISE EXCEPTION 'Real-estate seed requires published, archived, and draft surveys.';
+    END IF;
+    IF (SELECT count(*) FROM customer_survey_versions WHERE tenant_id = {tenant}) < 4 THEN
+        RAISE EXCEPTION 'Real-estate seed requires at least one version per survey.';
     END IF;
     IF (SELECT count(DISTINCT status) FROM customer_survey_responses WHERE tenant_id = {tenant}) < 3 THEN
         RAISE EXCEPTION 'Real-estate seed survey response coverage is incomplete.';

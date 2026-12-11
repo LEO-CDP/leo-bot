@@ -86,6 +86,7 @@ DAGSTER_MANAGER_PID_FILE="$PID_DIR/dagster-cluster.pid"
 
 mkdir -p "$LOG_DIR" "$PID_DIR" "$DAGSTER_PID_DIR"
 umask 027
+find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -delete
 
 RUN_ID="$(date '+%Y-%m-%d_%H-%M-%S')"
 START_LOG_FILE="$LOG_DIR/start-$RUN_ID.log"
@@ -186,7 +187,7 @@ DEPENDENCY_READY="$(
     >/dev/null 2>&1 && echo true || echo false
 )"
 if [[ "$DEPENDENCY_READY" != "true" ]]; then
-  log INFO "Installing missing SQLAlchemy asyncio/runtime dependencies."
+  log INFO "Installing missing SQLAlchemy asyncio/runtime dependencies..."
   "$VENV_PATH/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
 fi
 UVICORN="$VENV_PATH/bin/uvicorn"
@@ -194,7 +195,7 @@ if [[ ! -x "$UVICORN" ]]; then
   log ERROR "Uvicorn is not installed in $VENV_PATH."
   exit 1
 fi
-log INFO "Using Python $PYTHON_MINOR."
+echo "Using Python $PYTHON_MINOR."
 log INFO "Uvicorn concurrency: $WORKERS worker process(es); graceful shutdown: ${GRACEFUL_SHUTDOWN_TIMEOUT}s."
 
 log INFO "Stopping any existing managed chatbot and Dagster cluster."
@@ -227,7 +228,7 @@ process_matches() {
   [[ "$command" == *"$first_fragment"* && "$command" == *"$second_fragment"* ]]
 }
 
-log INFO "Starting Dagster cluster on port $DAGSTER_WEB_PORT."
+echo "Starting Dagster cluster on port $DAGSTER_WEB_PORT."
 nohup bash "$SCRIPT_DIR/start_dagster.sh" --cluster \
   </dev/null >>"$DAGSTER_MANAGER_LOG" 2>&1 &
 DAGSTER_MANAGER_PID=$!

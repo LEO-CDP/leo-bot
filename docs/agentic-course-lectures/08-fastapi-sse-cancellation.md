@@ -134,7 +134,7 @@ pytest tests/ai/test_document_chat.py
 
 Code anchors:
 [`leobot_router/leobot_main_router.py`](../../leobot_router/leobot_main_router.py),
-[`leoai/rag_agent_utils.py`](../../leoai/rag_agent_utils.py).
+[`leoai/places/utils.py`](../../leoai/places/utils.py).
 
 **Bài tập:** thêm test cho terminal failure hoặc client disconnect; ghi rõ
 resource nào phải được cleanup và job có bị hủy hay không.

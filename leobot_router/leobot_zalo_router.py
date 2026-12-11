@@ -4,7 +4,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from leoai.rag_agent import RAGAgent
+from leoai.chat.agent import RAGAgent
 from leobot_router.common.webhook_processor import (
     WebhookChannel,
     WebhookMessageProcessor,

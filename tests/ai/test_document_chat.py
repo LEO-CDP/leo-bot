@@ -13,13 +13,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from leoai import rag_knowledge_manager
-from leoai.db_utils import DATABASE_URL, to_pgvector
-from leoai.ai_intent_detection import IntentDetector, IntentType, RequestContext
-from leoai.rag_agent import DOCUMENT_CHAT_TOUCHPOINT_ID, RAGAgent
-from leoai.rag_context_manager import ContextManager
-from leoai.rag_knowledge_manager import KnowledgeRetriever
-from leoai.rag_prompt_builder import AgentOrchestrator, DOCUMENT_CHAT_INSTRUCTIONS
+from leoai.knowledge import retrieval as rag_knowledge_manager
+from leoai.infrastructure.database import DATABASE_URL, to_pgvector
+from leoai.ai.intent import IntentDetector, IntentType, RequestContext
+from leoai.chat.agent import DOCUMENT_CHAT_TOUCHPOINT_ID, RAGAgent
+from leoai.chat.context import ContextManager
+from leoai.knowledge.retrieval import KnowledgeRetriever
+from leoai.chat.prompts import AgentOrchestrator, DOCUMENT_CHAT_INSTRUCTIONS
 
 
 def make_document_agent():

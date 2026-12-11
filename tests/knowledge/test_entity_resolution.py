@@ -3,13 +3,13 @@ from uuid import uuid4
 
 import pytest
 
-from leoai.enterprise_entity_resolver import (
+from leoai.enterprise.resolver import (
     EnterpriseEntityResolver,
     EntityResolutionCache,
     EntityResolutionResult,
     STORE_SCRIPT,
 )
-from leoai.tenant_knowledge_service import EnterpriseChatService
+from leoai.enterprise.service import EnterpriseChatService
 from tests.knowledge.test_tenant_knowledge import tenant_identity
 
 

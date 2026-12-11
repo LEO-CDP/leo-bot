@@ -14,14 +14,14 @@ from psycopg2.extras import Json, RealDictCursor, execute_values
 from dagster import Config, ConfigurableResource, Definitions, EnvVar, OpExecutionContext, job, op
 from uuid6 import uuid7
 
-from leoai.ai_core import get_embedding_model
-from leoai.ai_knowledge_models import (
+from leoai.ai.client import get_embedding_model
+from leoai.knowledge.models import (
     KnowledgeSourceType,
     tokenized_chunk_text,
 )
-from leoai.db_utils import DEFAULT_EMBED_DIM, validate_embedding
-from leoai.knowledge_document_utils import extract_uploaded_text, read_staged_upload
-from leoai.knowledge_ingestion_events import publish_knowledge_ingestion_event
+from leoai.infrastructure.database import DEFAULT_EMBED_DIM, validate_embedding
+from leoai.knowledge.documents import extract_uploaded_text, read_staged_upload
+from leoai.knowledge.ingestion.events import publish_knowledge_ingestion_event
 
 logger = logging.getLogger(__name__)
 

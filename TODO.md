@@ -48,7 +48,7 @@ Recommended order: P0 security and data integrity → P1 correctness/reliability
 
 - [ ] **P0** Replace the wildcard CORS policy in `leobot_apps/main_app.py` with an explicit environment-configured origin allowlist. Do not combine wildcard origins with credentialed requests.
 - [ ] **P0** Remove the hard-coded `admin/password` credential fallback in `leobot_apps/main_config.py:get_current_user`; if the dependency is unused, delete it after confirming no route imports it. Authentication must fail closed when secrets are absent.
-- [ ] **P0** Remove the hard-coded database credential from `leoai/db_utils.py:DEFAULT_DATABASE_URL`; require a secret-managed DSN outside local development and fail fast on missing production configuration.
+- [ ] **P0** Remove the hard-coded database credential from `leoai/infrastructure/database.py:DEFAULT_DATABASE_URL`; require a secret-managed DSN outside local development and fail fast on missing production configuration.
 - [ ] **P0 [AUDIT]** Trace tenant identity from authenticated principal → router → service → repository → database connection for every tenant-scoped endpoint. Never accept an authoritative tenant ID from an untrusted request body/header.
 - [ ] **P0 [AUDIT]** Verify every admin, tenant-knowledge, survey-management, import/export, and enterprise-chat route has the correct authentication, role, permission, and tenant checks.
 - [ ] **P0 [AUDIT]** Verify webhook signature/token validation for Facebook and Zalo, replay protection where supported, payload size limits, and safe handling of malformed or duplicate events.
@@ -71,7 +71,7 @@ Recommended order: P0 security and data integrity → P1 correctness/reliability
 
 # 3. Database & Storage
 
-**Scope:** `leoai/db_utils.py`, `leoai/rag_db_manager.py`, tenant repository/models, `leocdp/**`, `sql_scripts/**`, PostgreSQL and Redis configuration.
+**Scope:** `leoai/infrastructure/database.py`, `leoai/chat/storage.py`, tenant repository/models, `leocdp/**`, `sql_scripts/**`, PostgreSQL and Redis configuration.
 
 - [ ] **P0 [AUDIT]** Confirm production PostgreSQL uses a dedicated non-superuser, non-`BYPASSRLS` application role. The schema comments explicitly note that RLS does not protect superusers or bypass roles.
 - [ ] **P0 [AUDIT]** Verify RLS is enabled and forced on every tenant-owned table, including newly added tables and background-worker write paths. Add a schema test that compares tenant tables to RLS policies.
@@ -297,15 +297,15 @@ These are concrete observations from the reviewed files; validate exploitability
 |---|---|---|---|
 | P0 | CORS allows all origins while credentials are enabled. | `leobot_apps/main_app.py` | Replace with explicit trusted origins and test browser behavior. |
 | P0 | A Basic Auth helper contains literal `admin` / `password` credentials. | `leobot_apps/main_config.py:get_current_user` | Remove or make secret-backed; verify whether it is referenced. |
-| P0 | A fallback PostgreSQL DSN embeds a literal username/password. | `leoai/db_utils.py` | Remove production fallback and fail closed. |
+| P0 | A fallback PostgreSQL DSN embeds a literal username/password. | `leoai/infrastructure/database.py` | Remove production fallback and fail closed. |
 | P0 | RLS schema comments explicitly warn that superuser/BYPASSRLS roles bypass isolation. | `sql_scripts/leo360_schema.sql` | Verify actual production roles and run cross-tenant tests. |
 | P1 | Keycloak helper logs an access-token prefix and raw userinfo response at debug level. | `leobot_router/leobot_admin_router.py` | Remove token/payload logging and redact identity data. |
 | P1 | Dependency declarations are broad/unpinned in multiple places; no lockfile appears in the repository tree. | `requirements.txt`, `pyproject.toml` | Lock dependencies and add automated update/security checks. |
 | P1 | The application lifespan currently logs startup/shutdown but does not visibly manage the Redis/database/provider lifecycle. | `leobot_apps/main_config.py` | Define explicit app resource lifecycle and health checks. |
 | P1 | `leobot_apps/main_workers.py` catches a worker exception, logs it, and returns; supervisor/restart semantics are not visible there. | `leobot_apps/main_workers.py` | Define restart/backoff, cancellation, and worker health policy. |
-| P2 | `RAGAgent` coordinates intent, location, context, retrieval, prompt, generation, and persistence in one large class. | `leoai/rag_agent.py` | Extract use cases with stable contracts and regression tests. |
-| P2 | Async PostgreSQL helper opens/closes a new connection per call. | `leoai/db_utils.py` | Benchmark and introduce bounded pooling where appropriate. |
-| P2 | Large frontend and tenant knowledge modules warrant responsibility and testability review. | `resources/js/admin/dashboard/app.js`, `leoai/tenant_knowledge_service.py`, `leoai/tenant_knowledge_repository.py` | Split by domain after mapping callers and contracts. |
+| P2 | `RAGAgent` coordinates intent, location, context, retrieval, prompt, generation, and persistence in one large class. | `leoai/chat/agent.py` | Extract use cases with stable contracts and regression tests. |
+| P2 | Async PostgreSQL helper opens/closes a new connection per call. | `leoai/infrastructure/database.py` | Benchmark and introduce bounded pooling where appropriate. |
+| P2 | Large frontend and tenant knowledge modules warrant responsibility and testability review. | `resources/js/admin/dashboard/app.js`, `leoai/enterprise/service.py`, `leoai/enterprise/repository.py` | Split by domain after mapping callers and contracts. |
 | P2 | Test script expects a local `env/` virtualenv and runs Python and JS tests, but CI enforcement is not established by the reviewed files. | `run_unit_tests.sh`, repository workflow inventory | Make CI reproducible and enforce required checks. |
 
 ## Repository coverage map
@@ -342,7 +342,7 @@ Binary assets, generated/demo seed data, screenshots, and course/reference docum
 
 **Source of product requirements:** `docs/enterprise-ai-agents/product-concept-flow.md`.
 
-**Implementation evidence reviewed:** `leoai/tenant_knowledge_models.py`, `leoai/dashboard_auth.py`, `leoai/dashboard_user_service.py`, `leobot_router/leobot_admin_router.py`, `leobot_router/leobot_tenant_knowledge_router.py`, `resources/js/admin/dashboard/config.js`, and role/authentication tests.
+**Implementation evidence reviewed:** `leoai/enterprise/models.py`, `leoai/enterprise/auth.py`, `leoai/enterprise/users.py`, `leobot_router/leobot_admin_router.py`, `leobot_router/leobot_tenant_knowledge_router.py`, `resources/js/admin/dashboard/config.js`, and role/authentication tests.
 
 ## 18.1 Implemented 12-role contract
 
@@ -363,11 +363,11 @@ The dashboard now supports twelve canonical roles:
 
 The backend is authoritative:
 
-- Role codes and round-trip aliases: `leoai/dashboard_auth.py`.
+- Role codes and round-trip aliases: `leoai/enterprise/auth.py`.
 - Role type, view defaults and `view/manage` defaults:
-  `leoai/tenant_knowledge_models.py`.
+  `leoai/enterprise/models.py`.
 - Authentication, role switching and user management:
-  `leobot_router/leobot_admin_router.py` and `leoai/dashboard_user_service.py`.
+  `leobot_router/leobot_admin_router.py` and `leoai/enterprise/users.py`.
 - Dashboard presets are serialized from backend defaults and consumed by
   `resources/js/admin/dashboard/config.js`; JavaScript no longer owns a
   second permission matrix.

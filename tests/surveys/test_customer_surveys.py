@@ -8,13 +8,13 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from leoai.survey_parser import (
+from leoai.surveys.parser import (
     SurveyParseError,
     normalize_answers,
     parse_survey_markdown,
 )
-from leoai.survey_repository import SurveyRepository
-from leoai.survey_service import SurveyService
+from leoai.surveys.repository import SurveyRepository
+from leoai.surveys.service import SurveyService
 from leobot_router import leobot_survey_router as routes
 from leobot_router.leobot_admin_router import require_authenticated_admin
 

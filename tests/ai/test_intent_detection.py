@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from leoai.ai_intent_detection import (
+from leoai.ai.intent import (
     IntentDetector,
     IntentType,
     PurposeType,
@@ -211,7 +211,7 @@ def test_invalid_ai_result_falls_back_to_safe_clarification():
 def test_detector_logs_raw_and_validated_intent_json(caplog):
     client = FakeAIClient(intent_response("general_chat"))
     detector = IntentDetector(ai_client=client)
-    caplog.set_level(logging.DEBUG, logger="leoai.ai_intent_detection")
+    caplog.set_level(logging.DEBUG, logger="leoai.ai.intent")
 
     detector.detect("Find a place")
 

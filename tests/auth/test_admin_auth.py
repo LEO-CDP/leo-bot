@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("fastapi_keycloak")
 
 from leobot_router import leobot_admin_router as admin
-from leoai.dashboard_auth import (
+from leoai.enterprise.auth import (
     EXECUTIVE_ROLE_CODES,
     EXECUTIVE_ROLE_ORDER,
     executive_role_code,
@@ -14,7 +14,7 @@ from leoai.dashboard_auth import (
     hash_password,
     verify_password,
 )
-from leoai.tenant_knowledge_models import (
+from leoai.enterprise.models import (
     normalize_executive_role,
     normalize_executive_permissions,
 )

@@ -22,9 +22,9 @@ from leobot_apps.main_config import (
     REDIS_CLIENT,
     TEMPLATES_DIR,
 )
-from leoai.dashboard_user_service import DashboardUserService
-from leoai.dashboard_auth import EXECUTIVE_ROLE_ORDER
-from leoai.tenant_knowledge_models import (
+from leoai.enterprise.users import DashboardUserService
+from leoai.enterprise.auth import EXECUTIVE_ROLE_ORDER
+from leoai.enterprise.models import (
     ExecutiveRole,
     default_executive_permissions,
     normalize_executive_permissions,

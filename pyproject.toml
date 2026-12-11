@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+addopts = ["--import-mode=importlib"]
 norecursedirs = ["poc"]
 filterwarnings = [
     "ignore:The `__fields__` attribute is deprecated:DeprecationWarning:dagster_shared\\.dagster_model\\.pydantic_compat_layer",
@@ -16,4 +17,4 @@ filterwarnings = [
 include = ["leobot_apps*", "leobot_router*", "leoai*", "leocdp*"]
 
 [tool.setuptools.package-data]
-leoai = ["agent_base_data/*.json"]
+"leoai.enterprise.data" = ["*.json"]

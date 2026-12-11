@@ -27,7 +27,7 @@ from dagster import (
 
 # external libs
 import psycopg  # psycopg3
-from leoai.ai_core import get_embedding_model
+from leoai.ai.client import get_embedding_model
 
 # ---------------------------
 # CONFIG

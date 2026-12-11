@@ -12,8 +12,8 @@ import asyncpg
 import numpy as np
 import pytest
 
-from leoai import rag_db_manager
-from leoai.db_utils import DATABASE_URL
+from leoai.chat import storage as rag_db_manager
+from leoai.infrastructure.database import DATABASE_URL
 
 
 def place(name, distance):
