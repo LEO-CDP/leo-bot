@@ -447,6 +447,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   scripts and destructive reset commands.
 - **Tasks:**
   - [ ] Select and configure migration versioning.
+  - [ ] Pin Aurora PostgreSQL 18.4 for AWS and verify pgvector/PostGIS compatibility.
   - [ ] Add upgrade, repeat-upgrade and rollback tests.
   - [ ] Add schema drift detection for table/column/enum/view/RLS.
   - [ ] Configure encrypted backups and retention.
@@ -642,7 +643,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 - **Tasks:**
   - [ ] Add usage event schema and provider/model unit-price mapping.
   - [ ] Attribute FastAPI, Dagster and OCR/Image workloads.
-  - [ ] Implement EC2, RDS, Redis, Dagster, ALB, NAT, CloudWatch, backup and S3 estimates.
+  - [ ] Implement EC2, Aurora PostgreSQL, Redis, Dagster, ALB, NAT, CloudWatch, backup and S3 estimates.
   - [ ] Add AWS Support, OCR and image-generation line items.
   - [ ] Add the Gemini input/output/reasoning/cache cost calculation from section 11.
   - [ ] Enforce tenant/user/operation quota.
@@ -1024,7 +1025,7 @@ Baseline cost trong mô hình này bao gồm toàn bộ production planning BOM:
 
 1. EC2 Auto Scaling group chạy FastAPI backend và static frontend.
 2. Dagster compute để ingest và background workflow.
-3. Amazon RDS PostgreSQL, Redis/ElastiCache và backup storage.
+3. Amazon Aurora PostgreSQL 18, Redis/ElastiCache và backup storage.
 4. Amazon S3 lưu file gốc, upload và tài sản sinh ra.
 5. Application Load Balancer, NAT Gateway, CloudWatch và AWS Support.
 6. Gemini 3.8 cho chat/RAG/reasoning; Textract cho OCR; image generation model
@@ -1048,7 +1049,8 @@ Tài liệu giá chính thức để refresh:
 - [AWS EC2 On-Demand pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
 - [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/)
 - [Gemini Developer API pricing](https://ai.google.dev/gemini-api/docs/pricing)
-- [Amazon RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing/)
+- [Amazon Aurora pricing](https://aws.amazon.com/rds/aurora/pricing/)
+- [Aurora PostgreSQL 18 availability](https://aws.amazon.com/about-aws/whats-new/2026/08/amazon-aurora-postgresql-18-4-17-10-16-14-15-18-14-23/)
 - [Amazon ElastiCache pricing](https://aws.amazon.com/elasticache/pricing/)
 - [Amazon VPC NAT Gateway pricing](https://aws.amazon.com/vpc/pricing/)
 - [Elastic Load Balancing pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)
@@ -1089,9 +1091,9 @@ Tài liệu giá chính thức để refresh:
 | `B_VND` | Ngân sách vận hành hàng tháng đã duyệt | VND/month |
 | `Active_users` | Số người dùng thực tế phát sinh request trong tháng | users/month |
 | `Other_service_USD` | Chi phí phụ trợ ngoài các line item đã mô hình hóa | USD/month |
-| `P_rds` | RDS PostgreSQL instance hourly price | USD/hour |
-| `AZ_factor` | `1` Single-AZ hoặc khoảng `2` Multi-AZ | ratio |
-| `S_rds`, `P_rds_storage` | RDS storage và đơn giá | GB, USD/GB-month |
+| `N_aurora`, `P_aurora` | Writer/reader Aurora DB instance và hourly price | instance, USD/hour |
+| `S_aurora`, `P_aurora_storage` | Aurora cluster storage và storage rate | GB, USD/GB-month |
+| `Aurora_io_million`, `P_aurora_io` | Aurora Standard I/O requests và rate | million I/O, USD/million |
 | `N_redis`, `P_redis` | Số Redis node và hourly price | node, USD/hour |
 | `N_dagster`, `P_dagster` | Số worker EC2 và hourly price | instance, USD/hour |
 | `P_alb_h`, `LCU`, `P_lcu` | ALB hourly rate, LCU-hours và LCU rate | USD/hour, LCU-hour, USD/LCU-hour |
@@ -1153,10 +1155,10 @@ PUT/GET/list operation trong quá trình upload, processing, retry và download.
 Dagster_total_USD =
   N_dagster × H × P_dagster + Dagster_EBS_USD
 
-RDS_total_USD =
-  H × P_rds × AZ_factor
-  + S_rds × P_rds_storage
-  + RDS_IO_USD
+Aurora_total_USD =
+  N_aurora × H × P_aurora
+  + S_aurora × P_aurora_storage
+  + Aurora_io_million × P_aurora_io
 
 Redis_total_USD =
   N_redis × H × P_redis
@@ -1178,7 +1180,7 @@ Image_total_USD =
 
 Platform_services_USD =
   Dagster_total_USD
-  + RDS_total_USD
+  + Aurora_total_USD
   + Redis_total_USD
   + ALB_total_USD
   + NAT_total_USD
@@ -1189,9 +1191,13 @@ Platform_services_USD =
 
 Technical notes:
 
-- RDS backup không miễn phí nếu vượt backup allowance; lưu cả RDS automated
-  backup, EBS/S3 snapshot và cross-region/AWS Backup copy trong
+- Aurora backup không miễn phí nếu vượt cluster storage backup allowance; lưu
+  cả Aurora automated backup, EBS/S3 snapshot và cross-region/Aurora copy trong
   `Backup_total_USD`.
+- Aurora Standard bill storage và I/O riêng; Aurora I/O-Optimized có storage
+  premium nhưng không tính per-I/O charge. Chọn mode sau khi đo `Aurora_io_million`.
+- PostgreSQL 18 đã được AWS hỗ trợ cho Aurora, nhưng phải kiểm tra compatibility
+  và version của `pgvector`, `postgis`, extensions/custom settings trước upgrade.
 - Redis nên có tối thiểu hai node cho production nếu session loss không được chấp
   nhận. Một node chỉ phù hợp development hoặc pilot có degradation policy.
 - NAT Gateway pricing gồm cả hourly fee và data-processing fee. Data transfer
@@ -1360,11 +1366,12 @@ Các rate dưới đây là planning rates làm tròn từ AWS public price list
 pricing pages: EC2 `t3.medium` khoảng `$0.0448/hour`, EBS gp3
 `$0.0912/GB-month`, ElastiCache `cache.t3.small` khoảng `$0.043/hour`, ALB
 `$0.0239/hour + $0.008/LCU-hour`, NAT `$0.056/hour + $0.056/GB`, S3 Standard
-khoảng `$0.025/GB-month`, RDS PostgreSQL `db.t3.medium` khoảng
-`$0.106/hour` Single-AZ compute trước storage. Finance phải refresh bằng AWS
-Pricing Calculator và Gemini billing trước PO hoặc go-live. Đây là cost
-estimate cho AWS reference deployment, không thay đổi yêu cầu triển khai
-on-premise của khách hàng.
+khoảng `$0.025/GB-month`. Aurora PostgreSQL-compatible `db.t3.medium` planning
+rate khoảng `$0.118/hour` mỗi writer/reader instance; Aurora Standard planning
+proxy dùng `$0.10/GB-month` cluster storage và `$0.20/million I/O`. Finance phải
+refresh các rate này theo Aurora pricing của `ap-south-1` trong AWS Pricing
+Calculator trước PO hoặc go-live. Đây là cost estimate cho AWS reference
+deployment, không thay đổi yêu cầu triển khai on-premise của khách hàng.
 
 **Workload được giả định cho estimate:**
 
@@ -1374,7 +1381,9 @@ on-premise của khách hàng.
 - 20 triệu ingestion tokens/tháng; retry/fallback `1.10`.
 - 2 TB S3 average, 150 GB NAT throughput, 20,000 OCR pages.
 - 300 ảnh 1K/tháng.
-- PostgreSQL Multi-AZ, Redis hai node, API hai EC2 và hai NAT Gateway.
+- Aurora PostgreSQL 18 writer + reader, Redis hai node, API hai EC2 và hai NAT
+  Gateway; pin Aurora engine `18.4`.
+- Aurora cluster storage dự tính 200 GB và 20 triệu I/O/tháng ở Aurora Standard.
 - Kiểm tra service availability `ap-south-1` cho Textract feature thực sự dùng
   trước go-live; nếu feature chưa có trong Region, chuyển OCR endpoint/region
   hoặc dùng on-EC2 OCR và tính lại data-transfer/compliance.
@@ -1383,28 +1392,28 @@ on-premise của khách hàng.
 |---|---|---:|---:|
 | EC2 API + frontend | 2 × `t3.medium`, 100 GB gp3 mỗi node | 84 | 2,184,000 |
 | Dagster compute | 1 × `t3.medium`, 100 GB gp3 | 42 | 1,092,000 |
-| RDS PostgreSQL | `db.t3.medium` Multi-AZ (~$155 compute), 200 GB gp3/IO allowance | 210 | 5,460,000 |
+| Aurora PostgreSQL 18 | 2 × `db.t3.medium` (~$172 compute), 200 GB Standard storage + 20M I/O | 196 | 5,096,000 |
 | ElastiCache Redis | 2 × `cache.t3.small`, session/cache workload | 65 | 1,690,000 |
 | S3 | Khoảng 2 TB Standard + requests/egress allowance | 60 | 1,560,000 |
 | Application Load Balancer | Fixed hours + low-traffic LCU estimate | 24 | 624,000 |
 | NAT Gateway | 2 gateways, 150 GB processing + public IPv4 allowance | 97 | 2,522,000 |
 | CloudWatch | Log ingestion, retention, metrics, alarms và query scan | 35 | 910,000 |
-| Backup storage/testing | RDS/EBS/S3 incremental copy và restore test allowance | 23 | 598,000 |
+| Backup storage/testing | Aurora/EBS/S3 incremental copy và restore test allowance | 23 | 598,000 |
 | AWS Support | Business Support+ minimum planning line | 29 | 754,000 |
 | Gemini 3.8 text/reasoning | 50k requests; $0.75 input, $0.075 cache, $3.75 output per 1M + 20M ingestion tokens | 227 | 5,902,000 |
 | OCR / Textract | 20,000 plain-text pages at $0.0015/page planning proxy; verify Mumbai/API feature rate | 30 | 780,000 |
 | AI image generation | 300 1K images at $0.0336/image planning proxy for selected model | 10 | 260,000 |
-| **Subtotal** | Production planning BOM | **936** | **24,336,000** |
-| Contingency 20% | Price/usage variance, retry, logging and S3 request growth | 187.20 | 4,867,200 |
-| **Estimated monthly total** | **Under 30M VND; use 30M VND as the operating ceiling** | **1,123.20** | **29,203,200** |
+| **Subtotal** | Production planning BOM | **922** | **23,972,000** |
+| Contingency 20% | Price/usage variance, retry, logging and S3 request growth | 184.40 | 4,794,400 |
+| **Estimated monthly total** | **Under 30M VND; recommended operating budget 30M VND** | **1,106.40** | **28,766,400** |
 
 Budget interpretation:
 
-- **30M VND plan:** estimate còn khoảng **0.797M VND/tháng** headroom; chỉ phù hợp
+- **30M VND plan:** estimate còn khoảng **1.234M VND/tháng** headroom; chỉ phù hợp
   khi kiểm soát chặt token context, log retention và image/OCR volume.
-- **40M VND plan:** còn khoảng **10.797M VND/tháng** cho tăng traffic, RDS size,
+- **40M VND plan:** còn khoảng **11.234M VND/tháng** cho tăng traffic, Aurora size,
   1–5 TB S3 growth, backup retention hoặc Gemini output dài hơn.
-- **50M VND plan:** còn khoảng **20.797M VND/tháng**, đủ điều hành kỳ pilot nhưng
+- **50M VND plan:** còn khoảng **21.234M VND/tháng**, đủ điều hành kỳ pilot nhưng
   vẫn không đồng nghĩa 5 TB storage, OCR forms/tables nặng hoặc AI image 4K sẽ
   không tự vượt ngân sách.
 
@@ -1413,7 +1422,7 @@ Gemini pricing guardrail: estimate trên dùng rate promotion Standard tier
 ghi đến 2026-12-31. Nếu rate đổi thành `$1.50/$7.50` input/output vào
 2027-01-01, phần Gemini trong bảng có thể tăng khoảng **$227/tháng**
 (khoảng **5.9M VND**, trước contingency FX impact), đưa tổng estimate lên
-khoảng **36.1M VND/tháng** sau 20% contingency. Quota và budget alert phải cập
+khoảng **35.85M VND/tháng** sau 20% contingency. Quota và budget alert phải cập
 nhật trước ngày hết hiệu lực, không chờ invoice tháng sau.
 
 Gemini sensitivity:
@@ -1435,7 +1444,7 @@ phải giới hạn response size và number of agent steps trước khi scale u
 | Scenario | Expected monthly range | Decision |
 |---|---:|---|
 | Pilot / one AZ | 20–30M VND | Chỉ pilot/UAT, downtime and restore risk accepted |
-| Recommended estimate | 29–36M VND | Phù hợp workload và BOM; 30M là ceiling sát |
+| Recommended estimate | 28.8–35.9M VND | Phù hợp workload và BOM; 30M là ceiling sát |
 | High usage / 5 TB / longer output | 40–50M VND | Giới hạn request, S3 retention, OCR feature và context |
 | Above 50M VND | >50M VND | Yêu cầu approval: decrease scope, lower-cost model/tier, or increase budget |
 
