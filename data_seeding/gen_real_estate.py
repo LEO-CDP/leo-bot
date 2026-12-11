@@ -7,6 +7,7 @@ employee, legal, or transaction records.
 
 Usage:
     env/bin/python data_seeding/gen_real_estate.py
+    env/bin/python data_seeding/gen_real_estate.py --ai-knowledge
     env/bin/python data_seeding/gen_real_estate.py data_seeding/real_estate_seed.sql
 """
 
@@ -106,6 +107,114 @@ NAMESPACE = uuid.UUID("7d9c6ea7-c9c8-4ca4-8e16-0e3b0d74c2a1")
 
 DEFAULT_OUTPUT = Path(__file__).with_name("real_estate_seed_all_tables.sql")
 
+UNIT_TYPES = (
+    "apartment",
+    "apartment",
+    "apartment",
+    "apartment",
+    "duplex",
+    "shophouse",
+    "penthouse",
+)
+CUSTOMER_PROFILE_COLUMNS = (
+    "tenant_id",
+    "cdp_profile_id",
+    "profile_kind",
+    "profile_status",
+    "full_name",
+    "email",
+    "phone",
+    "country",
+    "age",
+    "gender",
+    "preferred_language",
+    "last_contact_at",
+    "data_classification",
+    "metadata",
+    "profile_embedding",
+)
+CONSENT_COLUMNS = (
+    "id",
+    "tenant_id",
+    "user_id",
+    "cdp_profile_id",
+    "scope_type",
+    "scope_key",
+    "purpose",
+    "channel",
+    "status",
+    "notice_version",
+    "effective_at",
+    "expires_at",
+    "evidence_ref",
+)
+WORK_RUN_COLUMNS = (
+    "id",
+    "tenant_id",
+    "work_type",
+    "resource_type",
+    "resource_id",
+    "external_run_id",
+    "requested_by",
+    "idempotency_key",
+    "input_snapshot_hash",
+    "model_provider",
+    "model_name",
+    "prompt_version",
+    "policy_version",
+    "status",
+    "progress",
+    "started_at",
+    "completed_at",
+)
+SALES_LEAD_COLUMNS = (
+    "id",
+    "tenant_id",
+    "cdp_profile_id",
+    "visitor_id",
+    "chat_session_id",
+    "project_id",
+    "unit_id",
+    "source_channel",
+    "source_campaign",
+    "requirements",
+    "budget_band",
+    "preferred_contact_time",
+    "status",
+    "qualification_status",
+    "assigned_owner_subject",
+    "assigned_team",
+    "consent_id",
+    "duplicate_status",
+    "first_response_at",
+    "handoff_at",
+    "accepted_at",
+    "closed_at",
+    "close_reason",
+    "source_record_id",
+    "created_at",
+)
+SEED_VECTOR_FUNCTION_SQL = """CREATE OR REPLACE FUNCTION seed_vec768(seed_text TEXT)
+RETURNS vector
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+AS $seed_vec$
+    SELECT ARRAY(
+        SELECT (
+            ((get_byte(decode(md5(seed_text || ':' || index_value::text), 'hex'), 0) % 17) - 8) / 8.0
+        )::double precision
+        FROM generate_series(1, 768) AS index_value
+    )::vector(768)
+$seed_vec$;"""
+AI_KNOWLEDGE_SYSTEM_INSTRUCTION = """\
+You write Vietnamese operational knowledge for an internal real-estate demo.
+Use only the facts supplied in the prompt. Do not invent prices, inventory,
+legal status, approvals, dates, financing terms, or market conclusions.
+Treat the material as synthetic and add a clear disclaimer that it is for demo
+use and must be confirmed through approved records.
+Return practical Markdown content only, without code fences or preamble."""
+
 
 def stable_uuid(name: str) -> uuid.UUID:
     namespace = (
@@ -156,6 +265,12 @@ def insert(
 ) -> str:
     if not rows:
         return ""
+    if any(len(row) != len(columns) for row in rows):
+        expected = len(columns)
+        invalid = next(len(row) for row in rows if len(row) != expected)
+        raise ValueError(
+            f"Inconsistent row width for {table}: expected {expected}, got {invalid}."
+        )
     values = ",\n".join(
         "  (" + ", ".join(row) + ")" for row in rows
     )
@@ -192,6 +307,10 @@ def portfolio_unit_code(project_index: int, unit_position: int) -> str:
         f"{2 + ((unit_position - 1) % 24):02d}"
         f"{unit_position:03d}"
     )
+
+
+def portfolio_unit_type(project_index: int, unit_position: int) -> str:
+    return UNIT_TYPES[(unit_position + project_index - 2) % len(UNIT_TYPES)]
 
 
 def legal_entities_sql() -> str:
@@ -461,23 +580,7 @@ def users_and_profiles_sql() -> str:
     ]
     profile_sql = insert(
         "customer_profile",
-        (
-            "tenant_id",
-            "cdp_profile_id",
-            "profile_kind",
-            "profile_status",
-            "full_name",
-            "email",
-            "phone",
-            "country",
-            "age",
-            "gender",
-            "preferred_language",
-            "last_contact_at",
-            "data_classification",
-            "metadata",
-            "profile_embedding",
-        ),
+        CUSTOMER_PROFILE_COLUMNS,
         profiles,
         "ON CONFLICT (tenant_id, cdp_profile_id) DO NOTHING",
     )
@@ -625,10 +728,10 @@ def project_and_units_sql() -> str:
     return project + "\n" + units
 
 
-def knowledge_sql() -> str:
+def _knowledge_documents() -> list[dict[str, Any]]:
     project_id = stable_uuid("project:river-park")
     opportunity_id = stable_uuid("opportunity:land-binh-chanh-01")
-    documents = [
+    return [
         {
             "id": stable_uuid("knowledge:project-overview"),
             "record": "DOC-PROJECT-OVERVIEW-2026-03",
@@ -638,13 +741,24 @@ def knowledge_sql() -> str:
             "project_id": project_id,
             "opportunity_id": None,
             "content": (
+                "## Tổng quan dự án\n\n"
                 "ENTERPRISE River Park là dự án tổng hợp tại Bình Chánh, "
-                "TP. Hồ Chí Minh. Dự án có căn hộ, shophouse, công viên ven "
-                "sông, trường mầm non, trung tâm thương mại và bến xe buýt. "
-                "Căn A-1205 có 2 phòng ngủ, diện tích thông thủy 74,5 m2 và "
-                "giá tham khảo 5,1 tỷ VND; tình trạng còn hàng tại ngày 04/12/2026. "
-                "Thông tin bảng hàng demo cập nhật ngày 04/12/2026. Đây là dữ liệu "
-                "tổng hợp để trình diễn, không phải chào bán thực tế."
+                "TP. Hồ Chí Minh, do ENTERPRISE Real Estate Demo phát triển trong "
+                "bộ dữ liệu trình diễn. Thành phần gồm căn hộ, shophouse, công "
+                "viên ven sông, trường mầm non, trung tâm thương mại và bến xe "
+                "buýt. Tài liệu bán hàng phải kiểm tra lại vị trí, pháp lý, lịch "
+                "bàn giao và bảng hàng trước khi trao cho khách hàng.\n\n"
+                "## Bảng hàng tham khảo ngày 04/12/2026\n\n"
+                "- Căn A-1205, 2 phòng ngủ, 2 phòng tắm, thông thủy 74,5 m², "
+                "tim tường 82,1 m², hướng Đông Bắc, nhìn công viên ven sông: "
+                "5,1 tỷ VND; trạng thái `available`.\n"
+                "- Căn A-1808, 3 phòng ngủ, thông thủy 91,2 m²: 6,45 tỷ VND; "
+                "trạng thái `hold`.\n"
+                "- Shophouse S-003, thông thủy 118 m²: 12,8 tỷ VND; trạng thái "
+                "`available`.\n\n"
+                "Giá, tồn kho và điều kiện mua chỉ có giá trị trong môi trường "
+                "demo. Chuyên viên phải xác nhận nguồn được phê duyệt trước khi "
+                "tư vấn, tính toán vay hoặc phát hành chào bán."
             ),
         },
         {
@@ -656,11 +770,20 @@ def knowledge_sql() -> str:
             "project_id": project_id,
             "opportunity_id": None,
             "content": (
-                "Ví dụ thanh toán tham khảo: đặt cọc 5%, thanh toán 25% khi ký "
-                "hợp đồng, 20% trong thời gian xây dựng theo tiến độ, 45% khi "
-                "nhận nhà và 5% khi làm hồ sơ sổ. Lãi suất, phí vay, ưu đãi và "
-                "điều khoản cuối phải được chuyên viên xác nhận theo hợp đồng. "
-                "Mô phỏng chỉ là ước tính, không phải thẩm định tín dụng."
+                "## Tiến độ thanh toán tham khảo\n\n"
+                "1. Đặt cọc: 5%.\n"
+                "2. Khi ký hợp đồng: 25%, cộng nghĩa vụ tài chính được xác nhận "
+                "trong hồ sơ chính thức.\n"
+                "3. Trong thời gian xây dựng: 20% theo tiến độ đã được duyệt.\n"
+                "4. Khi nhận nhà: 45%.\n"
+                "5. Khi hoàn thiện hồ sơ sổ: 5%.\n\n"
+                "## Kiểm soát bắt buộc\n\n"
+                "Mọi báo giá phải gắn phiên bản chính sách, ngày hiệu lực và căn "
+                "áp dụng. Không tự suy diễn lãi suất, phí vay, ưu đãi, phạt chậm "
+                "thanh toán hay điều kiện giải ngân. Tư vấn vay chỉ được dựa "
+                "trên hạn mức và xác nhận hiện hành của ngân hàng. Dữ liệu trên "
+                "là mô phỏng demo, không phải thẩm định tín dụng, cam kết cho vay "
+                "hoặc điều khoản hợp đồng."
             ),
         },
         {
@@ -672,14 +795,93 @@ def knowledge_sql() -> str:
             "project_id": None,
             "opportunity_id": opportunity_id,
             "content": (
-                "Hồ sơ demo ghi nhận khu vực thuộc định hướng phát triển đô thị "
-                "phía Nam. Thông tin quy hoạch cụ thể, chỉ giới đường đỏ, hệ số "
-                "sử dụng đất và nghĩa vụ đầu tư cần cán bộ pháp lý xác nhận lại "
-                "từ nguồn chính thức trước khi trình duyệt đầu tư. Giá đất còn "
-                "phải đối chiếu với giao dịch tương đương."
+                "## Cơ sở đánh giá hiện có\n\n"
+                "Hồ sơ nội bộ ghi nhận quỹ đất tại Bình Chánh có quy mô 48.500 m² "
+                "và giá chào tham khảo 720 tỷ VND. Khu vực nằm trong định hướng "
+                "phát triển đô thị phía Nam, nhưng hồ sơ này chưa phải kết luận "
+                "quy hoạch hoặc pháp lý.\n\n"
+                "## Việc cần xác nhận trước thẩm định\n\n"
+                "- Số tờ/số thửa, chủ sở hữu và tranh chấp hiện hữu.\n"
+                "- Chỉ giới đường đỏ, ranh quy hoạch, mục đích sử dụng và hệ số "
+                "sử dụng đất từ cơ quan có thẩm quyền.\n"
+                "- Hạ tầng, chi phí giải phóng mặt bằng, nghĩa vụ đầu tư và thời "
+                "điểm được phép triển khai.\n"
+                "- Giá trị theo ít nhất một bộ giao dịch tương đương có thể kiểm "
+                "chứng và ngày định giá.\n\n"
+                "Mọi nội dung đều là dữ liệu tổng hợp. Không sử dụng tài liệu này "
+                "làm kết luận pháp lý, định giá hay quyết định phê duyệt đầu tư."
+            ),
+        },
+        {
+            "id": stable_uuid("knowledge:customer-handoff"),
+            "record": "DOC-SALES-HANDOFF-PLAYBOOK-2026-01",
+            "name": "Quy trình chuyển nhu cầu khách hàng cho đội Sales",
+            "type": "knowledge_base_article",
+            "scope": "internal",
+            "project_id": project_id,
+            "opportunity_id": None,
+            "content": (
+                "## Định nghĩa handoff hợp lệ\n\n"
+                "Chỉ chuyển khách hàng cho đội Sales khi có mục đích liên hệ rõ "
+                "ràng, consent còn hiệu lực và thông tin tối thiểu gồm dự án/căn "
+                "quan tâm, ngân sách tự khai và khung giờ thuận tiện. Không đưa "
+                "toàn bộ lịch sử hội thoại vào yêu cầu handoff.\n\n"
+                "## Danh sách kiểm tra\n\n"
+                "- Xác nhận consent theo tenant và dự án.\n"
+                "- Loại bỏ dữ liệu không liên quan, bí mật và thông tin tài chính "
+                "không cần thiết.\n"
+                "- Gắn lead với căn/dự án bằng mã nghiệp vụ đã kiểm tra.\n"
+                "- Ghi rõ thời điểm phản hồi, chủ sở hữu và trạng thái tiếp nhận.\n"
+                "- Khi khách hàng rút consent, dừng liên hệ và áp dụng chính sách "
+                "xoá/ẩn dữ liệu tương ứng.\n\n"
+                "Đây là quy trình demo bằng dữ liệu tổng hợp; không phải chính sách "
+                "pháp lý cuối cùng hoặc thay thế quy trình phê duyệt của doanh nghiệp."
             ),
         },
     ]
+
+
+def _enrich_knowledge_documents(
+    documents: list[dict[str, Any]],
+    client: Any,
+) -> list[dict[str, Any]]:
+    enriched = [dict(document) for document in documents]
+    for document in enriched:
+        generated = client.generate_content(
+            (
+                "Cải thiện độ thực tế, cấu trúc và khả năng tra cứu của tài liệu "
+                "sau đây cho nhân viên dự án, Sales hoặc đầu tư. Giữ nguyên mọi "
+                "fact, mã, số liệu và ngày. Có thể đổi câu chữ, thêm heading, "
+                "checklist và giới hạn sử dụng, nhưng không suy luận thêm dữ "
+                "liệu nghiệp vụ. Nêu rõ đây là dữ liệu demo/tổng hợp và phải đối "
+                "chiếu nguồn được phê duyệt.\n\n"
+                f"Tên tài liệu: {document['name']}\n"
+                f"Phạm vi: {document['scope']}\n\n"
+                f"{document['content']}"
+            ),
+            temperature=0.2,
+            on_error=str(document["content"]),
+            max_output_tokens=1600,
+            system_instruction=AI_KNOWLEDGE_SYSTEM_INSTRUCTION,
+        ).strip()
+        generated = "\n".join(line.rstrip() for line in generated.splitlines())
+        normalized = generated.casefold()
+        has_demo_disclaimer = any(
+            marker in normalized
+            for marker in ("demo", "dữ liệu tổng hợp", "synthetic")
+        )
+        if 300 <= len(generated) <= 8_000 and has_demo_disclaimer:
+            document["content"] = generated
+            document["generation_method"] = "AIClient.generate_content"
+        else:
+            document["generation_method"] = "curated_fallback"
+    return enriched
+
+
+def knowledge_sql(ai_client: Any | None = None) -> str:
+    documents = _knowledge_documents()
+    if ai_client is not None:
+        documents = _enrich_knowledge_documents(documents, ai_client)
 
     source_rows: list[list[str]] = []
     chunk_rows: list[list[str]] = []
@@ -713,6 +915,7 @@ def knowledge_sql() -> str:
                 "language": "vi",
                 "content_version": 1,
                 "embedding_status": "pending_semantic",
+                "generation_method": doc.get("generation_method", "curated"),
             }),
         ])
         chunk_id = stable_uuid(f"knowledge-chunk:{doc['record']}")
@@ -857,25 +1060,7 @@ def investment_sql() -> str:
 
     work_run = insert(
         "ai_work_runs",
-        (
-            "id",
-            "tenant_id",
-            "work_type",
-            "resource_type",
-            "resource_id",
-            "external_run_id",
-            "requested_by",
-            "idempotency_key",
-            "input_snapshot_hash",
-            "model_provider",
-            "model_name",
-            "prompt_version",
-            "policy_version",
-            "status",
-            "progress",
-            "started_at",
-            "completed_at",
-        ),
+        WORK_RUN_COLUMNS,
         [[
             quote(str(run_id)),
             quote(TENANT_ID),
@@ -1255,25 +1440,7 @@ def executive_sql() -> str:
 
     run_sql = insert(
         "ai_work_runs",
-        (
-            "id",
-            "tenant_id",
-            "work_type",
-            "resource_type",
-            "resource_id",
-            "external_run_id",
-            "requested_by",
-            "idempotency_key",
-            "input_snapshot_hash",
-            "model_provider",
-            "model_name",
-            "prompt_version",
-            "policy_version",
-            "status",
-            "progress",
-            "started_at",
-            "completed_at",
-        ),
+        WORK_RUN_COLUMNS,
         [[
             quote(str(brief_run_id)),
             quote(TENANT_ID),
@@ -1482,21 +1649,7 @@ def public_chat_sql() -> str:
 
     consent = insert(
         "persona_consents",
-        (
-            "id",
-            "tenant_id",
-            "user_id",
-            "cdp_profile_id",
-            "scope_type",
-            "scope_key",
-            "purpose",
-            "channel",
-            "status",
-            "notice_version",
-            "effective_at",
-            "expires_at",
-            "evidence_ref",
-        ),
+        CONSENT_COLUMNS,
         [[
             quote(str(consent_id)),
             quote(TENANT_ID),
@@ -2006,10 +2159,7 @@ def portfolio_sql() -> str:
                     (unit_position * 7 + index * 3) % len(unit_status_mix)
                 ]
             )
-            generated_type = (
-                "apartment", "apartment", "apartment", "apartment",
-                "duplex", "shophouse", "penthouse",
-            )[(unit_position + index - 2) % 7]
+            generated_type = portfolio_unit_type(index, unit_position)
             generated_bedrooms = (
                 0 if generated_type == "shophouse"
                 else 4 if generated_type in {"duplex", "penthouse"}
@@ -2374,21 +2524,12 @@ def customer_project_profiles_sql() -> str:
                 portfolio_unit_code(index, position),
                 (
                     0
-                    if (
-                        "apartment", "apartment", "apartment", "apartment",
-                        "duplex", "shophouse", "penthouse",
-                    )[(position + index - 2) % 7] == "shophouse"
+                    if portfolio_unit_type(index, position) == "shophouse"
                     else 4
-                    if (
-                        "apartment", "apartment", "apartment", "apartment",
-                        "duplex", "shophouse", "penthouse",
-                    )[(position + index - 2) % 7] in {"duplex", "penthouse"}
+                    if portfolio_unit_type(index, position) in {"duplex", "penthouse"}
                     else (1, 2, 2, 3)[(position - 1) % 4]
                 ),
-                (
-                    "apartment", "apartment", "apartment", "apartment",
-                    "duplex", "shophouse", "penthouse",
-                )[(position + index - 2) % 7],
+                portfolio_unit_type(index, position),
             )
             for position in range(1, PORTFOLIO_UNITS_PER_PROJECT + 1)
         ],
@@ -2587,7 +2728,7 @@ def customer_project_profiles_sql() -> str:
                 quote(str(stable_uuid(f"profile-sales-lead:{index:04d}"))),
                 quote(TENANT_ID),
                 quote(profile_id),
-                quote(profile_id),
+                "NULL",
                 "NULL",
                 quote(str(project["id"])),
                 quote(str(unit_id)),
@@ -2638,12 +2779,7 @@ def customer_project_profiles_sql() -> str:
 
     profiles_sql = insert(
         "customer_profile",
-        (
-            "tenant_id", "cdp_profile_id", "profile_kind", "profile_status",
-            "full_name", "email", "phone", "country", "age", "gender",
-            "preferred_language", "last_contact_at", "data_classification",
-            "metadata", "profile_embedding",
-        ),
+        CUSTOMER_PROFILE_COLUMNS,
         rows,
         "ON CONFLICT (tenant_id, cdp_profile_id) DO NOTHING",
     )
@@ -2663,11 +2799,7 @@ def customer_project_profiles_sql() -> str:
     )
     consents_sql = insert(
         "persona_consents",
-        (
-            "id", "tenant_id", "user_id", "cdp_profile_id", "scope_type",
-            "scope_key", "purpose", "channel", "status", "notice_version",
-            "effective_at", "expires_at", "evidence_ref",
-        ),
+        CONSENT_COLUMNS,
         consent_rows,
         "ON CONFLICT (id) DO NOTHING",
     )
@@ -2869,7 +3001,7 @@ def customer_surveys_sql() -> str:
                     quote(str(stable_uuid(f"survey-lead:{spec['key']}:{response_index:03d}"))),
                     quote(TENANT_ID),
                     quote(profile_id),
-                    quote(profile_id),
+                    "NULL",
                     "NULL",
                     "NULL",
                     "NULL",
@@ -2928,25 +3060,13 @@ def customer_surveys_sql() -> str:
     )
     survey_leads = insert(
         "sales_leads",
-        (
-            "id", "tenant_id", "cdp_profile_id", "visitor_id", "chat_session_id",
-            "project_id", "unit_id", "source_channel", "source_campaign",
-            "requirements", "budget_band", "preferred_contact_time", "status",
-            "qualification_status", "assigned_owner_subject", "assigned_team",
-            "consent_id", "duplicate_status", "first_response_at", "handoff_at",
-            "accepted_at", "closed_at", "close_reason", "source_record_id",
-            "created_at",
-        ),
+        SALES_LEAD_COLUMNS,
         survey_lead_rows,
         "ON CONFLICT (id) DO NOTHING",
     )
     survey_consents = insert(
         "persona_consents",
-        (
-            "id", "tenant_id", "user_id", "cdp_profile_id", "scope_type",
-            "scope_key", "purpose", "channel", "status", "notice_version",
-            "effective_at", "expires_at", "evidence_ref",
-        ),
+        CONSENT_COLUMNS,
         survey_consent_rows,
         "ON CONFLICT (id) DO NOTHING",
     )
@@ -3173,7 +3293,7 @@ $$;
 """
 
 
-def render_sql() -> str:
+def render_sql(ai_client: Any | None = None) -> str:
     body = f"""-- Real-estate demo seed generated by data_seeding/gen_real_estate.py.
 -- All people, projects, organizations, numbers, and transactions are synthetic.
 -- Tenant: {TENANT_ID}
@@ -3181,19 +3301,7 @@ def render_sql() -> str:
 
 BEGIN;
 
-CREATE OR REPLACE FUNCTION seed_vec768(seed_text TEXT)
-RETURNS vector
-LANGUAGE sql
-IMMUTABLE
-PARALLEL SAFE
-AS $seed_vec$
-    SELECT ARRAY(
-        SELECT (
-            ((get_byte(decode(md5(seed_text || ':' || index_value::text), 'hex'), 0) % 17) - 8) / 8.0
-        )::double precision
-        FROM generate_series(1, 768) AS index_value
-    )::vector(768)
-$seed_vec$;
+{SEED_VECTOR_FUNCTION_SQL}
 
 SET LOCAL app.tenant_id = {quote(TENANT_ID)};
 """
@@ -3201,7 +3309,10 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("2. Authorized staff and synthetic customer profiles", users_and_profiles_sql())
     body += section("3. Public project catalog and unit inventory", project_and_units_sql())
     body += section("4. Demo 1 – investment opportunity and report", investment_sql())
-    body += section("5. Knowledge/evidence for Demo 1 and Demo 3", knowledge_sql())
+    body += section(
+        "5. Knowledge/evidence for Demo 1 and Demo 3",
+        knowledge_sql(ai_client),
+    )
     body += section("6. Demo 2 – metric snapshots, morning brief and action", executive_sql())
     body += section("7. Demo 3 – anonymous chat, consent and sales handoff", public_chat_sql())
     body += section("8. Additional connected portfolio cases", portfolio_sql())
@@ -3214,15 +3325,25 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    ai_knowledge = False
+    if "--ai-knowledge" in arguments:
+        ai_knowledge = True
+        arguments.remove("--ai-knowledge")
     if len(arguments) > 1:
         print(
-            "Usage: env/bin/python data_seeding/gen_real_estate.py [output.sql]",
+            "Usage: env/bin/python data_seeding/gen_real_estate.py "
+            "[--ai-knowledge] [output.sql]",
             file=sys.stderr,
         )
         return 2
     output_path = Path(arguments[0]) if arguments else DEFAULT_OUTPUT
+    ai_client = None
+    if ai_knowledge:
+        from leoai.ai.client import AIClient
+
+        ai_client = AIClient()
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_sql(), encoding="utf-8")
+    output_path.write_text(render_sql(ai_client), encoding="utf-8")
     print(
         f"Generated {output_path} for tenant '{TENANT_ID}' "
         f"({output_path.stat().st_size:,} bytes)."

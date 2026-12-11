@@ -91,6 +91,12 @@ FASTAPI_PORT="${FASTAPI_PORT:-8888}"
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
 DAGSTER_WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
 DAGSTER_STARTUP_TIMEOUT="${DAGSTER_STARTUP_TIMEOUT:-60}"
+export DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/data_dagster}"
+if [[ "$DAGSTER_HOME" != /* ]]; then
+  DAGSTER_HOME="$SCRIPT_DIR/$DAGSTER_HOME"
+  export DAGSTER_HOME
+fi
+DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$DAGSTER_HOME/pids}"
 if [[ ! "$LOG_RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]]; then
   log ERROR "LEOBOT_LOG_RETENTION_DAYS must be a positive integer."
   exit 1
@@ -183,7 +189,7 @@ ensure_dagster() {
   fi
 
   log INFO "Starting Dagster cluster."
-  local pid_dir="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
+  local pid_dir="$DAGSTER_PID_DIR"
   local log_dir="${DAGSTER_LOG_DIR:-$SCRIPT_DIR/logs}"
   local manager_log="$log_dir/dagster-cluster-manager-$RUN_ID.log"
   local manager_pid_file="$pid_dir/dagster-cluster.pid"

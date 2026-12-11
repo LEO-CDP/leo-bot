@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from data_seeding import gen_real_estate
@@ -17,6 +18,55 @@ def test_seed_covers_every_enterprise_agent_data_entity():
     for entity in catalog["entity_defaults"]:
         assert f"INSERT INTO {entity}" in sql
     assert set(catalog["queries"]) == set(catalog["query_entities"])
+
+
+def test_knowledge_seed_uses_ai_client_only_when_requested():
+    documents = gen_real_estate._knowledge_documents()
+
+    class Client:
+        def __init__(self):
+            self.prompts = []
+
+        def generate_content(self, prompt, **kwargs):
+            self.prompts.append((prompt, kwargs))
+            return (
+                "## Nội dung demo đã rà soát\n\n"
+                "Tài liệu này dùng dữ liệu tổng hợp để trình diễn. "
+                "Mọi thông tin phải được đối chiếu với nguồn được phê duyệt. "
+                "Danh sách kiểm tra: mã dự án, ngày hiệu lực, bảng hàng, consent "
+                "và người có thẩm quyền. "
+                * 3
+            )
+
+    client = Client()
+    enriched = gen_real_estate._enrich_knowledge_documents(documents, client)
+
+    assert len(client.prompts) == len(documents)
+    assert all(
+        item["generation_method"] == "AIClient.generate_content"
+        for item in enriched
+    )
+    assert all(
+        kwargs["temperature"] == 0.2
+        and kwargs["on_error"] == document["content"]
+        for (prompt, kwargs), document in zip(client.prompts, documents)
+    )
+
+
+def test_knowledge_seed_falls_back_when_ai_omits_demo_guardrail():
+    original = gen_real_estate._knowledge_documents()
+
+    class Client:
+        def generate_content(self, prompt, **kwargs):
+            return "A" * 600
+
+    enriched = gen_real_estate._enrich_knowledge_documents(original, Client())
+
+    assert all(
+        document["content"] == expected["content"]
+        and document["generation_method"] == "curated_fallback"
+        for document, expected in zip(enriched, original)
+    )
 
 
 def test_seed_covers_lifecycle_quality_and_profile_states():
@@ -70,6 +120,13 @@ def test_seed_profiles_use_faker_personas_and_link_to_units_and_leads():
     assert "INSERT INTO sales_leads" in sql
     assert "PROFILE-LEAD-1000" in sql
     assert "example.invalid" in sql
+    sales_leads_block = sql.split("INSERT INTO sales_leads", 1)[1].split(
+        "ON CONFLICT (id) DO NOTHING;", 1
+    )[0]
+    assert not re.search(
+        r"'real-estate-profile-(\d{4})', 'real-estate-profile-\1', NULL",
+        sales_leads_block,
+    )
 
 
 def test_seed_includes_survey_lifecycle_and_answer_variants():
@@ -85,6 +142,13 @@ def test_seed_includes_survey_lifecycle_and_answer_variants():
     assert "'in_progress'" in sql
     assert "'abandoned'" in sql
     assert "'{}'::jsonb" in sql
+    survey_leads_block = sql.split("INSERT INTO sales_leads", 1)[1].split(
+        "ON CONFLICT (id) DO NOTHING;", 1
+    )[0]
+    assert not re.search(
+        r"('survey-profile-\d+-\d+'), \1, NULL",
+        survey_leads_block,
+    )
 
 
 def test_seed_catalog_is_deterministic_and_validates_agent_coverage():
@@ -97,3 +161,12 @@ def test_seed_catalog_is_deterministic_and_validates_agent_coverage():
     assert "Real-estate seed survey response coverage is incomplete." in first
     assert "profiles with invalid project/unit links" in first
     assert "project/unit-linked leads" in first
+
+
+def test_insert_rejects_rows_with_wrong_column_count():
+    try:
+        gen_real_estate.insert("example", ("id", "name"), [["'1'"]])
+    except ValueError as error:
+        assert "expected 2, got 1" in str(error)
+    else:
+        raise AssertionError("Expected inconsistent row width to fail.")

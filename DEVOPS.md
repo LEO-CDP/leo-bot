@@ -179,11 +179,11 @@ environment:
 | `LEOBOT_SERVICE_USER` | `leocdp` | Restart/health-check service account |
 | `LEOBOT_LOG_DIR` | `logs/` | Lifecycle and application logs |
 | `LEOBOT_LOG_RETENTION_DAYS` | `14` | Selected dated-log retention |
-| `LEOBOT_PID_DIR` | `.dagster-pids/` | Chatbot PID directory override |
+| `LEOBOT_PID_DIR` | `data_dagster/pids/` | Chatbot PID directory override |
 | `LEOBOT_STARTUP_TIMEOUT` | `60` | FastAPI startup timeout |
-| `DAGSTER_HOME` | `.dagster/` | Dagster persistent state |
+| `DAGSTER_HOME` | `data_dagster/` | Persistent state shared by dev and cluster mode |
 | `DAGSTER_LOG_DIR` | `logs/` | Dagster logs |
-| `DAGSTER_PID_DIR` | `.dagster-pids/` | Dagster supervisor/child PIDs |
+| `DAGSTER_PID_DIR` | `data_dagster/pids/` | Dagster supervisor/child PIDs |
 | `DAGSTER_STARTUP_TIMEOUT` | `60` | Dagster cluster readiness timeout |
 | `LEOBOT_DB_TRANSPORT` | `auto` | `auto`, `host`, or `docker` |
 | `LEOBOT_BACKUP_DIR` | `backups/postgresql/` | Database dump destination |
@@ -501,10 +501,11 @@ The checked-in `dockers/keycloak/README.md` contains stale filenames such as
 
 ### 10.1 PID files
 
-Managed PID files are under `.dagster-pids/` unless overridden:
+Managed PID files are under `data_dagster/pids/` unless overridden:
 
 - `chatbot.pid`
 - `dagster-cluster.pid`
+- `dev.pid`
 - `webserver.pid`
 - `daemon.pid`
 
@@ -513,7 +514,7 @@ is stale, remove it only after confirming the process is not running:
 
 ```bash
 ps -fp <numeric-pid>
-rm -f .dagster-pids/<specific-file>.pid
+rm -f data_dagster/pids/<specific-file>.pid
 ```
 
 ### 10.2 Health endpoints
@@ -699,7 +700,7 @@ those safeguards in future automation.
 
 ```bash
 tail -n 100 logs/leobot.log
-cat .dagster-pids/chatbot.pid
+cat data_dagster/pids/chatbot.pid
 curl -v http://127.0.0.1:8888/_leoai/ping
 ./database_ops.sh --check
 redis-cli -h <redis-host> -p <redis-port> ping

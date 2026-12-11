@@ -13,7 +13,11 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
-DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
+DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/data_dagster}"
+if [[ "$DAGSTER_HOME" != /* ]]; then
+  DAGSTER_HOME="$SCRIPT_DIR/$DAGSTER_HOME"
+fi
+DAGSTER_PID_DIR="${DAGSTER_PID_DIR:-$DAGSTER_HOME/pids}"
 PID_DIR="${LEOBOT_PID_DIR:-$DAGSTER_PID_DIR}"
 LOG_DIR="${LEOBOT_LOG_DIR:-$SCRIPT_DIR/logs}"
 APP_MODULE="leobot_apps.main_app:leobot"
@@ -101,8 +105,11 @@ stop_pid_file() {
     return 0
   fi
 
-  stop_pid "$pid" "$label" "$first_fragment" "$second_fragment" || STOP_FAILED=true
-  rm -f "$pid_file"
+  if stop_pid "$pid" "$label" "$first_fragment" "$second_fragment"; then
+    rm -f "$pid_file"
+  else
+    STOP_FAILED=true
+  fi
 }
 
 log INFO "Stopping chatbot and Dagster cluster."
@@ -112,6 +119,11 @@ stop_pid_file \
   "Dagster cluster supervisor" \
   "$SCRIPT_DIR/start_dagster.sh" \
   "--cluster"
+stop_pid_file \
+  "$DAGSTER_PID_DIR/dev.pid" \
+  "Dagster development supervisor" \
+  "$SCRIPT_DIR/env/bin/dagster" \
+  "dev -m dags_pipelines"
 
 # The Dagster supervisor normally stops and removes these child PID files itself.
 # Stop any remaining children if the supervisor had to be force-terminated.
@@ -152,10 +164,53 @@ if [[ -n "$legacy_dagster_pids" ]]; then
   done <<< "$legacy_dagster_pids"
 fi
 
+legacy_dagster_dev_pids="$(
+  pgrep -f '[d]agster dev.*-m dags_pipelines' || true
+)"
+if [[ -n "$legacy_dagster_dev_pids" ]]; then
+  while IFS= read -r pid; do
+    process_cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    if [[ "$process_cwd" == "$SCRIPT_DIR" ]]; then
+      stop_pid \
+        "$pid" \
+        "legacy Dagster development supervisor" \
+        "$SCRIPT_DIR/env/bin/dagster" \
+        "dev -m dags_pipelines" \
+        || STOP_FAILED=true
+    fi
+  done <<< "$legacy_dagster_dev_pids"
+fi
+
+# `dagster dev` may orphan its module-based webserver, daemon, and code server
+# after the supervisor exits. Match the repository and Dagster home before
+# signaling each remaining process.
+legacy_dagster_dev_child_pids="$(
+  pgrep -f '[d]agster_webserver|[d]agster\._daemon|[d]agster (code-server|api grpc)' \
+    || true
+)"
+if [[ -n "$legacy_dagster_dev_child_pids" ]]; then
+  while IFS= read -r pid; do
+    process_cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    command="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+    if [[ "$process_cwd" == "$SCRIPT_DIR" \
+          && "$command" == *"$DAGSTER_HOME"* ]]; then
+      stop_pid \
+        "$pid" \
+        "legacy Dagster development child" \
+        "$SCRIPT_DIR/env/bin/python" \
+        "$DAGSTER_HOME" \
+        || STOP_FAILED=true
+    fi
+  done <<< "$legacy_dagster_dev_child_pids"
+fi
+
 if [[ "$STOP_FAILED" == true ]]; then
   log ERROR "One or more managed services could not be stopped."
   exit 1
 fi
 
-rm -f "$PID_DIR/chatbot.pid" "$PID_DIR/dagster-cluster.pid"
+rm -f \
+  "$PID_DIR/chatbot.pid" \
+  "$PID_DIR/dagster-cluster.pid" \
+  "$DAGSTER_PID_DIR/dev.pid"
 log INFO "Chatbot and Dagster cluster stopped. PostgreSQL was left running."

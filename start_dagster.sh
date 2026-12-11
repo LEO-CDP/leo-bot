@@ -5,6 +5,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+ENV_FILE="${LEO_ENV_FILE:-$SCRIPT_DIR/.env}"
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+fi
+
 VENV_ACTIVATE="$SCRIPT_DIR/env/bin/activate"
 if [[ ! -f "$VENV_ACTIVATE" || ! -x "$SCRIPT_DIR/env/bin/python" ]]; then
   echo "Python virtual environment not found at $SCRIPT_DIR/env." >&2
@@ -43,7 +51,20 @@ if [[ ! -x "$DAGSTER_BIN" ]]; then
   exit 1
 fi
 
+export DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/data_dagster}"
+if [[ "$DAGSTER_HOME" != /* ]]; then
+  DAGSTER_HOME="$SCRIPT_DIR/$DAGSTER_HOME"
+  export DAGSTER_HOME
+fi
+LOG_DIR="${DAGSTER_LOG_DIR:-$SCRIPT_DIR/logs}"
+PID_DIR="${DAGSTER_PID_DIR:-$DAGSTER_HOME/pids}"
+mkdir -p "$DAGSTER_HOME" "$LOG_DIR" "$PID_DIR"
+
 if [[ "$MODE" == "dev" ]]; then
+  DEV_PID_FILE="$PID_DIR/dev.pid"
+  echo "Starting Dagster development deployment."
+  echo "DAGSTER_HOME: $DAGSTER_HOME"
+  printf '%s\n' "$$" >"$DEV_PID_FILE"
   exec "$DAGSTER_BIN" dev -m dags_pipelines "${SCRIPT_ARGS[@]}"
 fi
 
@@ -59,17 +80,12 @@ if [[ ! -x "$DAGSTER_DAEMON_BIN" ]]; then
   exit 1
 fi
 
-export DAGSTER_HOME="${DAGSTER_HOME:-$SCRIPT_DIR/.dagster}"
-LOG_DIR="${DAGSTER_LOG_DIR:-$SCRIPT_DIR/logs}"
-PID_DIR="${DAGSTER_PID_DIR:-$SCRIPT_DIR/.dagster-pids}"
 WEB_HOST="${DAGSTER_WEB_HOST:-0.0.0.0}"
 WEB_PORT="${DAGSTER_WEB_PORT:-3000}"
 WEB_LOG="$LOG_DIR/dagster-webserver.log"
 DAEMON_LOG="$LOG_DIR/dagster-daemon.log"
 WEB_PID_FILE="$PID_DIR/webserver.pid"
 DAEMON_PID_FILE="$PID_DIR/daemon.pid"
-
-mkdir -p "$DAGSTER_HOME" "$LOG_DIR" "$PID_DIR"
 
 stop_pid_file() {
   local pid_file="$1"
@@ -142,6 +158,7 @@ DAEMON_PID=$!
 printf '%s\n' "$DAEMON_PID" >"$DAEMON_PID_FILE"
 
 echo "Dagster cluster started."
+echo "DAGSTER_HOME: $DAGSTER_HOME"
 echo "Webserver log: $WEB_LOG"
 echo "Daemon log: $DAEMON_LOG"
 

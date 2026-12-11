@@ -120,6 +120,28 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
 
 
+def test_dagster_uses_one_persistent_home_for_dev_and_cluster_modes():
+    dagster = (ROOT / "start_dagster.sh").read_text()
+    production = (ROOT / "start_app.sh").read_text()
+    development = (ROOT / "dev_start.sh").read_text()
+    stop = (ROOT / "stop_app.sh").read_text()
+
+    expected_home = '$SCRIPT_DIR/data_dagster'
+    for script in (dagster, production, development, stop):
+        assert expected_home in script
+
+    dev_execution = dagster.index(
+        'exec "$DAGSTER_BIN" dev -m dags_pipelines'
+    )
+    assert dagster.index('export DAGSTER_HOME=') < dev_execution
+    assert 'DAGSTER_PID_DIR:-$DAGSTER_HOME/pids' in dagster
+    assert 'DAGSTER_PID_DIR:-$DAGSTER_HOME/pids' in production
+    assert 'DAGSTER_PID_DIR:-$DAGSTER_HOME/pids' in development
+    assert 'DAGSTER_PID_DIR:-$DAGSTER_HOME/pids' in stop
+    assert 'printf \'%s\\n\' "$$" >"$DEV_PID_FILE"' in dagster
+    assert '$DAGSTER_PID_DIR/dev.pid' in stop
+
+
 def test_shell_scripts_use_packaged_application_entrypoint():
     assert 'APP_MODULE="leobot_apps.main_app:leobot"' in (
         ROOT / "start_app.sh"

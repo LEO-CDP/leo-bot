@@ -1,16 +1,21 @@
 # 🤖 LeoBot — Public AI Assistant + Enterprise Knowledge Hub
 
-![LeoBot Screenshot](screenshot/leobot.png)
-
 **LeoBot** is a FastAPI-based AI platform with two distinct chatbot
 experiences:
 
 1. **Public visitor chatbot** — for customers and website visitors. It supports
    QR touchpoints, browser geolocation, nearby-place discovery, document chat,
    Messenger, and Zalo.
+
+![Public visitor chatbot](screenshot/leobot.png)
+
+---
+
 2. **Enterprise chatbot** — for authenticated organization users. It is
    grounded in the tenant's approved Knowledge Hub documents, structured
    business records, and executive permissions.
+
+![Enterprise chatbot](screenshot/leo-enterprise-chat.png)
 
 Both experiences use configurable hosted AI providers and RAG, while keeping
 public visitor data separate from tenant-isolated organization knowledge.
@@ -493,7 +498,8 @@ Production mode:
 This starts PostgreSQL, the Dagster **cluster** (webserver and daemon), and the
 FastAPI chatbot. It waits for Dagster and the chatbot health endpoint before
 reporting success. Dagster webserver and daemon logs are written under `logs/`;
-managed service PID files are kept in the ignored `.dagster-pids/` directory.
+Dagster state and managed PID files are kept in the ignored `data_dagster/`
+directory (`data_dagster/pids/` for PID files).
 
 After startup:
 
@@ -581,9 +587,13 @@ seeded real-estate projects, with validated project metadata, buyer budgets,
 bedroom preferences and acquisition channels. Its
 snapshot and consent dates are fixed for the demo, not current market data.
 Regenerate the checked-in SQL after editing the generator with
-`env/bin/python data_seeding/gen_real_estate.py`. Existing rows are not
-refreshed by reapplying the seed; use a fresh development database to see
-changes to previously seeded records. The destructive
+`env/bin/python data_seeding/gen_real_estate.py`. Use
+`env/bin/python data_seeding/gen_real_estate.py --ai-knowledge` to enrich the
+curated knowledge documents with `AIClient.generate_content`; the generator
+constrains the model to supplied synthetic facts and falls back to curated
+content if the response fails validation. Existing rows are not refreshed by
+reapplying the seed; use a fresh development database to see changes to
+previously seeded records. The destructive
 options are mutually exclusive; both require the literal `yes` confirmation and
 destroy existing data.
 
@@ -605,7 +615,8 @@ Development mode:
 supports optional Keycloak and seed-data flags. Use `./start_dagster.sh` by
 itself only when working on Dagster jobs without starting the FastAPI
 development server; add `--cluster` for separate webserver and daemon
-processes.
+processes. Both Dagster modes use the same persistent `DAGSTER_HOME`, which
+defaults to `data_dagster/`; stopping the stack does not delete its run history.
 
 Development mode with sample place data:
 

@@ -338,9 +338,12 @@ PostgreSQL helper creates `TARGET_DB` when it is missing; `TARGET_DB` defaults
 to `leo360` and can be overridden through the environment. Pass
 `--reset-db` to reset the PostgreSQL data before Dagster starts.
 
-The script uses `env/bin/dagster` when available, otherwise `dagster` from
-`PATH`. By default it starts the local Dagster development deployment. To run
-the webserver and daemon as separate supervised processes, use cluster mode:
+The script uses `env/bin/dagster` and starts the local Dagster development
+deployment by default. Both development and cluster mode use
+`$DAGSTER_HOME`; it defaults to the repository's `data_dagster/` directory, so
+run history, schedules, storage, and other instance state remain stable across
+restarts. To run the webserver and daemon as separate supervised processes,
+use cluster mode:
 
 ```bash
 ./start_dagster.sh --cluster
@@ -348,7 +351,8 @@ the webserver and daemon as separate supervised processes, use cluster mode:
 
 Cluster mode shares `DAGSTER_HOME` between both processes, defaults to
 `0.0.0.0:3000`, writes separate webserver and daemon logs under `logs/`, and
-commits each pipeline place independently. Override `DAGSTER_HOME`,
+stores managed PID files under `$DAGSTER_HOME/pids/`. It does not create
+temporary `.tmp_dagster_home_*` instance directories. Override `DAGSTER_HOME`,
 `DAGSTER_WEB_HOST`, `DAGSTER_WEB_PORT`, `DAGSTER_LOG_DIR`, or
 `DAGSTER_PID_DIR` through the environment. Additional Dagster webserver options
 can be passed after `--cluster`.
