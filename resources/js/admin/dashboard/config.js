@@ -108,7 +108,7 @@
           resource: "units", titleKey: "unitInventory",
           descriptionKey: "unitsDescription",
           icon: "bi-box-seam",
-          columns: [["unit_code","unit"],["project_id","project"],["block_code","block"],["unit_type","type"],["inventory_status","status"],["list_price","listPrice"],["status_as_of","statusAsOf"],["version","version"]],
+          columns: [["unit_code","unit"],["project_id","project"],["block_code","block"],["unit_type","type"],["inventory_status","status"],["list_price","listPrice"],["status_as_of","statusAsOf"],["updated_at","updated"],["version","version"]],
           filters: [["inventory_status","inventory",["draft","available","hold","reserved","booking","contracted","sold","blocked","withdrawn"]],["is_public","publicEligibility",["true","false"]]]
         },
         "opportunities": {
@@ -122,7 +122,7 @@
           resource: "metrics", titleKey: "kpiCatalog",
           descriptionKey: "metricsDescription",
           icon: "bi-bar-chart-line",
-          columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["owner_unit","ownerUnit"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"]],
+          columns: [["name","metric"],["metric_code","code"],["category","category"],["unit","unitLabel"],["owner_unit","ownerUnit"],["status","status"],["version","version"],["freshness_sla_minutes","freshnessSla"],["updated_at","updated"]],
           filters: [
             ["category","category",["sales","cash","receivables","project","cost","legal","inventory"]],
             ["direction","direction",["higher","lower","target","none"]],

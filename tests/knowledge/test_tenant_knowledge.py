@@ -3088,6 +3088,38 @@ def test_administration_navigation_uses_requested_order():
     assert 'data-view-link="knowledge-sources"' not in business
 
 
+def test_management_tables_default_to_last_updated_desc():
+    for resource in (
+        "legal-entities",
+        "projects",
+        "units",
+        "opportunities",
+        "metrics",
+        "knowledge-sources",
+    ):
+        definition = RESOURCE_CATALOG[resource]
+        assert any("updated_at DESC" in str(order)
+                   for order in definition.order_by)
+
+    config_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/config.js"
+    ).read_text()
+    assert '["unit_code","unit"]' in config_js
+    assert '["updated_at","updated"]' in config_js
+
+    survey_repository = (
+        Path(__file__).parents[2]
+        / "leoai/surveys/repository.py"
+    ).read_text()
+    customer_repository = (
+        Path(__file__).parents[2]
+        / "leoai/enterprise/repository.py"
+    ).read_text()
+    assert "customer_surveys.c.updated_at.desc()" in survey_repository
+    assert "ORDER BY last_activity_at DESC" in customer_repository
+
+
 def test_unit_editor_includes_global_real_estate_categories():
     app_js = (
         Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"

@@ -221,7 +221,10 @@ RESOURCE_CATALOG = {
                 _choice(LegalEntityStatus),
             )
         },
-        order_by=(legal_entities.c.legal_name.asc(),),
+        order_by=(
+            legal_entities.c.updated_at.desc(),
+            legal_entities.c.legal_name.asc(),
+        ),
     ),
     "projects": ResourceDefinition(
         fields=(
@@ -330,7 +333,7 @@ RESOURCE_CATALOG = {
             ),
         },
         order_by=(
-            real_estate_units.c.project_id.asc(),
+            real_estate_units.c.updated_at.desc(),
             real_estate_units.c.unit_code.asc(),
         ),
     ),
@@ -430,6 +433,7 @@ RESOURCE_CATALOG = {
             ),
         },
         order_by=(
+            business_metric_definitions.c.updated_at.desc(),
             business_metric_definitions.c.name.asc(),
             business_metric_definitions.c.version.desc(),
         ),
