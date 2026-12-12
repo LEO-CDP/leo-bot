@@ -22,6 +22,7 @@ from leoai.enterprise.models import (
     GovernanceAction,
     GovernanceTransitionRequest,
     TenantIdentity,
+    UnitCreateRequest,
     UnitUpdateRequest,
     MetricCreateRequest,
     MetricUpdateRequest,
@@ -3018,6 +3019,144 @@ def test_unit_update_accepts_frontend_version_alias():
 
     assert payload.expected_version == 4
     assert payload.model_dump(exclude_unset=True)["expected_version"] == 4
+
+
+def test_unit_editor_places_type_beside_name_and_hides_standalone_layout():
+    app_js = (
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    template_html = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
+
+    assert '["unit_code", "unit_type", "project_id", "block_code", "floor_number"]' in app_js
+    assert 'const standaloneTypes = new Set([' in app_js
+    assert '"house"' in app_js
+    assert 'const residentialTypes = new Set([' in app_js
+    assert 'const hospitalityTypes = new Set(["hotel_room"])' in app_js
+    assert 'setFieldActive("bedroom_count", !hasType || residential)' in app_js
+    assert 'setFieldActive("orientation", !hasType || !land)' in app_js
+    assert 'control.dataset.unitTypeInactive = active ? "false" : "true"' in app_js
+    assert 'payload[key] = null' in app_js
+    assert 'data-record-field-name="{{name}}"' in template_html
+
+
+def test_real_estate_editors_use_consistent_tab_cards():
+    app_js = (
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    template_html = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
+    dashboard_css = (
+        Path(__file__).parents[2] / "resources/css/dashboard.css"
+    ).read_text()
+
+    assert 'function realEstateEditorTab' in app_js
+    assert '"unitBasicsIntro"' in app_js
+    assert '"locationMapIntro"' in app_js
+    assert 'dashboard-template-record-editor-tab-card' in template_html
+    assert '.record-editor-tab-card {' in dashboard_css
+    assert '.record-editor-tab-card-heading {' in dashboard_css
+
+
+def test_administration_navigation_uses_requested_order():
+    sidebar = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/sidebar.html"
+    ).read_text()
+    administration = sidebar.split(
+        'id="administration-nav-children"',
+        1,
+    )[1].split("</div>", 1)[0]
+    business = sidebar.split(
+        'id="tenant-nav-children"',
+        1,
+    )[1].split("</div>", 1)[0]
+
+    expected = [
+        "knowledge-sources",
+        "work-runs",
+        "audit-events",
+        "role-permissions",
+        "user-management",
+    ]
+    positions = [administration.index(f'data-view-link="{view}"') for view in expected]
+    assert positions == sorted(positions)
+    assert 'data-view-link="knowledge-sources"' not in business
+
+
+def test_unit_editor_includes_global_real_estate_categories():
+    app_js = (
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    config_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/config.js"
+    ).read_text()
+
+    for unit_type in (
+        "single_family_home",
+        "condominium",
+        "loft",
+        "co_living",
+        "bungalow",
+        "mixed_use_building",
+        "coworking_space",
+        "medical_office",
+        "resort_villa",
+        "logistics_center",
+        "data_center",
+        "agricultural_land",
+        "development_site",
+        "parking_space",
+    ):
+        assert f'"{unit_type}"' in config_js
+        assert f'"{unit_type}"' in app_js
+
+    assert '["hospitalityUnits"' in app_js
+    assert '["industrialUnits"' in app_js
+    assert "standaloneTypes.has(unitType.value) || land" in app_js
+
+
+def test_unit_supports_house_address_and_coordinates():
+    payload = UnitCreateRequest.model_validate({
+        "project_id": str(uuid4()),
+        "unit_code": "HOUSE-01",
+        "unit_type": "house",
+        "address": "123 Nguyen Hue, District 1",
+        "city": "Ho Chi Minh City",
+        "latitude": "10.776900",
+        "longitude": "106.700900",
+    })
+
+    assert payload.unit_type == "house"
+    assert payload.address == "123 Nguyen Hue, District 1"
+    assert str(payload.latitude) == "10.776900"
+    assert str(payload.longitude) == "106.700900"
+
+
+def test_unit_rejects_partial_coordinates():
+    with pytest.raises(
+        ValidationError,
+        match="latitude and longitude must be provided together",
+    ):
+        UnitCreateRequest.model_validate({
+            "project_id": str(uuid4()),
+            "unit_code": "HOUSE-02",
+            "latitude": "10.776900",
+        })
+
+    with pytest.raises(
+        ValidationError,
+        match="latitude and longitude must be updated together",
+    ):
+        UnitUpdateRequest.model_validate({
+            "version": 1,
+            "longitude": "106.700900",
+        })
 
 
 def test_customer_profile_patch_ignores_identifier_and_rejects_tenant():

@@ -4104,6 +4104,27 @@ button.knowledge-source-metric:focus-visible {
   font-size: 0.82rem;
 }
 
+.record-unit-type-field .form-select {
+  color: #1e3a5f;
+  border-color: #93b4e6;
+  background-color: #f8fbff;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.04);
+}
+
+.record-unit-type-field .form-select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.12);
+}
+
+.record-unit-type-field .form-text {
+  padding: 0.45rem 0.55rem;
+  color: #52657d;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  border-left: 2px solid #93b4e6;
+  background: #f7faff;
+}
+
 .data-json-input {
   min-height: 7.5rem;
   font-size: 0.74rem !important;
@@ -6054,20 +6075,189 @@ button.lineage-node:hover,
   max-width: none;
 }
 
-#record-modal.unit-inventory-modal .modal-dialog {
+#record-modal.real-estate-record-modal .modal-dialog {
   width: 90vw;
   max-width: 90vw;
   height: 90vh;
 }
 
-#record-modal.unit-inventory-modal .modal-content {
+#record-modal.real-estate-record-modal .modal-content {
   height: 90vh;
   max-height: 90vh;
 }
 
-#record-modal.unit-inventory-modal .modal-body {
+#record-modal.real-estate-record-modal .modal-body {
   flex: 1 1 auto;
   overflow-y: auto;
+}
+
+#record-modal.real-estate-record-modal .data-management-form > .record-nav-tabs {
+  position: sticky;
+  top: -1rem;
+  z-index: 4;
+  margin: -0.15rem -0.2rem 0.9rem !important;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.32rem;
+  overflow-x: auto;
+  padding: 0.55rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.85rem;
+  background: rgba(241, 245, 249, 0.96);
+  backdrop-filter: blur(10px);
+}
+
+#record-modal.real-estate-record-modal .record-nav-tabs .nav-item {
+  flex: 0 0 auto;
+}
+
+#record-modal.real-estate-record-modal .record-nav-tabs .nav-link {
+  min-height: 2.55rem;
+  padding: 0.62rem 0.78rem;
+  color: #64748b;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  white-space: nowrap;
+}
+
+#record-modal.real-estate-record-modal .record-nav-tabs .nav-link.active {
+  color: #1d4ed8;
+  border-color: #bfd3f4;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.09);
+}
+
+#record-modal.real-estate-record-modal .tab-pane {
+  min-height: 20rem;
+}
+
+.record-editor-tab-card {
+  overflow: hidden;
+  border: 1px solid #dde5ef;
+  border-radius: 0.9rem;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.035);
+}
+
+.record-editor-tab-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid #edf1f6;
+  background:
+    linear-gradient(90deg, rgba(219, 234, 254, 0.55), transparent 32%),
+    #fbfdff;
+}
+
+.record-editor-tab-card-heading > span {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 2.25rem;
+  place-items: center;
+  color: #2563eb;
+  border: 1px solid #d7e5fb;
+  border-radius: 0.7rem;
+  background: #edf5ff;
+}
+
+.record-editor-tab-card-heading h4 {
+  margin: 0 0 0.12rem;
+  color: #1e293b;
+  font-size: 0.86rem;
+  font-weight: 760;
+}
+
+.record-editor-tab-card-heading p {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.record-editor-tab-card-body {
+  padding: 1rem;
+}
+
+#record-modal.real-estate-record-modal .record-editor-tab-card-body .row {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+#record-modal.real-estate-record-modal .record-editor-tab-card-body .form-label {
+  margin-bottom: 0.38rem;
+  color: #334155;
+  font-size: 0.75rem;
+}
+
+#record-modal.real-estate-record-modal .record-editor-tab-card-body .form-control,
+#record-modal.real-estate-record-modal .record-editor-tab-card-body .form-select {
+  min-height: 2.55rem;
+  border-color: #dbe3ed;
+  border-radius: 0.58rem;
+  background-color: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+}
+
+#record-modal.real-estate-record-modal .record-editor-tab-card-body textarea.form-control {
+  min-height: 5.5rem;
+}
+
+#record-modal.real-estate-record-modal .tab-pane .opportunity-map-panel {
+  margin-top: 0.9rem;
+}
+
+#record-modal.real-estate-record-modal .tab-pane .opportunity-map-frame,
+#record-modal.real-estate-record-modal .tab-pane .opportunity-map-frame iframe {
+  min-height: 18rem;
+  height: 18rem;
+}
+
+#record-modal.real-estate-record-modal .record-image-editor {
+  min-height: 20rem;
+  margin-bottom: 0;
+}
+
+@media (max-width: 991.98px) {
+  #record-modal.real-estate-record-modal .modal-dialog {
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
+    height: calc(100dvh - 1rem);
+    margin: 0.5rem;
+  }
+
+  #record-modal.real-estate-record-modal .modal-content {
+    height: calc(100dvh - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+
+  #record-modal.real-estate-record-modal .record-nav-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  #record-modal.real-estate-record-modal .record-nav-tabs .nav-item {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 575.98px) {
+  #record-modal.real-estate-record-modal .modal-body {
+    padding: 0.75rem;
+  }
+
+  #record-modal.real-estate-record-modal .record-nav-tabs .nav-link {
+    padding: 0.5rem 0.65rem;
+    font-size: 0.78rem;
+  }
+
+  #record-modal.real-estate-record-modal .tab-pane .opportunity-map-frame,
+  #record-modal.real-estate-record-modal .tab-pane .opportunity-map-frame iframe {
+    min-height: 15rem;
+    height: 15rem;
+  }
 }
 
 #record-modal .modal-body {

@@ -99,6 +99,12 @@ real_estate_units = Table(
     Column("gross_area_m2", Numeric(12, 2)),
     Column("orientation", Text),
     Column("view_description", Text),
+    Column("address", Text),
+    Column("district", Text),
+    Column("city", Text),
+    Column("latitude", Numeric(9, 6)),
+    Column("longitude", Numeric(9, 6)),
+    Column("geom", NullType),
     Column("list_price", Numeric(18, 2)),
     Column("currency", String(10), nullable=False),
     Column("price_version", Integer, nullable=False),
@@ -1018,6 +1024,11 @@ class UnitCreateRequest(DataManagementModel):
     gross_area_m2: Decimal | None = Field(default=None, gt=0)
     orientation: str | None = None
     view_description: str | None = None
+    address: str | None = None
+    district: str | None = None
+    city: str | None = None
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
     list_price: Decimal | None = Field(default=None, ge=0)
     currency: str = Field(default="VND", min_length=3, max_length=10)
     price_version: int = Field(default=1, ge=1)
@@ -1030,6 +1041,12 @@ class UnitCreateRequest(DataManagementModel):
     source_system: str | None = None
     source_record_id: str | None = None
     source_updated_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_coordinates(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together.")
+        return self
 
 
 class UnitUpdateRequest(DataManagementModel):
@@ -1047,6 +1064,11 @@ class UnitUpdateRequest(DataManagementModel):
     gross_area_m2: Decimal | None = Field(default=None, gt=0)
     orientation: str | None = None
     view_description: str | None = None
+    address: str | None = None
+    district: str | None = None
+    city: str | None = None
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
     list_price: Decimal | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=10)
     price_version: int | None = Field(default=None, ge=1)
@@ -1073,6 +1095,9 @@ class UnitUpdateRequest(DataManagementModel):
         } & self.model_fields_set
         if any(getattr(self, field) is None for field in required):
             raise ValueError("Required unit fields cannot be null.")
+        coordinate_fields = {"latitude", "longitude"} & self.model_fields_set
+        if coordinate_fields and len(coordinate_fields) != 2:
+            raise ValueError("latitude and longitude must be updated together.")
         return self
 
 

@@ -360,7 +360,7 @@
 </template>
 
 <template id="dashboard-template-form-field">
-  <div class="{{columnClass}}">
+  <div class="{{columnClass}}" data-record-field-name="{{name}}">
     <label class="form-label" for="{{id}}">{{label}}{{#if required}} <span class="text-danger">*</span>{{/if}}</label>
     {{{control}}}
     {{#if hint}}<div class="form-text">{{hint}}</div>{{/if}}
@@ -369,6 +369,16 @@
 
 <template id="dashboard-template-record-field-row">
   <div class="row g-3">{{{fields}}}</div>
+</template>
+
+<template id="dashboard-template-record-editor-tab-card">
+  <section class="record-editor-tab-card">
+    <header class="record-editor-tab-card-heading">
+      <span><i class="bi {{icon}}" aria-hidden="true"></i></span>
+      <div><h4>{{title}}</h4><p>{{intro}}</p></div>
+    </header>
+    <div class="record-editor-tab-card-body">{{{body}}}</div>
+  </section>
 </template>
 
 <template id="dashboard-template-aggregation-rule-builder">

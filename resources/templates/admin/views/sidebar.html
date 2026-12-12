@@ -116,11 +116,6 @@
             data-tooltip-i18n="tooltipMetrics">
             <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span data-i18n="kpiCatalog">Business KPIs</span>
           </a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources"
-            data-bs-toggle="tooltip" data-bs-placement="right"
-            data-tooltip-i18n="tooltipKnowledgeSources">
-            <i class="bi bi-database-check" aria-hidden="true"></i><span data-i18n="knowledgeSources">Knowledge Sources</span>
-          </a>
         </div>
         <button id="customer-nav-toggle" class="workspace-nav-group" type="button" data-nav-toggle
           aria-expanded="true" aria-controls="customer-nav-children"
@@ -152,25 +147,30 @@
           <i class="bi bi-chevron-down ms-auto" aria-hidden="true"></i>
         </button>
         <div id="administration-nav-children" class="workspace-subnav">
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events"
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=knowledge-sources" data-view-link="knowledge-sources"
             data-bs-toggle="tooltip" data-bs-placement="right"
-            data-tooltip-i18n="tooltipAuditEvents">
-            <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
+            data-tooltip-i18n="tooltipKnowledgeSources">
+            <i class="bi bi-database-check" aria-hidden="true"></i><span data-i18n="knowledgeSources">Knowledge Sources</span>
           </a>
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=work-runs" data-view-link="work-runs"
             data-bs-toggle="tooltip" data-bs-placement="right"
             data-tooltip-i18n="tooltipWorkRuns">
             <i class="bi bi-diagram-3" aria-hidden="true"></i><span data-i18n="processingJobs">Processing &amp; Indexing Jobs</span>
           </a>
-          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=user-management" data-view-link="user-management"
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=audit-events" data-view-link="audit-events"
             data-bs-toggle="tooltip" data-bs-placement="right"
-            data-tooltip-i18n="tooltipUserManagement">
-            <i class="bi bi-person-gear" aria-hidden="true"></i><span data-i18n="userManagement">User Management</span>
+            data-tooltip-i18n="tooltipAuditEvents">
+            <i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="auditLog">Activity &amp; Audit</span>
           </a>
           <a class="subnav" href="/dashboard?sid={{ session_id }}&view=role-permissions" data-view-link="role-permissions"
             data-bs-toggle="tooltip" data-bs-placement="right"
             data-tooltip-i18n="tooltipRolePermissions">
             <i class="bi bi-shield-lock" aria-hidden="true"></i><span data-i18n="rolePermissions">Role Permissions</span>
+          </a>
+          <a class="subnav" href="/dashboard?sid={{ session_id }}&view=user-management" data-view-link="user-management"
+            data-bs-toggle="tooltip" data-bs-placement="right"
+            data-tooltip-i18n="tooltipUserManagement">
+            <i class="bi bi-person-gear" aria-hidden="true"></i><span data-i18n="userManagement">User Management</span>
           </a>
         </div>
       </nav>

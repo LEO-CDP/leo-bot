@@ -207,10 +207,16 @@
             ["block_code", "block", "text"],
             ["floor_number", "floor", "number"],
             ["unit_type", "unitType", "select", false, "", [
-              "apartment", "studio", "serviced_apartment", "duplex",
+              "house", "single_family_home", "apartment", "condominium",
+              "studio", "loft", "co_living", "serviced_apartment", "duplex",
               "penthouse", "condotel", "townhouse", "semi_detached_house",
-              "villa", "shophouse", "office", "retail_space", "restaurant",
-              "hotel_room", "warehouse", "factory", "land_plot"
+              "villa", "bungalow", "cottage", "cabin", "mobile_home",
+              "shophouse", "mixed_use_building", "office", "coworking_space",
+              "retail_space", "shopping_center", "restaurant", "medical_office",
+              "clinic", "hotel_room", "resort_villa", "warehouse", "factory",
+              "logistics_center", "flex_space", "data_center", "land_plot",
+              "residential_land", "commercial_land", "agricultural_land",
+              "farm", "development_site", "parking_space"
             ]],
             ["bedroom_count", "bedrooms", "number"],
             ["bathroom_count", "bathrooms", "number"],
@@ -221,6 +227,11 @@
               "south", "south_west", "west", "north_west"
             ]],
             ["view_description", "view", "text"],
+            ["address", "address", "textarea"],
+            ["district", "district", "text"],
+            ["city", "city", "text"],
+            ["latitude", "latitude", "number"],
+            ["longitude", "longitude", "number"],
             ["list_price", "listPrice", "number"],
             ["currency", "currency", "text", true, "VND"],
             ["price_version", "priceVersion", "number", false, 1],

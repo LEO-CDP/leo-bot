@@ -1568,6 +1568,12 @@ CREATE TABLE IF NOT EXISTS real_estate_units (
     gross_area_m2     NUMERIC(12, 2),
     orientation       TEXT,
     view_description  TEXT,
+    address           TEXT,
+    district          TEXT,
+    city              TEXT,
+    latitude          NUMERIC(9, 6),
+    longitude         NUMERIC(9, 6),
+    geom              GEOMETRY(Point, 4326),
     list_price        NUMERIC(18, 2),
     currency          VARCHAR(10) NOT NULL DEFAULT 'VND',
     price_version     INT NOT NULL DEFAULT 1,
@@ -1589,17 +1595,52 @@ CREATE TABLE IF NOT EXISTS real_estate_units (
     CHECK (gross_area_m2 IS NULL OR gross_area_m2 > 0),
     CHECK (list_price IS NULL OR list_price >= 0),
     CHECK (price_version > 0 AND version > 0),
+    CONSTRAINT real_estate_units_coordinates_check CHECK (
+        (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
+        OR (latitude IS NOT NULL AND longitude IS NOT NULL AND geom IS NOT NULL)
+    ),
     CHECK (inventory_status IN (
         'draft', 'available', 'hold', 'reserved', 'booking',
         'contracted', 'sold', 'blocked', 'withdrawn'
     ))
 );
 
+ALTER TABLE real_estate_units
+    ADD COLUMN IF NOT EXISTS address TEXT,
+    ADD COLUMN IF NOT EXISTS district TEXT,
+    ADD COLUMN IF NOT EXISTS city TEXT,
+    ADD COLUMN IF NOT EXISTS latitude NUMERIC(9, 6),
+    ADD COLUMN IF NOT EXISTS longitude NUMERIC(9, 6),
+    ADD COLUMN IF NOT EXISTS geom GEOMETRY(Point, 4326);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'real_estate_units'::regclass
+          AND conname = 'real_estate_units_coordinates_check'
+    ) THEN
+        ALTER TABLE real_estate_units
+            ADD CONSTRAINT real_estate_units_coordinates_check CHECK (
+                (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
+                OR (
+                    latitude IS NOT NULL
+                    AND longitude IS NOT NULL
+                    AND geom IS NOT NULL
+                )
+            );
+    END IF;
+END
+$$;
+
 CREATE INDEX IF NOT EXISTS idx_real_estate_units_public
     ON real_estate_units (tenant_id, project_id, inventory_status, status_as_of)
     WHERE is_public;
 CREATE INDEX IF NOT EXISTS idx_real_estate_units_code
     ON real_estate_units (tenant_id, unit_code);
+CREATE INDEX IF NOT EXISTS idx_real_estate_units_geom
+    ON real_estate_units USING GIST (geom);
 
 CREATE TABLE IF NOT EXISTS access_grants (
     id                    UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -2267,7 +2308,8 @@ SELECT
     u.block_code, u.floor_number, u.unit_type, u.bedroom_count,
     u.bathroom_count, u.net_area_m2, u.gross_area_m2, u.orientation,
     u.view_description, u.list_price, u.currency, u.price_version,
-    u.inventory_status, u.status_as_of, u.source_updated_at, u.attributes
+    u.inventory_status, u.status_as_of, u.source_updated_at, u.attributes,
+    u.address, u.district, u.city, u.latitude, u.longitude
 FROM real_estate_units AS u
 JOIN public_real_estate_projects AS p
   ON p.tenant_id = u.tenant_id AND p.id = u.project_id

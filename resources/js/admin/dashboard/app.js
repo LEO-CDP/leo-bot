@@ -1781,10 +1781,11 @@
           });
           const options = key === "unit_type"
             ? render("select-optgroups", {groups: [
-                ["residentialUnits", ["apartment", "studio", "serviced_apartment", "duplex", "penthouse", "condotel", "townhouse", "semi_detached_house", "villa", "shophouse"]],
-                ["commercialUnits", ["office", "retail_space", "restaurant"]],
-                ["hospitalityIndustrialUnits", ["hotel_room", "warehouse", "factory"]],
-                ["landUnits", ["land_plot"]],
+                ["residentialUnits", ["house", "single_family_home", "apartment", "condominium", "studio", "loft", "co_living", "serviced_apartment", "duplex", "penthouse", "condotel", "townhouse", "semi_detached_house", "villa", "bungalow", "cottage", "cabin", "mobile_home", "shophouse"]],
+                ["commercialUnits", ["mixed_use_building", "office", "coworking_space", "retail_space", "shopping_center", "restaurant", "medical_office", "clinic"]],
+                ["hospitalityUnits", ["hotel_room", "resort_villa"]],
+                ["industrialUnits", ["warehouse", "factory", "logistics_center", "flex_space", "data_center"]],
+                ["landUnits", ["land_plot", "residential_land", "commercial_land", "agricultural_land", "farm", "development_site", "parking_space"]],
               ].map(([groupKey, groupChoices]) => ({
                 label: t(groupKey),
                 options: renderChoice(groupChoices.filter(choice => choices.includes(choice))),
@@ -1878,6 +1879,7 @@
         return render("form-field", {
           columnClass: fullWidth ? "col-12" : "col-md-6",
           id,
+          name: key,
           label,
           required,
           control,
@@ -1887,7 +1889,7 @@
               ? t("orientationHint")
               : ["latitude", "longitude"].includes(key)
                 ? t("coordinatesHint")
-                : key === "address" && view === "opportunities"
+                : key === "address" && ["opportunities", "projects", "units"].includes(view)
                   ? t("mapAddressHint")
                   : "",
         });
@@ -1993,7 +1995,275 @@
           return {titleKey, icon, fields: sectionFields, collapsible: Boolean(collapsible)};
         }).filter(section => section.fields.length);
       }
-      function renderRecordEditorSections(view, fields, record, relationOptions) {
+      function bindUnitTypeLayout(form) {
+        if (state.view !== "units" || !form) return;
+        const unitType = form.elements?.namedItem("unit_type");
+        if (!unitType) return;
+        const standaloneTypes = new Set([
+          "house",
+          "single_family_home",
+          "townhouse",
+          "semi_detached_house",
+          "villa",
+          "bungalow",
+          "cottage",
+          "cabin",
+          "mobile_home",
+          "shophouse",
+          "resort_villa",
+        ]);
+        const residentialTypes = new Set([
+          "house",
+          "single_family_home",
+          "apartment",
+          "condominium",
+          "studio",
+          "loft",
+          "co_living",
+          "serviced_apartment",
+          "duplex",
+          "penthouse",
+          "condotel",
+          "townhouse",
+          "semi_detached_house",
+          "villa",
+          "bungalow",
+          "cottage",
+          "cabin",
+          "mobile_home",
+          "shophouse",
+          "resort_villa",
+        ]);
+        const hospitalityTypes = new Set(["hotel_room"]);
+        const landTypes = new Set([
+          "land_plot",
+          "residential_land",
+          "commercial_land",
+          "agricultural_land",
+          "farm",
+          "development_site",
+        ]);
+        const fieldWrapper = key => LeoAdminDom.one(
+          `[data-record-field-name="${key}"]`,
+          form
+        );
+        const setFieldActive = (key, active) => {
+          const control = form.elements?.namedItem(key);
+          const wrapper = fieldWrapper(key);
+          if (control) {
+            control.disabled = !active;
+            control.dataset.unitTypeInactive = active ? "false" : "true";
+          }
+          if (wrapper) {
+            wrapper.classList.toggle("d-none", !active);
+          }
+        };
+        const sync = () => {
+          const hasType = Boolean(unitType.value);
+          const land = landTypes.has(unitType.value);
+          const standalone = standaloneTypes.has(unitType.value) || land;
+          const residential = residentialTypes.has(unitType.value);
+          const hospitality = hospitalityTypes.has(unitType.value);
+          setFieldActive("block_code", !hasType || !standalone);
+          setFieldActive("floor_number", !hasType || !standalone);
+          setFieldActive("bedroom_count", !hasType || residential);
+          setFieldActive(
+            "bathroom_count",
+            !hasType || residential || hospitality
+          );
+          setFieldActive("orientation", !hasType || !land);
+          setFieldActive("view_description", !hasType || !land);
+          fieldWrapper("project_id")?.classList.toggle(
+            "col-12",
+            standalone
+          );
+          fieldWrapper("project_id")?.classList.toggle(
+            "col-md-6",
+            !standalone
+          );
+          fieldWrapper("unit_type")?.classList.add("record-unit-type-field");
+          const hint = LeoAdminDom.one(
+            '[data-record-field-name="unit_type"] .form-text',
+            form
+          );
+          if (hint) {
+            hint.textContent = !hasType
+              ? t("unitTypeHint")
+              : land
+              ? t("unitTypeLandHint")
+              : standalone
+                ? t("unitTypeStandaloneHint")
+                : residential
+                  ? t("unitTypeResidentialHint")
+                  : hospitality
+                    ? t("unitTypeHospitalityHint")
+                    : t("unitTypeCommercialHint");
+          }
+        };
+        unitType.addEventListener("change", sync);
+        sync();
+      }
+      function realEstateEditorTab(titleKey, introKey, icon, body) {
+        return render("record-editor-tab-card", {
+          title: t(titleKey),
+          intro: t(introKey),
+          icon,
+          body,
+        });
+      }
+      function renderRecordEditorSections(view, fields, record, relationOptions, imageUploader = "") {
+        if (view === "projects") {
+          const renderFields = names => render("record-field-row", {
+            fields: names.map(name => fields.find(field => field[0] === name))
+              .filter(Boolean)
+              .map(field => {
+                const value = field[0] === "attributes"
+                  ? attributesWithoutImage(record?.attributes)
+                  : record?.[field[0]];
+                return renderRecordFormField(view, field, value, relationOptions);
+              })
+              .join(""),
+          });
+          return detailTabs([
+            {
+              label: t("projectBasics"),
+              icon: "bi-building",
+              content: realEstateEditorTab(
+                "projectBasics",
+                "projectBasicsIntro",
+                "bi-building",
+                renderFields(["project_code", "name", "legal_entity_code", "project_type"])
+              ),
+            },
+            {
+              label: t("projectLifecycle"),
+              icon: "bi-signpost-split",
+              content: realEstateEditorTab(
+                "projectLifecycle",
+                "projectLifecycleIntro",
+                "bi-signpost-split",
+                renderFields(["status", "sales_approval_status", "published_at"])
+              ),
+            },
+            {
+              label: t("locationMap"),
+              icon: "bi-geo-alt",
+              content: realEstateEditorTab(
+                "locationMap",
+                "locationMapIntro",
+                "bi-geo-alt",
+                renderFields(["address", "district", "city", "region_id", "latitude", "longitude"])
+                  + renderOpportunityMap(record, true)
+              ),
+            },
+            {
+              label: t("projectStory"),
+              icon: "bi-card-text",
+              content: realEstateEditorTab(
+                "projectStory",
+                "projectStoryIntro",
+                "bi-card-text",
+                renderFields(["description"])
+              ),
+            },
+            {
+              label: t("optionalMedia"),
+              icon: "bi-images",
+              content: realEstateEditorTab(
+                "optionalMedia",
+                "optionalMediaIntro",
+                "bi-images",
+                imageUploader
+              ),
+            },
+            {
+              label: t("dataLineage"),
+              icon: "bi-diagram-3",
+              content: realEstateEditorTab(
+                "dataLineage",
+                "dataLineageIntro",
+                "bi-diagram-3",
+                renderFields(["source_system", "source_record_id", "source_updated_at", "attributes"])
+              ),
+            },
+          ]);
+        }
+        if (view === "units") {
+          const renderFields = names => render("record-field-row", {
+            fields: names.map(name => fields.find(field => field[0] === name))
+              .filter(Boolean)
+              .map(field => {
+                const value = field[0] === "attributes"
+                  ? attributesWithoutImage(record?.attributes)
+                  : record?.[field[0]];
+                return renderRecordFormField(view, field, value, relationOptions);
+              })
+              .join(""),
+          });
+          return detailTabs([
+            {
+              label: t("unitBasics"),
+              icon: "bi-box-seam",
+              content: realEstateEditorTab(
+                "unitBasics",
+                "unitBasicsIntro",
+                "bi-box-seam",
+                renderFields(["unit_code", "unit_type", "project_id", "block_code", "floor_number"])
+              ),
+            },
+            {
+              label: t("propertyDetails"),
+              icon: "bi-house-check",
+              content: realEstateEditorTab(
+                "propertyDetails",
+                "propertyDetailsIntro",
+                "bi-house-check",
+                renderFields(["bedroom_count", "bathroom_count", "net_area_m2", "gross_area_m2", "orientation", "view_description"])
+              ),
+            },
+            {
+              label: t("locationMap"),
+              icon: "bi-geo-alt",
+              content: realEstateEditorTab(
+                "locationMap",
+                "locationMapIntro",
+                "bi-geo-alt",
+                renderFields(["address", "district", "city", "latitude", "longitude"])
+                  + renderOpportunityMap(record, true)
+              ),
+            },
+            {
+              label: t("pricingAvailability"),
+              icon: "bi-cash-coin",
+              content: realEstateEditorTab(
+                "pricingAvailability",
+                "pricingAvailabilityIntro",
+                "bi-cash-coin",
+                renderFields(["list_price", "currency", "price_version", "inventory_status", "status_as_of", "is_public"])
+              ),
+            },
+            {
+              label: t("optionalMedia"),
+              icon: "bi-images",
+              content: realEstateEditorTab(
+                "optionalMedia",
+                "optionalMediaIntro",
+                "bi-images",
+                imageUploader
+              ),
+            },
+            {
+              label: t("dataLineage"),
+              icon: "bi-diagram-3",
+              content: realEstateEditorTab(
+                "dataLineage",
+                "dataLineageIntro",
+                "bi-diagram-3",
+                renderFields(["source_system", "source_record_id", "source_updated_at", "attributes"])
+              ),
+            },
+          ]);
+        }
         if (view === "metrics") {
           const renderFields = names => render("record-field-row", {
             fields: names
@@ -2197,7 +2467,7 @@
         });
       }
       function bindOpportunityMapPreview(form) {
-        if (state.view !== "opportunities" || !form) return;
+        if (!["opportunities", "projects", "units"].includes(state.view) || !form) return;
         const latitude = form.elements?.namedItem("latitude");
         const longitude = form.elements?.namedItem("longitude");
         const address = form.elements?.namedItem("address");
@@ -2408,7 +2678,12 @@
         const payload = {};
         fields.forEach(([key, , type]) => {
           const control = form.elements.namedItem(key);
-          if (!control || control.disabled) return;
+          if (!control) return;
+          if (control.dataset.unitTypeInactive === "true") {
+            payload[key] = null;
+            return;
+          }
+          if (control.disabled) return;
           if (type === "boolean") {
             payload[key] = Boolean(control.checked);
             return;
@@ -2453,7 +2728,10 @@
         const view = state.view;
         const config = managementConfig[view];
         if (!config || !canManageCurrentView()) return;
-        $("record-modal").classList.toggle("unit-inventory-modal", view === "units");
+        $("record-modal").classList.toggle(
+          "real-estate-record-modal",
+          ["projects", "units"].includes(view)
+        );
         state.recordDetail = record;
         state.recordEditorMode = record ? "edit" : "create";
         const title = record
@@ -2481,8 +2759,16 @@
             icon: moduleConfig[view].icon,
             title,
             hint: t("requiredFieldsHint"),
-            imageUploader: renderRecordImageUploader(view, record),
-            sections: renderRecordEditorSections(view, config.fields, record, relationOptions),
+            imageUploader: ["projects", "units"].includes(view)
+              ? ""
+              : renderRecordImageUploader(view, record),
+            sections: renderRecordEditorSections(
+              view,
+              config.fields,
+              record,
+              relationOptions,
+              renderRecordImageUploader(view, record)
+            ),
             version: ["units", "metrics"].includes(view) && record ? record.version ?? 1 : "",
           });
           $("record-modal-actions").innerHTML = render("record-editor-actions", {
@@ -2492,6 +2778,7 @@
           $("record-editor-form").addEventListener("submit", saveRecordEditor);
           bindMetricAggregationBuilder($("record-editor-form"));
           bindOpportunityMapPreview($("record-editor-form"));
+          bindUnitTypeLayout($("record-editor-form"));
           await bindRecordImageUploader(view);
           $("record-editor-cancel").addEventListener("click", () => {
             if (record) openRecord(record);
@@ -5119,6 +5406,17 @@
             ].join("")})
           },
           {
+            label: t("location"),
+            icon: "bi-geo-alt",
+            content: render("detail-grid", {items: [
+              detailItem(t("address"), record.address, "bi-signpost"),
+              detailItem(t("district"), record.district, "bi-geo"),
+              detailItem(t("city"), record.city, "bi-buildings"),
+              detailItem(t("latitude"), record.latitude, "bi-crosshair"),
+              detailItem(t("longitude"), record.longitude, "bi-crosshair2"),
+            ].join("")}) + renderOpportunityMap(record)
+          },
+          {
             label: t("technicalDetails"),
             icon: "bi-rulers",
             content: render("detail-grid", {items: [
@@ -5208,7 +5506,10 @@
 
       async function openRecord(record) {
         const config = moduleConfig[state.view];
-        $("record-modal").classList.toggle("unit-inventory-modal", state.view === "units");
+        $("record-modal").classList.toggle(
+          "real-estate-record-modal",
+          ["projects", "units"].includes(state.view)
+        );
         state.recordEditorMode = "view";
         const renderers = {
           "legal-entities": renderLegalEntityDetail,

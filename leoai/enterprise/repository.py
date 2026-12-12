@@ -289,6 +289,11 @@ RESOURCE_CATALOG = {
             real_estate_units.c.gross_area_m2,
             real_estate_units.c.orientation,
             real_estate_units.c.view_description,
+            real_estate_units.c.address,
+            real_estate_units.c.district,
+            real_estate_units.c.city,
+            real_estate_units.c.latitude,
+            real_estate_units.c.longitude,
             real_estate_units.c.list_price,
             real_estate_units.c.currency,
             real_estate_units.c.price_version,
@@ -307,6 +312,9 @@ RESOURCE_CATALOG = {
             real_estate_units.c.block_code,
             real_estate_units.c.unit_type,
             real_estate_units.c.orientation,
+            real_estate_units.c.address,
+            real_estate_units.c.district,
+            real_estate_units.c.city,
         ),
         filters={
             "project_id": FilterDefinition(
