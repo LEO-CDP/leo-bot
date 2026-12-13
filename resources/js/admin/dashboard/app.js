@@ -307,6 +307,9 @@
         LeoAdminDom.all("[data-i18n]").forEach(element => {
           element.textContent = t(element.dataset.i18n);
         });
+        LeoAdminDom.all("[data-i18n-label]").forEach(element => {
+          element.label = t(element.dataset.i18nLabel);
+        });
         [
           ["data-i18n-aria-label", "aria-label"],
           ["data-i18n-placeholder", "placeholder"],

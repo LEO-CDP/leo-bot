@@ -83,19 +83,96 @@
             <div><h3 data-i18n="sourceDetails">Source details</h3><span data-i18n="sourceDetailsHint">Name, ownership and governance metadata</span></div>
           </div>
           <div class="row g-3">
-            <div class="col-lg-6">
+            <div class="col-lg-5">
               <label class="form-label" for="knowledge-source-upload-name"><i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i><span data-i18n="sourceName">Source name</span> <span class="text-danger">*</span></label>
               <input id="knowledge-source-upload-name" class="form-control" name="name" required maxlength="255">
             </div>
-            <div class="col-lg-3">
+            <div class="col-lg-4">
               <label class="form-label" for="knowledge-source-upload-type"><i class="bi bi-tag me-1" aria-hidden="true"></i><span data-i18n="sourceType">Source type</span></label>
-              <select id="knowledge-source-upload-type" class="form-select" name="source_type">
-                <option value="uploaded_document" selected data-i18n="uploadedDocument">Uploaded document</option>
-                <option value="knowledge_base_article" data-i18n="knowledgeBaseArticle">Knowledge base article</option>
-                <option value="report_analytics" data-i18n="reportAnalytics">Report / analytics</option>
-                <option value="research_paper" data-i18n="researchPaper">Research paper</option>
-                <option value="dataset" data-i18n="dataset">Dataset</option>
+              <select id="knowledge-source-upload-type" class="form-select" name="source_type"
+                aria-describedby="knowledge-source-upload-type-hint">
+                <optgroup label="General" data-i18n-label="generalKnowledgeTypeGroup">
+                  <option value="uploaded_document" selected data-i18n="uploadedDocument">Uploaded document</option>
+                  <option value="ebook" data-i18n="ebook">E-book</option>
+                  <option value="image" data-i18n="image">Image</option>
+                  <option value="knowledge_base_article" data-i18n="knowledgeBaseArticle">Knowledge base article</option>
+                  <option value="report_analytics" data-i18n="reportAnalytics">Report / analytics</option>
+                  <option value="research_paper" data-i18n="researchPaper">Research paper</option>
+                  <option value="white_paper" data-i18n="whitePaper">White paper</option>
+                  <option value="news_article" data-i18n="newsArticle">News / article</option>
+                  <option value="manual" data-i18n="manual">Manual / guide</option>
+                  <option value="faq" data-i18n="faq">FAQ</option>
+                  <option value="policy_document" data-i18n="policyDocument">Policy document</option>
+                  <option value="dataset" data-i18n="dataset">Dataset</option>
+                  <option value="web_page" data-i18n="webPage">Web page</option>
+                  <option value="book_summary" data-i18n="bookSummary">Book summary</option>
+                  <option value="other" data-i18n="other">Other</option>
+                </optgroup>
+                <optgroup label="Real estate" data-i18n-label="realEstateKnowledgeTypeGroup">
+                  <option value="property_listing" data-i18n="propertyListing">Property listing</option>
+                  <option value="project_brochure" data-i18n="projectBrochure">Project brochure</option>
+                  <option value="floor_plan" data-i18n="floorPlan">Floor plan</option>
+                  <option value="property_valuation" data-i18n="propertyValuation">Property valuation</option>
+                  <option value="market_analysis" data-i18n="marketAnalysis">Market analysis</option>
+                  <option value="sales_contract" data-i18n="salesContract">Sales contract</option>
+                  <option value="lease_agreement" data-i18n="leaseAgreement">Lease agreement</option>
+                  <option value="zoning_approval" data-i18n="zoningApproval">Zoning / planning approval</option>
+                  <option value="construction_spec" data-i18n="constructionSpec">Construction specification</option>
+                  <option value="handover_document" data-i18n="handoverDocument">Handover document</option>
+                </optgroup>
+                <optgroup label="Hospitality - Lodging" data-i18n-label="lodgingKnowledgeTypeGroup">
+                  <option value="hotel_property_profile" data-i18n="hotelPropertyProfile">Hotel / resort profile</option>
+                  <option value="homestay_guesthouse_profile" data-i18n="homestayGuesthouseProfile">Homestay / guesthouse profile</option>
+                  <option value="room_inventory" data-i18n="roomInventory">Room inventory</option>
+                  <option value="reservation_policy" data-i18n="reservationPolicy">Reservation policy</option>
+                  <option value="guest_review" data-i18n="guestReview">Guest review</option>
+                  <option value="hospitality_sop" data-i18n="hospitalitySop">Hospitality SOP</option>
+                </optgroup>
+                <optgroup label="Hospitality - Food and beverage" data-i18n-label="foodBeverageKnowledgeTypeGroup">
+                  <option value="restaurant_profile" data-i18n="restaurantProfile">Restaurant profile</option>
+                  <option value="cafe_bar_profile" data-i18n="cafeBarProfile">Cafe / bar profile</option>
+                  <option value="banquet_service" data-i18n="banquetService">Banquet / event dining service</option>
+                </optgroup>
+                <optgroup label="Hospitality - Tours and transportation" data-i18n-label="toursTransportKnowledgeTypeGroup">
+                  <option value="travel_agency_profile" data-i18n="travelAgencyProfile">Travel agency / tour operator</option>
+                  <option value="tour_package" data-i18n="tourPackage">Tour package</option>
+                  <option value="travel_itinerary" data-i18n="travelItinerary">Travel itinerary</option>
+                  <option value="travel_transport" data-i18n="travelTransport">Travel transportation</option>
+                  <option value="destination_guide" data-i18n="destinationGuide">Destination guide</option>
+                </optgroup>
+                <optgroup label="Hospitality - Entertainment and events" data-i18n-label="entertainmentEventsKnowledgeTypeGroup">
+                  <option value="amusement_park_profile" data-i18n="amusementParkProfile">Amusement / theme park</option>
+                  <option value="spa_wellness_profile" data-i18n="spaWellnessProfile">Spa / wellness center</option>
+                  <option value="cruise_profile" data-i18n="cruiseProfile">Cruise / yacht</option>
+                  <option value="event_service" data-i18n="eventService">Event organization service</option>
+                </optgroup>
+                <optgroup label="Education" data-i18n-label="educationKnowledgeTypeGroup">
+                  <option value="course_syllabus" data-i18n="courseSyllabus">Course syllabus</option>
+                  <option value="lesson_plan" data-i18n="lessonPlan">Lesson plan</option>
+                  <option value="lecture_notes" data-i18n="lectureNotes">Lecture notes</option>
+                  <option value="course_lecture" data-i18n="courseLecture">Course lecture</option>
+                  <option value="presentation_slides" data-i18n="presentationSlides">Presentation / slides</option>
+                  <option value="textbook" data-i18n="textbook">Textbook</option>
+                  <option value="exam_paper" data-i18n="examPaper">Exam / assessment paper</option>
+                  <option value="student_handbook" data-i18n="studentHandbook">Student handbook</option>
+                  <option value="admissions_guide" data-i18n="admissionsGuide">Admissions guide</option>
+                  <option value="curriculum" data-i18n="curriculum">Curriculum</option>
+                  <option value="training_material" data-i18n="trainingMaterial">Training material</option>
+                </optgroup>
+                <optgroup label="Data and technology" data-i18n-label="dataTechnologyKnowledgeTypeGroup">
+                  <option value="code_repository" data-i18n="codeRepository">Code repository</option>
+                  <option value="api_documentation" data-i18n="apiDocumentation">API documentation</option>
+                  <option value="system_log" data-i18n="systemLog">System log</option>
+                  <option value="conversation_log" data-i18n="conversationLog">Conversation log</option>
+                  <option value="meeting_transcript" data-i18n="meetingTranscript">Meeting transcript</option>
+                  <option value="social_media_post" data-i18n="socialMediaPost">Social media post</option>
+                  <option value="video_transcript" data-i18n="videoTranscript">Video transcript</option>
+                  <option value="audio_transcript" data-i18n="audioTranscript">Audio transcript</option>
+                </optgroup>
               </select>
+              <small id="knowledge-source-upload-type-hint" class="form-text text-secondary" data-i18n="knowledgeSourceTypeHint">
+                Choose the closest category for better indexing and filtering.
+              </small>
             </div>
             <div class="col-lg-3">
               <label class="form-label" for="knowledge-source-upload-owner"><i class="bi bi-people me-1" aria-hidden="true"></i><span data-i18n="ownerUnit">Owner team</span></label>

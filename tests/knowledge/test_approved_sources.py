@@ -1,4 +1,6 @@
 import json
+import re
+from typing import get_args
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,9 +21,11 @@ from leoai.enterprise.models import (
     GovernanceAction,
     KnowledgeSourceCreateRequest,
     KnowledgeSourceUpdateRequest,
+    KnowledgeSourceTypeValue,
     TenantIdentity,
     normalize_executive_role,
 )
+from leoai.knowledge.models import KnowledgeSourceType
 from leoai.enterprise.repository import TenantKnowledgeUnitOfWork
 from leoai.enterprise.service import TenantKnowledgeService
 from leobot_router.leobot_admin_router import require_authenticated_admin
@@ -49,6 +53,97 @@ def test_knowledge_source_request_models_use_conservative_defaults():
         KnowledgeSourceUpdateRequest()
     with pytest.raises(ValueError, match="Input should be"):
         KnowledgeSourceCreateRequest(name="Public", visibility_scope="public")
+
+
+@pytest.mark.parametrize(
+    "source_type",
+    [
+        "ebook", "image", "course_lecture", "presentation_slides", "faq",
+        "property_listing", "project_brochure", "floor_plan",
+        "property_valuation", "market_analysis", "sales_contract",
+        "lease_agreement", "zoning_approval", "construction_spec",
+        "handover_document",
+        "hotel_property_profile", "room_inventory", "travel_itinerary",
+        "tour_package", "reservation_policy", "guest_review",
+        "hospitality_sop", "destination_guide",
+        "homestay_guesthouse_profile", "restaurant_profile",
+        "cafe_bar_profile", "banquet_service", "travel_agency_profile",
+        "travel_transport", "amusement_park_profile",
+        "spa_wellness_profile", "cruise_profile", "event_service",
+        "course_syllabus", "lesson_plan", "lecture_notes", "exam_paper",
+        "student_handbook", "admissions_guide", "curriculum",
+        "training_material",
+    ],
+)
+def test_popular_knowledge_source_types_are_accepted(source_type):
+    created = KnowledgeSourceCreateRequest(
+        name=f"Popular source: {source_type}",
+        source_type=source_type,
+    )
+
+    assert created.source_type == source_type
+    assert KnowledgeSourceType(source_type).value == source_type
+
+
+def test_knowledge_source_types_stay_consistent_across_surfaces():
+    enum_values = {member.value for member in KnowledgeSourceType}
+    literal_values = set(get_args(KnowledgeSourceTypeValue))
+    assert literal_values == enum_values
+
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "resources/templates/admin/views/modals/knowledge-source-upload.html").read_text()
+    html_values = set(re.findall(r'<option value="([^"]+)"', html)) - {"internal"}
+    assert html_values == enum_values
+
+    sql = (root / "sql_scripts/leo360_schema.sql").read_text()
+    enum_block = re.search(
+        r"CREATE TYPE knowledge_source_type AS ENUM \((.*?)\n\s*\);",
+        sql,
+        re.DOTALL,
+    )
+    assert enum_block is not None
+    sql_values = set(re.findall(r"'([^']+)'", enum_block.group(1)))
+    assert sql_values == enum_values
+
+    config = (root / "resources/js/admin/dashboard/config.js").read_text()
+    source_field = re.search(
+        r'\["source_type", "sourceType", "select", true, "[^"]*", \[(.*?)\]\]',
+        config,
+        re.DOTALL,
+    )
+    assert source_field is not None
+    config_values = set(re.findall(r'"([a-z][a-z0-9]*(?:_[a-z0-9]+)*)"', source_field.group(1)))
+    assert config_values == enum_values
+
+    text_files = []
+    value_files = []
+    for filename in (
+        "i18n-texts-en.js",
+        "i18n-texts-vi.js",
+        "i18n-values-en.js",
+        "i18n-values-vi.js",
+    ):
+        content = (
+            root / "resources/js/admin/dashboard" / filename
+        ).read_text()
+        keys = set(re.findall(r'^\s*"([^"]+)":', content, re.MULTILINE))
+        if "i18n-texts-" in filename:
+            text_files.append(keys)
+        else:
+            value_files.append(keys)
+
+    option_i18n_keys = set(
+        re.findall(r'<option[^>]*data-i18n="([^"]+)"', html)
+    ) - {"internal"}
+    group_i18n_keys = set(
+        re.findall(r'<optgroup[^>]*data-i18n-label="([^"]+)"', html)
+    )
+    for keys in text_files:
+        assert option_i18n_keys <= keys
+        assert group_i18n_keys <= keys
+        assert "knowledgeSourceTypeHint" in keys
+    for keys in value_files:
+        assert enum_values <= keys
 
 
 @pytest.mark.asyncio

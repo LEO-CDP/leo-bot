@@ -39,11 +39,69 @@ BEGIN
     -- Type of knowledge source (book, report, dataset, ...)
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'knowledge_source_type') THEN
         CREATE TYPE knowledge_source_type AS ENUM (
-            'book_summary', 'report_analytics', 'uploaded_document', 'web_page',
-            'research_paper', 'knowledge_base_article', 'dataset', 'code_repository',
+            'book_summary', 'ebook', 'report_analytics', 'uploaded_document', 'web_page',
+            'research_paper', 'knowledge_base_article', 'textbook', 'white_paper',
+            'news_article', 'manual', 'faq', 'policy_document', 'course_lecture',
+            'presentation_slides', 'property_listing', 'project_brochure', 'floor_plan',
+            'property_valuation', 'market_analysis', 'sales_contract', 'lease_agreement',
+            'zoning_approval', 'construction_spec', 'handover_document', 'dataset', 'code_repository',
+            'hotel_property_profile', 'room_inventory', 'travel_itinerary', 'tour_package',
+            'reservation_policy', 'guest_review', 'hospitality_sop', 'destination_guide',
+            'homestay_guesthouse_profile', 'restaurant_profile', 'cafe_bar_profile',
+            'banquet_service', 'travel_agency_profile', 'travel_transport',
+            'amusement_park_profile', 'spa_wellness_profile', 'cruise_profile', 'event_service',
+            'course_syllabus', 'lesson_plan', 'lecture_notes', 'exam_paper',
+            'student_handbook', 'admissions_guide', 'curriculum', 'training_material',
             'api_documentation', 'system_log', 'conversation_log', 'meeting_transcript',
-            'social_media_post', 'video_transcript', 'audio_transcript', 'other'
+            'social_media_post', 'image', 'video_transcript', 'audio_transcript', 'other'
         );
+    ELSE
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'ebook';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'textbook';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'white_paper';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'news_article';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'manual';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'faq';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'policy_document';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'course_lecture';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'presentation_slides';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'property_listing';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'project_brochure';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'floor_plan';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'property_valuation';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'market_analysis';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'sales_contract';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'lease_agreement';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'zoning_approval';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'construction_spec';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'handover_document';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'hotel_property_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'room_inventory';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'travel_itinerary';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'tour_package';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'reservation_policy';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'guest_review';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'hospitality_sop';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'destination_guide';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'homestay_guesthouse_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'restaurant_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'cafe_bar_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'banquet_service';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'travel_agency_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'travel_transport';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'amusement_park_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'spa_wellness_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'cruise_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'event_service';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'course_syllabus';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'lesson_plan';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'lecture_notes';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'exam_paper';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'student_handbook';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'admissions_guide';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'curriculum';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'training_material';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'image';
     END IF;
 
     -- State of a document in the ingestion pipeline
