@@ -322,10 +322,14 @@ def test_publish_event_persists_source_and_run_replay_then_publishes(monkeypatch
         work_run_id="run-1",
         dagster_run_id="dagster-1",
         status="failed",
+        progress=90,
+        phase="index",
         error="bad file",
     )
 
     assert event["status"] == "failed"
+    assert event["progress"] == 90
+    assert event["phase"] == "index"
     set_keys = [item[1][0] for item in writes if item[0] == "set"]
     published_keys = [item[1][0] for item in writes if item[0] == "publish"]
     assert set_keys == [

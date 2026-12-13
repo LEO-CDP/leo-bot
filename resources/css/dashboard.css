@@ -5174,6 +5174,10 @@ button.knowledge-source-metric:focus-visible {
   background-color: #ef4444;
 }
 
+.knowledge-upload-progress-panel.is-error .knowledge-upload-steps li.is-active {
+  color: #b91c1c;
+}
+
 .knowledge-upload-progress-heading {
   display: flex;
   align-items: flex-start;

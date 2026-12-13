@@ -2127,6 +2127,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     ).read_text()
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
+    assert "knowledgeUploadMaxProgress" in dashboard_js
+    assert "extractingKnowledgeSource" in dashboard_js
+    assert "Math.round(Math.min(percent, 100) * 0.25)" in dashboard_js
     dashboard_config_js = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/config.js"

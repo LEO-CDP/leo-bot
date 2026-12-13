@@ -2931,8 +2931,10 @@
           })),
         });
       }
+      let knowledgeUploadMaxProgress = 0;
       async function openKnowledgeSourceUpload() {
         if (!canManageKnowledge()) return;
+        knowledgeUploadMaxProgress = 0;
         $("knowledge-source-upload-form").reset();
         $("knowledge-source-upload-name").value = "";
         $("knowledge-source-upload-metadata").value = "{}";
@@ -2987,13 +2989,16 @@
         $("knowledge-source-upload-name").focus();
       }
       function updateKnowledgeUploadProgress(percent, step, title) {
-        const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+        const requestedPercent = Math.max(0, Math.min(100, Math.round(percent)));
+        const safePercent = Math.max(knowledgeUploadMaxProgress, requestedPercent);
+        knowledgeUploadMaxProgress = safePercent;
         $("knowledge-upload-progress-panel").classList.remove("d-none");
         $("knowledge-upload-progress-title").textContent = title;
         $("knowledge-upload-progress-percent").textContent = `${safePercent}%`;
         const bar = $("knowledge-upload-progress-bar");
         const progressClass = `knowledge-upload-progress-${Math.floor(safePercent / 10) * 10}`;
         bar.className = `progress-bar progress-bar-striped progress-bar-animated ${progressClass}`;
+        bar.style.width = `${safePercent}%`;
         bar.parentElement.setAttribute("aria-valuenow", String(safePercent));
         const steps = ["upload", "extract", "embed", "index"];
         const activeIndex = Math.max(0, steps.indexOf(step));
@@ -3018,6 +3023,7 @@
         $("knowledge-source-upload-close").disabled = false;
       }
       function setKnowledgeUploadProcessing() {
+        knowledgeUploadMaxProgress = 0;
         const button = $("knowledge-source-upload-submit");
         button.disabled = true;
         button.type = "submit";
@@ -3159,14 +3165,14 @@
         try {
           const source = await uploadKnowledgeSource(request, percent => {
             updateKnowledgeUploadProgress(
-              Math.min(percent, 100),
+              Math.round(Math.min(percent, 100) * 0.25),
               "upload",
               t("uploadTransferring")
             );
           });
           updateKnowledgeUploadProgress(
-            100,
-            "upload",
+            30,
+            "extract",
             t("uploadCompleteQueued")
           );
           const uploadedSource = source.source || source;
@@ -3195,6 +3201,32 @@
         const eventUrl = appendSession(
           `${apiBase}/knowledge-sources/${encodeURIComponent(sourceId)}/ingestion-events`
         );
+        function ingestionProgress(status) {
+          if (status.status === "active") {
+            return {percent: 100, step: "index", titleKey: "indexingComplete"};
+          }
+          if (status.status === "failed") {
+            return {percent: 90, step: "index", titleKey: "ingestionFailed"};
+          }
+          const phase = String(status.phase || "").toLowerCase();
+          if (phase === "extract") {
+            return {percent: 45, step: "extract", titleKey: "extractingKnowledgeSource"};
+          }
+          if (phase === "embed") {
+            return {percent: 70, step: "embed", titleKey: "embeddingKnowledgeSource"};
+          }
+          if (phase === "index") {
+            return {percent: 90, step: "index", titleKey: "indexingKnowledgeSource"};
+          }
+          const reported = Number(status.progress || 0);
+          if (reported >= 70) {
+            return {percent: 70, step: "embed", titleKey: "embeddingKnowledgeSource"};
+          }
+          if (reported >= 10) {
+            return {percent: 45, step: "extract", titleKey: "extractingKnowledgeSource"};
+          }
+          return {percent: 30, step: "extract", titleKey: "uploadCompleteQueued"};
+        }
         if ("EventSource" in window) {
           const eventResult = await new Promise(resolve => {
             const events = new EventSource(eventUrl);
@@ -3205,18 +3237,17 @@
             events.onmessage = event => {
               try {
                 const status = JSON.parse(event.data);
-                if (status.status === "processing") {
+                if (status.status === "processing" || status.status === "pending") {
+                  const stage = ingestionProgress(status);
                   updateKnowledgeUploadProgress(
-                    70,
-                    "embed",
-                    t("embeddingKnowledgeSource")
+                    stage.percent,
+                    stage.step,
+                    t(stage.titleKey)
                   );
                   resultBox.textContent = t("knowledgeSourceProgress", {
                     name,
                     status: humanize(status.status),
-                    progress: status.progress
-                      ? compactNumber(status.progress)
-                      : "10",
+                    progress: compactNumber(stage.percent),
                   });
                 }
                 if (["active", "failed"].includes(status.status)) {
@@ -3239,10 +3270,11 @@
           });
           if (eventResult) {
             const succeeded = eventResult.status === "active";
+            const stage = ingestionProgress(eventResult);
             updateKnowledgeUploadProgress(
-              100,
-              "index",
-              t(succeeded ? "indexingComplete" : "ingestionFailed")
+              stage.percent,
+              stage.step,
+              t(stage.titleKey)
             );
             resultBox.className =
               `knowledge-upload-result ${succeeded ? "is-success" : "is-error"} mt-3 mb-0`;
@@ -3270,10 +3302,11 @@
             );
             if (terminal.has(status.status)) {
               const succeeded = status.status === "active";
+              const stage = ingestionProgress(status);
               updateKnowledgeUploadProgress(
-                100,
-                "index",
-                t(succeeded ? "indexingComplete" : "ingestionFailed")
+                stage.percent,
+                stage.step,
+                t(stage.titleKey)
               );
               resultBox.className =
                 `knowledge-upload-result ${succeeded ? "is-success" : "is-error"} mt-3 mb-0`;
@@ -3294,15 +3327,21 @@
             resultBox.textContent = t("knowledgeSourceProgress", {
               name,
               status: humanize(status.status),
-              progress: compactNumber(status.work_run?.progress || 0),
+              progress: compactNumber(
+                ingestionProgress({
+                  status: status.status,
+                  progress: status.work_run?.progress,
+                }).percent
+              ),
+            });
+            const stage = ingestionProgress({
+              status: status.status,
+              progress: status.work_run?.progress,
             });
             updateKnowledgeUploadProgress(
-              Math.max(
-                35,
-                Number(status.work_run?.progress || 0)
-              ),
-              "embed",
-              t("embeddingKnowledgeSource")
+              stage.percent,
+              stage.step,
+              t(stage.titleKey)
             );
           } catch (error) {
             resultBox.className =

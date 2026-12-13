@@ -919,6 +919,13 @@ async def knowledge_source_ingestion_events(
                             str(work_run["id"]) if work_run.get("id") else None
                         ),
                     }
+                    work_run_progress = work_run.get("progress")
+                    if isinstance(work_run_progress, int):
+                        event["progress"] = work_run_progress
+                        if work_run_progress >= 70:
+                            event["phase"] = "embed"
+                        elif work_run_progress >= 10:
+                            event["phase"] = "extract"
                     if status["latest_error"]:
                         event["error"] = status["latest_error"]
                     external_run_id = work_run.get("external_run_id")

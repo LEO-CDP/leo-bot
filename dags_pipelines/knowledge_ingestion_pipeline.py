@@ -167,6 +167,8 @@ def _publish(
     *,
     dagster_run_id: str | None = None,
     chunk_count: int | None = None,
+    progress: int | None = None,
+    phase: str | None = None,
     error: str | None = None,
 ) -> None:
     try:
@@ -177,6 +179,8 @@ def _publish(
             status=status,
             dagster_run_id=dagster_run_id,
             chunk_count=chunk_count,
+            progress=progress,
+            phase=phase,
             error=error,
         )
     except Exception:
@@ -537,12 +541,22 @@ class KnowledgeIngestionProcessor:
                 "processing",
                 dagster_run_id=self.dagster_run_id,
                 chunk_count=0,
+                progress=40,
+                phase="extract",
             )
             prepared = _prepare_ingestion(self.config, source)
             logger.info(
                 "Prepared knowledge source '%s': %d chunks",
                 source_name,
                 len(prepared.chunks),
+            )
+            _publish(
+                self.config,
+                "processing",
+                dagster_run_id=self.dagster_run_id,
+                chunk_count=len(prepared.chunks),
+                progress=70,
+                phase="embed",
             )
             _complete_ingestion(
                 self.pg,
@@ -552,9 +566,19 @@ class KnowledgeIngestionProcessor:
             )
             _publish(
                 self.config,
+                "processing",
+                dagster_run_id=self.dagster_run_id,
+                chunk_count=len(prepared.chunks),
+                progress=90,
+                phase="index",
+            )
+            _publish(
+                self.config,
                 "active",
                 dagster_run_id=self.dagster_run_id,
                 chunk_count=len(prepared.chunks),
+                progress=100,
+                phase="index",
             )
             logger.info(
                 "Completed knowledge ingestion for source '%s': %d chunks",
@@ -587,6 +611,8 @@ class KnowledgeIngestionProcessor:
                 self.config,
                 "failed",
                 dagster_run_id=self.dagster_run_id,
+                progress=90,
+                phase="index",
                 error=error,
             )
             raise
