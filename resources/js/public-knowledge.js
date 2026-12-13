@@ -1,305 +1,243 @@
 (() => {
   "use strict";
-
-  const byId = id => document.getElementById(id);
-  const messages = byId("public-knowledge-messages");
-  const form = byId("public-knowledge-chat-form");
-  const input = byId("public-knowledge-chat-input");
-  const send = byId("public-knowledge-chat-send");
+  const $ = window.jQuery;
+  const $messages = $("#public-knowledge-messages");
+  const $form = $("#public-knowledge-chat-form");
+  const $input = $("#public-knowledge-chat-input");
+  const $send = $("#public-knowledge-chat-send");
+  const $language = $("#public-knowledge-language");
   let source = null;
   let busy = false;
   const storageKey = "leo_public_knowledge_language";
-  const languageSelect = byId("public-knowledge-language");
   const texts = {
     vi: {
-      online: "Đang trực tuyến",
-      publicDocument: "Tài liệu công khai",
-      loading: "Đang tải tài liệu…",
-      chatTitle: "Trò chuyện với tài liệu",
-      chatStatus: "Hãy hỏi bất kỳ điều gì có trong tài liệu này.",
-      newChat: "Cuộc trò chuyện mới",
-      welcome: "Xin chào! Tôi chỉ sử dụng nội dung của tài liệu này để trả lời.",
-      placeholder: "Hỏi về tài liệu này…",
-      send: "Gửi",
-      disclaimer: "Phạm vi trả lời chỉ giới hạn trong tài liệu đã được phê duyệt.",
-      scope: "Phạm vi trò chuyện: {name}",
-      approved: "Đã phê duyệt",
-      sections: "{count} phần nội dung",
-      newConversation: "Đã bắt đầu cuộc trò chuyện mới. Hãy hỏi về tài liệu này.",
-      loadError: "Không thể tải tài liệu ({status}).",
-      loadTimeout: "Tải tài liệu quá thời gian chờ. Vui lòng thử lại.",
-      answerError: "Không thể trả lời ({status}).",
-      answerTimeout: "Trả lời quá thời gian chờ. Vui lòng thử lại.",
+      online:"Đang trực tuyến", publicDocument:"Tài liệu công khai", loading:"Đang tải tài liệu…",
+      chatTitle:"Trò chuyện với tài liệu", chatStatus:"Hãy hỏi bất kỳ điều gì có trong tài liệu này.",
+      newChat:"Cuộc trò chuyện mới", welcome:"Xin chào! Tôi chỉ sử dụng nội dung của tài liệu này để trả lời.",
+      welcomeTitle:"Bạn muốn tìm hiểu điều gì trong tài liệu này?", welcomeKicker:"Trợ lý tài liệu công khai",
+      trust:"Chỉ sử dụng tài liệu đã được phê duyệt", toSend:"gửi", newLine:"xuống dòng",
+      suggestedSummarize:"Tóm tắt nội dung chính", suggestedImportant:"Điểm quan trọng", suggestedRelated:"Thông tin liên quan",
+      summarizeQuestion:"Tóm tắt nội dung chính của tài liệu này", importantQuestion:"Các điểm quan trọng và lưu ý là gì?",
+      relatedQuestion:"Tài liệu này có những thông tin nào liên quan đến tôi?", evidence:"Nguồn bằng chứng",
+      suggestedQuestions:"Câu hỏi gợi ý", placeholder:"Hỏi về tài liệu này…", send:"Gửi",
+      disclaimer:"Phạm vi trả lời chỉ giới hạn trong tài liệu đã được phê duyệt.",
+      scope:"Phạm vi trò chuyện: {name}", approved:"Đã phê duyệt", sections:"{count} phần nội dung",
+      loadError:"Không thể tải tài liệu ({status}).", loadTimeout:"Tải tài liệu quá thời gian chờ. Vui lòng thử lại.",
+      answerError:"Không thể trả lời ({status}).", answerTimeout:"Trả lời quá thời gian chờ. Vui lòng thử lại.",
     },
     en: {
-      online: "Online",
-      publicDocument: "Public document",
-      loading: "Loading document…",
-      chatTitle: "Chat with this document",
-      chatStatus: "Ask anything contained in this document.",
-      newChat: "New conversation",
-      welcome: "Hello! I will only use this document to answer.",
-      placeholder: "Ask about this document…",
-      send: "Send",
-      disclaimer: "Answers are limited to the approved document.",
-      scope: "Conversation scope: {name}",
-      approved: "Approved",
-      sections: "{count} content sections",
-      newConversation: "A new conversation has started. Ask about this document.",
-      loadError: "Could not load the document ({status}).",
-      loadTimeout: "Loading the document timed out. Please try again.",
-      answerError: "Could not answer ({status}).",
-      answerTimeout: "The response timed out. Please try again.",
+      online:"Online", publicDocument:"Public document", loading:"Loading document…",
+      chatTitle:"Chat with this document", chatStatus:"Ask anything contained in this document.",
+      newChat:"New conversation", welcome:"Hello! I will only use this document to answer.",
+      welcomeTitle:"What would you like to learn from this document?", welcomeKicker:"Public document assistant",
+      trust:"Uses only the approved document", toSend:"send", newLine:"new line",
+      suggestedSummarize:"Summarize the main content", suggestedImportant:"Key points", suggestedRelated:"Related information",
+      summarizeQuestion:"Summarize the main content of this document", importantQuestion:"What are the key points and considerations?",
+      relatedQuestion:"What information in this document is relevant to me?", evidence:"Evidence sources",
+      suggestedQuestions:"Suggested questions", placeholder:"Ask about this document…", send:"Send",
+      disclaimer:"Answers are limited to the approved document.",
+      scope:"Conversation scope: {name}", approved:"Approved", sections:"{count} sections",
+      loadError:"Could not load the document ({status}).", loadTimeout:"Loading the document timed out. Please try again.",
+      answerError:"Could not answer ({status}).", answerTimeout:"The response timed out. Please try again.",
     },
   };
+  const copy = () => texts[$language.val()] || texts.vi;
+  const format = (text, values = {}) => Object.entries(values).reduce((result, [key, value]) => result.replace(`{${key}}`, String(value)), text);
 
-  function currentText() {
-    return texts[languageSelect.value] || texts.vi;
+  function restoreWelcome() {
+    const t = copy();
+    $messages.removeClass("has-conversation").html(`
+      <div class="public-knowledge-welcome-state">
+        <span class="public-knowledge-welcome-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
+        <span id="public-knowledge-welcome-kicker" class="public-knowledge-welcome-kicker">${t.welcomeKicker}</span>
+        <h3 id="public-knowledge-welcome-title">${t.welcomeTitle}</h3>
+        <p id="public-knowledge-welcome-copy">${t.welcome}</p>
+        <div id="public-knowledge-suggested-questions" class="public-knowledge-suggested-questions" aria-label="${t.suggestedQuestions}">
+          <button type="button" data-public-question="${t.summarizeQuestion}"><i class="bi bi-list-ul"></i><span>${t.suggestedSummarize}</span></button>
+          <button type="button" data-public-question="${t.importantQuestion}"><i class="bi bi-lightbulb"></i><span>${t.suggestedImportant}</span></button>
+          <button type="button" data-public-question="${t.relatedQuestion}"><i class="bi bi-search"></i><span>${t.suggestedRelated}</span></button>
+        </div>
+      </div>`);
   }
 
-  function format(text, values = {}) {
-    return Object.entries(values).reduce(
-      (result, [key, value]) => result.replace(`{${key}}`, String(value)),
-      text
-    );
+  function renderMarkdown(text) {
+    if (!window.marked?.parse) return $("<div>").text(text)[0];
+    const fragment = new DOMParser().parseFromString(marked.parse(String(text || ""), {gfm:true, breaks:true}), "text/html");
+    fragment.querySelectorAll("script, iframe, object, embed, style, form, input, button").forEach(node => node.remove());
+    fragment.querySelectorAll("*").forEach(node => [...node.attributes].forEach(attribute => {
+      const name = attribute.name.toLowerCase(), value = attribute.value.trim().toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc" || name === "style" || (["href","src"].includes(name) && value.startsWith("javascript:"))) node.removeAttribute(attribute.name);
+    }));
+    $(fragment).find("a").attr({target:"_blank", rel:"noopener noreferrer"});
+    return fragment.body;
   }
 
-  function applyLanguage({resetWelcome = false} = {}) {
-    const copy = currentText();
-    document.documentElement.lang = languageSelect.value;
-    document.querySelector(".public-knowledge-brand small").lastChild.textContent =
-      copy.online;
-    document.querySelector(".public-knowledge-eyebrow").lastChild.textContent =
-      copy.publicDocument;
-    byId("public-knowledge-chat-title").textContent = copy.chatTitle;
-    byId("public-knowledge-new-chat").querySelector("span").textContent =
-      copy.newChat;
-    input.placeholder = copy.placeholder;
-    input.setAttribute("aria-label", copy.placeholder);
-    if (!busy) {
-      send.querySelector("span")?.replaceChildren(document.createTextNode(copy.send));
+  function appendMessage(role, text, evidence = []) {
+    $messages.addClass("has-conversation");
+    const $row = $('<div>').addClass(`public-knowledge-message ${role}`);
+    const $avatar = $('<span>').addClass("public-knowledge-avatar").html(role === "user" ? '<i class="bi bi-person-fill"></i>' : '<i class="bi bi-stars"></i>');
+    const $body = $("<div>");
+    const $bubble = $('<div>').addClass("public-knowledge-bubble");
+    if (role === "assistant") $bubble.append(renderMarkdown(text));
+    else $bubble.text(text).css("whiteSpace", "pre-wrap");
+    $body.append($bubble);
+    if (evidence.length) {
+      const $details = $('<details>').addClass("public-knowledge-evidence");
+      $details.append($("<summary>").text(`${copy().evidence} (${evidence.length})`));
+      const $list = $('<div>').addClass("public-knowledge-evidence-list");
+      evidence.forEach(item => $list.append(
+        $("<div>").addClass("public-knowledge-citation")
+          .append($("<strong>").text(`[${item.reference}]`))
+          .append($("<span>").text(item.snippet || item.title || ""))
+      ));
+      $details.append($list);
+      $body.append($details);
     }
-    send.setAttribute("aria-label", copy.send);
-    send.title = copy.send;
-    document.querySelector(".public-knowledge-chat-disclaimer").lastChild.textContent =
-      ` ${copy.disclaimer}`;
+    $messages.append($row.append($avatar, $body));
+    $messages.stop().animate({scrollTop:$messages[0].scrollHeight}, 180);
+  }
+
+  function applyLanguage() {
+    const t = copy();
+    document.documentElement.lang = $language.val();
+    $(".public-knowledge-brand small").contents().last()[0].textContent = t.online;
+    $(".public-knowledge-eyebrow").contents().last()[0].textContent = t.publicDocument;
+    $("#public-knowledge-chat-title").text(t.chatTitle);
+    $("#public-knowledge-new-chat span").text(t.newChat);
+    $("#public-knowledge-welcome-kicker").text(t.welcomeKicker);
+    $("#public-knowledge-welcome-title").text(t.welcomeTitle);
+    $("#public-knowledge-welcome-copy").text(t.welcome);
+    $(".public-knowledge-composer-footer small").eq(0).html(`<i class="bi bi-shield-check"></i> ${t.trust}`);
+    $(".public-knowledge-composer-footer small").eq(1).html(`<kbd>Enter</kbd> ${t.toSend} <span aria-hidden="true">·</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> ${t.newLine}`);
+    const suggested = [[t.summarizeQuestion,t.suggestedSummarize,"bi-list-ul"],[t.importantQuestion,t.suggestedImportant,"bi-lightbulb"],[t.relatedQuestion,t.suggestedRelated,"bi-search"]];
+    $("[data-public-question]").each(function(index) {
+      const [question,label,icon] = suggested[index] || suggested[0];
+      $(this).data("publicQuestion", question).attr("data-public-question", question).html(`<i class="bi ${icon}"></i><span>${label}</span>`);
+    });
+    $input.attr({placeholder:t.placeholder, "aria-label":t.placeholder});
+    if (!busy) $send.find(".public-knowledge-send-label").text(t.send);
+    $send.attr({"aria-label":t.send, title:t.send});
     if (!source) {
-      byId("public-knowledge-title").textContent = copy.loading;
-      byId("public-knowledge-chat-status").textContent = copy.chatStatus;
-    } else {
-      renderSourceMeta();
-    }
-    if (resetWelcome) {
-      messages.innerHTML = "";
-      appendMessage("assistant", copy.welcome);
-    } else {
-      const firstMessage = messages.querySelector(".assistant .public-knowledge-bubble");
-      if (firstMessage && messages.children.length === 1) {
-        firstMessage.textContent = copy.welcome;
-      }
-    }
-    try {
-      localStorage.setItem(storageKey, languageSelect.value);
-    } catch {}
+      $("#public-knowledge-title").text(t.loading);
+      $("#public-knowledge-chat-status").text(t.chatStatus);
+    } else renderSourceMeta();
+    try { localStorage.setItem(storageKey, $language.val()); } catch {}
   }
 
   function renderSourceMeta() {
     if (!source) return;
-    const copy = currentText();
-    byId("public-knowledge-chat-status").textContent =
-      format(copy.scope, {name: source.name});
-    const meta = byId("public-knowledge-meta");
-    meta.replaceChildren();
-    appendText(meta, "span", "", source.qr_label || source.code_name || copy.publicDocument);
-    appendText(meta, "span", "", source.source_type || "Knowledge source");
-    appendText(meta, "span", "", format(copy.sections, {count: source.chunk_count || 0}));
-    appendText(meta, "span", "", copy.approved);
+    const t = copy();
+    $("#public-knowledge-chat-status").text(format(t.scope,{name:source.name}));
+    $("#public-knowledge-meta").empty().append(
+      $("<span>").text(source.qr_label || source.code_name || t.publicDocument),
+      $("<span>").text(source.source_type || "Knowledge source"),
+      $("<span>").text(format(t.sections,{count:source.chunk_count || 0})),
+      $("<span>").text(t.approved)
+    );
   }
 
   function errorMessage(payload, fallback) {
     if (typeof payload?.detail === "string") return payload.detail;
-    if (Array.isArray(payload?.detail)) {
-      return payload.detail.map(item => item.msg || String(item)).join("; ");
-    }
+    if (Array.isArray(payload?.detail)) return payload.detail.map(item => item.msg || String(item)).join("; ");
     return fallback;
-  }
-
-  const appendText = (parent, tag, className, text) => {
-    const element = document.createElement(tag);
-    if (className) element.className = className;
-    element.textContent = text;
-    parent.append(element);
-    return element;
-  };
-
-  function appendMessage(role, text, evidence = []) {
-    const row = document.createElement("div");
-    row.className = `public-knowledge-message ${role}`;
-    const avatar = document.createElement("span");
-    avatar.className = "public-knowledge-avatar";
-    avatar.innerHTML = role === "user"
-      ? '<i class="bi bi-person-fill" aria-hidden="true"></i>'
-      : '<i class="bi bi-stars" aria-hidden="true"></i>';
-    const body = document.createElement("div");
-    const bubble = appendText(body, "div", "public-knowledge-bubble", text);
-    bubble.style.whiteSpace = "pre-wrap";
-    if (evidence.length) {
-      const citations = appendText(
-        body,
-        "div",
-        "public-knowledge-citations",
-        ""
-      );
-      evidence.forEach((item) => {
-        appendText(
-          citations,
-          "span",
-          "public-knowledge-citation",
-          `[${item.reference}] ${item.snippet || item.title}`
-        );
-      });
-    }
-    row.append(avatar, body);
-    messages.append(row);
-    messages.scrollTop = messages.scrollHeight;
-  }
-
-  function fitMobileViewport() {
-    if (!window.visualViewport || window.innerWidth > 700) return;
-    document.documentElement.style.setProperty(
-      "--public-knowledge-viewport-height",
-      `${window.visualViewport.height}px`
-    );
-    window.requestAnimationFrame(() => {
-      messages.scrollTop = messages.scrollHeight;
-    });
   }
 
   function setBusy(value) {
     busy = value;
-    input.disabled = value;
-    send.disabled = value;
-    languageSelect.disabled = value;
-    form.classList.toggle("is-busy", value);
-    send.innerHTML = value
-      ? '<span class="spinner" aria-hidden="true"></span>'
-      : `<span>${currentText().send}</span><i class="bi bi-arrow-up" aria-hidden="true"></i>`;
+    $input.prop("disabled",value);
+    $send.prop("disabled",value);
+    $language.prop("disabled",value);
+    $form.toggleClass("is-busy",value);
+    $send.html(value ? '<span class="spinner" aria-hidden="true"></span>' : `<span class="public-knowledge-send-label">${copy().send}</span><i class="bi bi-arrow-up"></i>`);
   }
 
   async function loadSource() {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(),10000);
     try {
-      const response = await fetch(document.body.dataset.knowledgeApiUrl, {
-        cache: "no-store",
-        headers: {Accept: "application/json"},
-        signal: controller.signal,
-      });
+      const response = await fetch(document.body.dataset.knowledgeApiUrl,{cache:"no-store",headers:{Accept:"application/json"},signal:controller.signal});
       source = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(errorMessage(
-          source,
-          format(currentText().loadError, {status: response.status})
-        ));
-      }
-      byId("public-knowledge-title").textContent = source.name;
-      byId("public-knowledge-summary").textContent = source.summary || "";
+      if (!response.ok) throw new Error(errorMessage(source,format(copy().loadError,{status:response.status})));
+      $("#public-knowledge-title").text(source.name);
+      $("#public-knowledge-summary").text(source.summary || "");
       document.title = `${source.name} · LEO Knowledge`;
       renderSourceMeta();
     } catch (error) {
-      byId("public-knowledge-chat-status").textContent =
-        error.name === "AbortError"
-          ? currentText().loadTimeout
-          : error.message;
-      input.disabled = true;
-      send.disabled = true;
-    } finally {
-      window.clearTimeout(timeout);
-    }
+      $("#public-knowledge-chat-status").text(error.name === "AbortError" ? copy().loadTimeout : error.message);
+      $input.prop("disabled",true); $send.prop("disabled",true);
+    } finally { clearTimeout(timeout); }
   }
 
   async function ask(question) {
     if (!source || busy) return;
-    appendMessage("user", question);
-    input.value = "";
-    input.style.height = "auto";
+    appendMessage("user",question);
+    $input.val("").css("height","auto");
     setBusy(true);
-    const thinking = document.createElement("div");
-    thinking.className = "public-knowledge-message assistant is-thinking";
-    thinking.innerHTML = '<span class="public-knowledge-avatar"><i class="bi bi-stars" aria-hidden="true"></i></span><div class="public-knowledge-bubble"><span></span><span></span><span></span></div>';
-    messages.append(thinking);
-    messages.scrollTop = messages.scrollHeight;
+    const $thinking = $('<div>').addClass("public-knowledge-message assistant is-thinking")
+      .append($('<span>').addClass("public-knowledge-avatar").html('<i class="bi bi-stars"></i>'))
+      .append($('<div>').addClass("public-knowledge-bubble").append("<span></span><span></span><span></span>"));
+    $messages.append($thinking).stop().animate({scrollTop:$messages[0].scrollHeight},180);
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 60000);
+    const timeout = setTimeout(() => controller.abort(),60000);
     try {
-      const tenant = document.body.dataset.publicTenant;
-      const slug = document.body.dataset.publicSlug;
-      const url = `/api/v1/public/knowledge/${encodeURIComponent(slug)}/chat?tenant=${encodeURIComponent(tenant)}`;
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {"Content-Type": "application/json", Accept: "application/json"},
-        signal: controller.signal,
-        body: JSON.stringify({
-          question,
-          language: byId("public-knowledge-language").value,
-        }),
+      const tenant = document.body.dataset.publicTenant, slug = document.body.dataset.publicSlug;
+      const response = await fetch(`/api/v1/public/knowledge/${encodeURIComponent(slug)}/chat?tenant=${encodeURIComponent(tenant)}`,{
+        method:"POST", headers:{"Content-Type":"application/json",Accept:"application/json"}, signal:controller.signal,
+        body:JSON.stringify({question,language:$language.val()}),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(errorMessage(
-          payload,
-          format(currentText().answerError, {status: response.status})
-        ));
-      }
-      thinking.remove();
-      appendMessage("assistant", payload.answer, payload.evidence || []);
+      if (!response.ok) throw new Error(errorMessage(payload,format(copy().answerError,{status:response.status})));
+      $thinking.remove();
+      appendMessage("assistant",payload.answer,payload.evidence || []);
     } catch (error) {
-      thinking.remove();
-      appendMessage(
-        "assistant",
-        error.name === "AbortError"
-          ? currentText().answerTimeout
-          : error.message
-      );
+      $thinking.remove();
+      appendMessage("assistant",error.name === "AbortError" ? copy().answerTimeout : error.message);
     } finally {
-      window.clearTimeout(timeout);
-      setBusy(false);
-      input.focus();
+      clearTimeout(timeout); setBusy(false); $input.trigger("focus");
     }
   }
 
-  form.addEventListener("submit", event => {
+  $form.on("submit", event => {
     event.preventDefault();
-    const question = input.value.trim();
+    const question = $input.val().trim();
     if (question) void ask(question);
   });
-  input.addEventListener("input", () => {
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
+  $input.on("input", function() {
+    this.style.height = "auto";
+    this.style.height = `${Math.min(this.scrollHeight,150)}px`;
+  }).on("keydown", function(event) {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $form.trigger("submit"); }
   });
-  window.visualViewport?.addEventListener("resize", fitMobileViewport);
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      form.requestSubmit();
-    }
-  });
-  byId("public-knowledge-new-chat").addEventListener("click", () => {
+  $("#public-knowledge-new-chat").on("click", () => { if (!busy) { restoreWelcome(); $input.trigger("focus"); } });
+  $messages.on("click","[data-public-question]", function() {
     if (busy) return;
-    messages.innerHTML = "";
-    appendMessage(
-      "assistant",
-      currentText().newConversation
-    );
-    input.focus();
+    $input.val($(this).data("publicQuestion") || $(this).attr("data-public-question") || "");
+    $input.trigger("input");
+    $form.trigger("submit");
   });
-
-  languageSelect.addEventListener("change", () => applyLanguage());
-  try {
-    const savedLanguage = localStorage.getItem(storageKey);
-    if (texts[savedLanguage]) languageSelect.value = savedLanguage;
-  } catch {}
+  $language.on("change",applyLanguage);
+  try { const savedLanguage=localStorage.getItem(storageKey); if (texts[savedLanguage]) $language.val(savedLanguage); } catch {}
   applyLanguage();
   void loadSource();
+  function fitMobileViewport() {
+    if (!window.visualViewport || window.innerWidth > 700) return;
+    const visibleHeight = Number.isFinite(window.visualViewport.height)
+      ? window.visualViewport.height
+      : window.innerHeight;
+    if (!Number.isFinite(visibleHeight) || visibleHeight <= 0) return;
+    const keyboardOpen = visibleHeight < window.innerHeight * 0.78;
+    document.documentElement.style.setProperty(
+      "--public-knowledge-viewport-height",
+      `${Math.round(visibleHeight)}px`
+    );
+    document.body.classList.toggle("public-knowledge-keyboard-open", keyboardOpen);
+    window.requestAnimationFrame(() => {
+      $messages.scrollTop($messages[0].scrollHeight);
+    });
+  }
+  $input.on("focus", () => window.requestAnimationFrame(fitMobileViewport));
+  $input.on("blur", () => window.setTimeout(fitMobileViewport, 150));
+  window.visualViewport?.addEventListener("resize",fitMobileViewport);
+  window.addEventListener("orientationchange",fitMobileViewport);
   fitMobileViewport();
 })();

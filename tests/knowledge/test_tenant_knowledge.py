@@ -1034,19 +1034,32 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert "overflow: hidden" in css
     assert "-webkit-line-clamp: 2" in css
     assert "line-clamp: 2" in css
+    assert ".public-knowledge-welcome-state" in css
+    assert ".public-knowledge-composer-shell" in css
+    assert ".public-knowledge-evidence" in css
+    assert "public-knowledge-keyboard-open" in css
+    assert "max-height: 620px" in css
+    assert "font-size: 16px" in css
     template = (
         Path(__file__).parents[2]
         / "resources/templates/public/knowledge.html"
     ).read_text()
-    assert 'rows="2"' in template
-    assert '<span>Gửi</span>' in template
+    assert 'rows="1"' in template
+    assert 'public-knowledge-welcome-state' in template
+    assert 'public-knowledge-composer-shell' in template
+    assert 'marked/lib/marked.umd.js' in template
+    assert 'jquery@3.7.1/dist/jquery.min.js' in template
 
     script = (
         Path(__file__).parents[2] / "resources/js/public-knowledge.js"
     ).read_text()
-    assert 'languageSelect.addEventListener("change", () => applyLanguage())' in script
-    assert 'localStorage.setItem(storageKey, languageSelect.value)' in script
-    assert 'language: byId("public-knowledge-language").value' in script
+    assert 'window.jQuery' in script
+    assert '$language.on("change",applyLanguage)' in script
+    assert 'localStorage.setItem(storageKey, $language.val())' in script
+    assert 'marked.parse' in script
+    assert 'public-knowledge-evidence' in script
+    assert "public-knowledge-keyboard-open" in script
+    assert 'window.addEventListener("orientationchange",fitMobileViewport)' in script
 
 
 @pytest.mark.asyncio
