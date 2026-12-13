@@ -2132,6 +2132,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
     assert "knowledgeUploadMaxProgress" in dashboard_js
+    assert "if (requestedPercent < knowledgeUploadMaxProgress)" in dashboard_js
+    assert "progress: compactNumber(displayedPercent)" in dashboard_js
     assert "freezeKnowledgeUploadForm" in dashboard_js
     assert "restoreKnowledgeUploadForm" in dashboard_js
     assert 'form.getAttribute("aria-busy") === "true"' in dashboard_js

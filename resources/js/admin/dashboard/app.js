@@ -3011,7 +3011,10 @@
       }
       function updateKnowledgeUploadProgress(percent, step, title) {
         const requestedPercent = Math.max(0, Math.min(100, Math.round(percent)));
-        const safePercent = Math.max(knowledgeUploadMaxProgress, requestedPercent);
+        if (requestedPercent < knowledgeUploadMaxProgress) {
+          return knowledgeUploadMaxProgress;
+        }
+        const safePercent = requestedPercent;
         knowledgeUploadMaxProgress = safePercent;
         $("knowledge-upload-progress-panel").classList.remove("d-none");
         $("knowledge-upload-progress-title").textContent = title;
@@ -3028,6 +3031,7 @@
           element.classList.toggle("is-active", safePercent < 100 && index === activeIndex);
           element.classList.toggle("is-complete", safePercent >= 100 || index < activeIndex);
         });
+        return safePercent;
       }
       function resetKnowledgeUploadAction() {
         const button = $("knowledge-source-upload-submit");
@@ -3243,6 +3247,9 @@
             return {percent: 90, step: "index", titleKey: "indexingKnowledgeSource"};
           }
           const reported = Number(status.progress || 0);
+          if (reported >= 90) {
+            return {percent: 90, step: "index", titleKey: "indexingKnowledgeSource"};
+          }
           if (reported >= 70) {
             return {percent: 70, step: "embed", titleKey: "embeddingKnowledgeSource"};
           }
@@ -3263,7 +3270,7 @@
                 const status = JSON.parse(event.data);
                 if (status.status === "processing" || status.status === "pending") {
                   const stage = ingestionProgress(status);
-                  updateKnowledgeUploadProgress(
+                  const displayedPercent = updateKnowledgeUploadProgress(
                     stage.percent,
                     stage.step,
                     t(stage.titleKey)
@@ -3271,7 +3278,7 @@
                   resultBox.textContent = t("knowledgeSourceProgress", {
                     name,
                     status: humanize(status.status),
-                    progress: compactNumber(stage.percent),
+                    progress: compactNumber(displayedPercent),
                   });
                 }
                 if (["active", "failed"].includes(status.status)) {
@@ -3348,25 +3355,20 @@
               state.overview = null;
               return;
             }
-            resultBox.textContent = t("knowledgeSourceProgress", {
-              name,
-              status: humanize(status.status),
-              progress: compactNumber(
-                ingestionProgress({
-                  status: status.status,
-                  progress: status.work_run?.progress,
-                }).percent
-              ),
-            });
             const stage = ingestionProgress({
               status: status.status,
               progress: status.work_run?.progress,
             });
-            updateKnowledgeUploadProgress(
+            const displayedPercent = updateKnowledgeUploadProgress(
               stage.percent,
               stage.step,
               t(stage.titleKey)
             );
+            resultBox.textContent = t("knowledgeSourceProgress", {
+              name,
+              status: humanize(status.status),
+              progress: compactNumber(displayedPercent),
+            });
           } catch (error) {
             resultBox.className =
               "knowledge-upload-result is-warning mt-3 mb-0";
