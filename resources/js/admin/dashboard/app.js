@@ -2932,9 +2932,30 @@
         });
       }
       let knowledgeUploadMaxProgress = 0;
+      const knowledgeUploadDisabledState = new Map();
+      function freezeKnowledgeUploadForm() {
+        const form = $("knowledge-source-upload-form");
+        knowledgeUploadDisabledState.clear();
+        Array.from(form.elements).forEach(element => {
+          knowledgeUploadDisabledState.set(element, element.disabled);
+          element.disabled = true;
+        });
+        form.classList.add("is-processing");
+        form.setAttribute("aria-busy", "true");
+      }
+      function restoreKnowledgeUploadForm() {
+        const form = $("knowledge-source-upload-form");
+        knowledgeUploadDisabledState.forEach((wasDisabled, element) => {
+          element.disabled = wasDisabled;
+        });
+        knowledgeUploadDisabledState.clear();
+        form.classList.remove("is-processing");
+        form.removeAttribute("aria-busy");
+      }
       async function openKnowledgeSourceUpload() {
         if (!canManageKnowledge()) return;
         knowledgeUploadMaxProgress = 0;
+        restoreKnowledgeUploadForm();
         $("knowledge-source-upload-form").reset();
         $("knowledge-source-upload-name").value = "";
         $("knowledge-source-upload-metadata").value = "{}";
@@ -3024,6 +3045,7 @@
       }
       function setKnowledgeUploadProcessing() {
         knowledgeUploadMaxProgress = 0;
+        freezeKnowledgeUploadForm();
         const button = $("knowledge-source-upload-submit");
         button.disabled = true;
         button.type = "submit";
@@ -3031,7 +3053,8 @@
         $("knowledge-source-upload-cancel").hidden = true;
         $("knowledge-source-upload-close").disabled = true;
       }
-      function setKnowledgeUploadComplete(succeeded) {
+      function setKnowledgeUploadComplete(succeeded, restoreControls = true) {
+        if (restoreControls) restoreKnowledgeUploadForm();
         const button = $("knowledge-source-upload-submit");
         button.disabled = false;
         button.type = "button";
@@ -3123,6 +3146,7 @@
       async function submitKnowledgeSourceUpload(event) {
         event.preventDefault();
         const form = event.currentTarget;
+        if (form.getAttribute("aria-busy") === "true") return;
         if (!form.reportValidity()) return;
         const file = $("knowledge-source-upload-file").files[0];
         let metadata;
@@ -3194,7 +3218,7 @@
           resultBox.className = "knowledge-upload-result is-error mt-3 mb-0";
           resultBox.textContent = error.message;
           $("knowledge-upload-progress-panel").classList.add("d-none");
-          setKnowledgeUploadComplete(false);
+          setKnowledgeUploadComplete(false, false);
         }
       }
       async function watchKnowledgeIngestion(sourceId, name, resultBox) {
@@ -5977,17 +6001,27 @@
           : openDataImport(state.view)
       );
       on("#knowledge-source-upload-form", "submit", submitKnowledgeSourceUpload);
+      $("knowledge-source-upload-modal").addEventListener("hide.bs.modal", event => {
+        if (
+          $("knowledge-source-upload-form").getAttribute("aria-busy") === "true"
+        ) {
+          event.preventDefault();
+        }
+      });
       on("#knowledge-source-upload-file", "change", event => {
+        if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") return;
         const file = event.target.files[0];
         updateKnowledgeUploadFileDisplay(file || null);
       });
       on("#knowledge-upload-clear-file", "click", () => {
+        if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") return;
         updateKnowledgeUploadFileDisplay(null);
         $("knowledge-source-upload-file").focus();
       });
       ["dragenter", "dragover"].forEach(type =>
         on("#knowledge-upload-dropzone", type, event => {
           event.preventDefault();
+          if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") return;
           $("knowledge-upload-dropzone").classList.add("is-dragging");
         })
       );
@@ -5998,6 +6032,10 @@
         })
       );
       on("#knowledge-upload-dropzone", "drop", event => {
+        if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") {
+          event.preventDefault();
+          return;
+        }
         const file = (
           event.dataTransfer || event.originalEvent?.dataTransfer
         )?.files?.[0];

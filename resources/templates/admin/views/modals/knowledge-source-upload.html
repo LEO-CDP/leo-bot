@@ -16,13 +16,17 @@
           data-i18n-aria-label="close" aria-label="Close"></button>
       </div>
       <form id="knowledge-source-upload-form" class="data-management-form" novalidate>
-        <div class="modal-body">
+        <div id="knowledge-source-upload-body" class="modal-body">
           <div class="customer-profile-edit-heading">
             <span class="data-management-avatar"><i class="bi bi-journal-check" aria-hidden="true"></i></span>
             <div>
               <h3 class="h5 mb-1" data-i18n="uploadKnowledgeSource">Upload knowledge source</h3>
               <p class="text-secondary mb-0" data-i18n="requiredFieldsHint">Fields marked with * are required.</p>
             </div>
+          </div>
+          <div class="knowledge-upload-lock-hint" role="status">
+            <i class="bi bi-lock-fill" aria-hidden="true"></i>
+            <span data-i18n="knowledgeUploadLockedHint">The form is locked while this source is uploading and processing.</span>
           </div>
           <div id="knowledge-upload-progress-panel" class="knowledge-upload-progress-panel d-none"
             role="status" aria-live="polite">
@@ -44,6 +48,7 @@
               <li data-upload-step="embed"><i class="bi bi-stars" aria-hidden="true"></i><span data-i18n="embedStep">Embed</span></li>
               <li data-upload-step="index"><i class="bi bi-database-check" aria-hidden="true"></i><span data-i18n="indexStep">Index</span></li>
             </ol>
+            <div id="knowledge-source-upload-result" class="knowledge-upload-result d-none mt-3 mb-0" role="status"></div>
           </div>
           <div id="knowledge-upload-dropzone" class="knowledge-upload-dropzone mb-3">
             <input id="knowledge-source-upload-file" class="knowledge-upload-file-input" type="file"
@@ -223,7 +228,6 @@
               </details>
             </div>
           </div>
-          <div id="knowledge-source-upload-result" class="knowledge-upload-result d-none mt-3 mb-0" role="status"></div>
         </div>
         <div class="modal-footer">
           <button id="knowledge-source-upload-cancel" class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal" data-i18n="cancel">Cancel</button>

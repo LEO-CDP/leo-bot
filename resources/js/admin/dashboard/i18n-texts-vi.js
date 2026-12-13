@@ -59,6 +59,7 @@
   "sourceName": "Tên nguồn",
   "sourceUrl": "URL nguồn",
   "knowledgeSourceTypeHint": "Chọn danh mục phù hợp nhất để hỗ trợ lập chỉ mục và lọc tốt hơn.",
+  "knowledgeUploadLockedHint": "Biểu mẫu đang được khóa trong khi tải lên và xử lý nguồn.",
   "uploadedDocument": "Tài liệu tải lên",
   "ebook": "Sách điện tử",
   "image": "Hình ảnh",

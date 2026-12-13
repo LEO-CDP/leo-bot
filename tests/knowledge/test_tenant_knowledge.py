@@ -1846,6 +1846,10 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n-label="educationKnowledgeTypeGroup"' in response.text
     assert 'id="knowledge-source-workspace"' in response.text
     assert 'id="knowledge-upload-progress-panel"' in response.text
+    assert 'id="knowledge-source-upload-body"' in response.text
+    assert 'knowledgeUploadLockedHint' in response.text
+    progress_panel = response.text[response.text.index('id="knowledge-upload-progress-panel"'):response.text.index('id="knowledge-upload-dropzone"')]
+    assert 'id="knowledge-source-upload-result"' in progress_panel
     assert 'data-upload-step="upload"' in response.text
     assert 'data-upload-step="extract"' in response.text
     assert 'data-upload-step="embed"' in response.text
@@ -2128,6 +2132,10 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
     assert "knowledgeUploadMaxProgress" in dashboard_js
+    assert "freezeKnowledgeUploadForm" in dashboard_js
+    assert "restoreKnowledgeUploadForm" in dashboard_js
+    assert 'form.getAttribute("aria-busy") === "true"' in dashboard_js
+    assert 'hide.bs.modal' in dashboard_js
     assert "extractingKnowledgeSource" in dashboard_js
     assert "Math.round(Math.min(percent, 100) * 0.25)" in dashboard_js
     dashboard_config_js = (

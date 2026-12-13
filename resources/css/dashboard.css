@@ -4991,6 +4991,29 @@ button.knowledge-source-metric:focus-visible {
   flex: 0 0 auto;
 }
 
+.knowledge-upload-lock-hint {
+  display: none;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.25rem 0 0.85rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 0.65rem;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+#knowledge-source-upload-form.is-processing .knowledge-upload-lock-hint {
+  display: flex;
+}
+
+#knowledge-source-upload-form.is-processing .knowledge-upload-dropzone,
+#knowledge-source-upload-form.is-processing .knowledge-upload-section-heading {
+  opacity: 0.72;
+}
+
 #knowledge-source-upload-modal .modal-header,
 #knowledge-source-upload-modal .modal-footer {
   flex: 0 0 auto;
@@ -5356,6 +5379,10 @@ button.knowledge-source-metric:focus-visible {
   border: 1px solid transparent;
   border-radius: 0.75rem;
   font-size: 0.78rem;
+}
+
+#knowledge-upload-progress-panel .knowledge-upload-result {
+  margin-bottom: 0 !important;
 }
 
 .knowledge-upload-result.is-success {

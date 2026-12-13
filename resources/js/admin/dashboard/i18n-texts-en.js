@@ -59,6 +59,7 @@
   "sourceName": "Source name",
   "sourceUrl": "Source URL",
   "knowledgeSourceTypeHint": "Choose the closest category for better indexing and filtering.",
+  "knowledgeUploadLockedHint": "The form is locked while this source is uploading and processing.",
   "uploadedDocument": "Uploaded document",
   "ebook": "E-book",
   "image": "Image",
