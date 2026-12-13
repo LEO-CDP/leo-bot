@@ -24,6 +24,8 @@ ENV/
 # Generic data dirs
 data/
 */data/*
+!tests/data/
+!tests/data/**
 local_data/
 qdrant_storage/
 
