@@ -5720,6 +5720,7 @@
                   })
                 });
                 toast(t("visibilityUpdated"));
+                await enterpriseSources.refresh();
                 bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
                 loadList();
                 state.overview = null;
@@ -5818,6 +5819,7 @@
           toast(t("transitionCompleted", {
             action: humanize(action).toLocaleLowerCase(locale())
           }));
+          await enterpriseSources.refresh();
           bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
           loadList();
           state.overview = null;

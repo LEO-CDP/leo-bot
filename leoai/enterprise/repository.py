@@ -1546,6 +1546,14 @@ class TenantKnowledgeUnitOfWork:
                 knowledge_sources.c.updated_at,
             )
         )
+        await self.session.execute(
+            update(knowledge_chunks)
+            .where(
+                knowledge_chunks.c.tenant_id == self.tenant_id,
+                knowledge_chunks.c.source_id == source_id,
+            )
+            .values(retrievable=(approval_status == "approved"))
+        )
         return dict(result.mappings().one())
 
     async def mark_source_pending(

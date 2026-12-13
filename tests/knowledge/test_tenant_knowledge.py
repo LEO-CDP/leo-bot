@@ -879,6 +879,7 @@ def test_enterprise_chat_sources_merge_authorized_data_and_documents(monkeypatch
     )
 
     assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
     payload = response.json()
     data_sources = [
         item for item in payload["items"] if item["kind"] == "data"
@@ -1562,6 +1563,16 @@ async def test_tenant_list_rejects_injected_identifiers_and_binds_search():
         )
 
 
+def test_governance_chunk_retrievable_sync_is_persisted():
+    repository_source = (
+        Path(__file__).parents[2] / "leoai/enterprise/repository.py"
+    ).read_text()
+    assert (
+        '.values(retrievable=(approval_status == "approved"))'
+        in repository_source
+    )
+
+
 def test_knowledge_source_enum_filters_bind_as_postgres_enum_values():
     query = ResourceQueryBuilder().build_list_query(
         "knowledge-sources",
@@ -2134,12 +2145,19 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "knowledgeUploadMaxProgress" in dashboard_js
     assert "if (requestedPercent < knowledgeUploadMaxProgress)" in dashboard_js
     assert "progress: compactNumber(displayedPercent)" in dashboard_js
+    assert "await enterpriseSources.refresh()" in dashboard_js
     assert "freezeKnowledgeUploadForm" in dashboard_js
     assert "restoreKnowledgeUploadForm" in dashboard_js
     assert 'form.getAttribute("aria-busy") === "true"' in dashboard_js
     assert 'hide.bs.modal' in dashboard_js
     assert "extractingKnowledgeSource" in dashboard_js
     assert "Math.round(Math.min(percent, 100) * 0.25)" in dashboard_js
+    knowledge_sources_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/knowledge-sources.js"
+    ).read_text()
+    assert "async load({force = false, preserveSelection = true} = {})" in knowledge_sources_js
+    assert "async refresh()" in knowledge_sources_js
     dashboard_config_js = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/config.js"

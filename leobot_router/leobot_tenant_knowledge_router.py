@@ -15,6 +15,7 @@ from fastapi import (
     Path,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.responses import StreamingResponse
@@ -1020,9 +1021,14 @@ async def enterprise_chat(
 
 @router.get("/enterprise-chat/sources")
 async def enterprise_chat_sources(
+    response: Response,
     identity: TenantIdentity = Depends(_identity),
 ):
     _require_view_access(identity, "enterprise-chat")
+    response.headers["Cache-Control"] = (
+        "private, no-store, no-cache, must-revalidate"
+    )
+    response.headers["Pragma"] = "no-cache"
     try:
         data_sources = [
             {
@@ -1042,20 +1048,25 @@ async def enterprise_chat_sources(
         ]
         documents: list[dict[str, Any]] = []
         if identity_can_access(identity, "knowledge-sources"):
-            page = await service.list_records(
-                identity,
-                "knowledge-sources",
-                page=1,
-                page_size=100,
-                filters={
-                    "status": "active",
-                    "approval_status": "approved",
-                },
-            )
-            documents = [
-                {**item, "kind": "document"}
-                for item in page.items
-            ]
+            page_number = 1
+            while True:
+                page = await service.list_records(
+                    identity,
+                    "knowledge-sources",
+                    page=page_number,
+                    page_size=100,
+                    filters={
+                        "status": "active",
+                        "approval_status": "approved",
+                    },
+                )
+                documents.extend(
+                    {**item, "kind": "document"}
+                    for item in page.items
+                )
+                if not getattr(page, "has_next", False):
+                    break
+                page_number += 1
         return {
             "items": [*data_sources, *documents],
             "data_source_count": len(data_sources),

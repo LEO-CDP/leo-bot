@@ -195,7 +195,7 @@
         this.state.enterpriseKnowledge.draftIds = new Set(
           this.state.enterpriseKnowledge.selectedIds
         );
-        this.renderPicker();
+        void this.load({force: true, preserveSelection: true});
         this.dom.select("#enterprise-source-search").trigger("focus");
       }
     }
@@ -225,22 +225,45 @@
       this.renderSelection();
     }
 
-    async load() {
+    async load({force = false, preserveSelection = true} = {}) {
       if (!this.canAccess()) return;
       const knowledge = this.state.enterpriseKnowledge;
-      if (knowledge.loading || knowledge.loaded) {
+      if (knowledge.loading || (knowledge.loaded && !force)) {
         this.renderSelection();
         return;
       }
+      const previousSelectedIds = preserveSelection
+        ? new Set(knowledge.selectedIds)
+        : null;
+      const previousDraftIds = preserveSelection
+        ? new Set(knowledge.draftIds)
+        : null;
+      const hasSelectionState = (
+        knowledge.loaded
+        || knowledge.selectedIds.size > 0
+        || knowledge.draftIds.size > 0
+      );
       knowledge.loading = true;
       knowledge.error = "";
       this.renderPicker();
       try {
         const result = await this.api(`${this.apiBase}/enterprise-chat/sources`);
         knowledge.items = result.items || [];
-        knowledge.selectedIds = new Set(knowledge.items.map(source => String(source.id)));
-        knowledge.draftIds = new Set(knowledge.selectedIds);
-        knowledge.documentScoped = false;
+        const itemIds = new Set(
+          knowledge.items.map(source => String(source.id))
+        );
+        if (force && preserveSelection && hasSelectionState) {
+          knowledge.selectedIds = new Set(
+            [...previousSelectedIds].filter(id => itemIds.has(id))
+          );
+          knowledge.draftIds = new Set(
+            [...previousDraftIds].filter(id => itemIds.has(id))
+          );
+        } else {
+          knowledge.selectedIds = new Set(itemIds);
+          knowledge.draftIds = new Set(itemIds);
+          knowledge.documentScoped = false;
+        }
         knowledge.loaded = true;
       } catch (error) {
         knowledge.error = this.t("knowledgeSourcesLoadFailed", {message: error.message});
@@ -249,6 +272,10 @@
         this.renderSelection();
         this.renderPicker();
       }
+    }
+
+    async refresh() {
+      return this.load({force: true, preserveSelection: true});
     }
 
     element(id) {
