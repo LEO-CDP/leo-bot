@@ -514,6 +514,7 @@
   "surveyDraftSavedToast": "Survey draft saved.",
   "surveyEditorStatus": "{status} · version {version}",
   "validatingSurveyDefinition": "Validating survey definition…",
+  "surveyMarkdownRequired": "Survey Markdown cannot be empty.",
   "viewRaw": "View raw data",
   "question": "Question",
   "answer": "Answer",

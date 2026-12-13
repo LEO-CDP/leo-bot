@@ -35,7 +35,23 @@
         ? await response.text()
         : await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload.detail || `Request failed (${response.status}).`);
+        let message = payload.detail;
+        if (Array.isArray(message)) {
+          message = message
+            .map(item => {
+              const location = Array.isArray(item.loc)
+                ? item.loc.filter(Boolean).join(".")
+                : "";
+              const detail = item.msg || item.message || String(item);
+              return location ? `${location}: ${detail}` : detail;
+            })
+            .join("; ");
+        }
+        throw new Error(
+          typeof message === "string" && message
+            ? message
+            : `Request failed (${response.status}).`
+        );
       }
       return payload;
     }

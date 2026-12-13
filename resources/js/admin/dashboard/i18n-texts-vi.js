@@ -514,6 +514,7 @@
   "surveyDraftSavedToast": "Đã lưu bản nháp khảo sát.",
   "surveyEditorStatus": "{status} · phiên bản {version}",
   "validatingSurveyDefinition": "Đang kiểm tra cấu trúc khảo sát…",
+  "surveyMarkdownRequired": "Nội dung Markdown khảo sát không được để trống.",
   "viewRaw": "Xem dữ liệu thô",
   "question": "Câu hỏi",
   "answer": "Câu trả lời",

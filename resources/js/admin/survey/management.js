@@ -19,6 +19,8 @@
   };
   let activeRefresh = null;
   let refreshTimer = null;
+  let previewRequestSequence = 0;
+  let previewTimer = null;
 
   const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
   const asText = (value) => String(value ?? "").replaceAll("_", " ");
@@ -354,6 +356,17 @@
 
   async function renderEditorPreview() {
     const preview = $("survey-editor-preview");
+    const markdown = $("survey-editor-markdown").value;
+    const requestSequence = ++previewRequestSequence;
+    if (!markdown.trim()) {
+      $("survey-editor-parse-error").textContent =
+        t("surveyMarkdownRequired");
+      preview.innerHTML = render("message", {
+        className: "alert alert-warning mb-0",
+        message: t("surveyMarkdownRequired"),
+      });
+      return;
+    }
     preview.innerHTML = render("message", {
       className: "text-secondary",
       message: t("validatingSurveyDefinition"),
@@ -362,9 +375,10 @@
       const schema = await api(`${apiBase}/parse`, {
         method: "POST",
         body: JSON.stringify({
-          markdown_content: $("survey-editor-markdown").value,
+          markdown_content: markdown,
         }),
       });
+      if (requestSequence !== previewRequestSequence) return;
       $("survey-editor-parse-error").textContent = "";
       preview.innerHTML = render("editor-preview", {
         title: schema.title,
@@ -375,6 +389,7 @@
         })),
       });
     } catch (error) {
+      if (requestSequence !== previewRequestSequence) return;
       $("survey-editor-parse-error").textContent = error.message;
       preview.innerHTML = render("message", {
         className: "alert alert-warning mb-0",
@@ -640,6 +655,10 @@
     $("survey-editor-preview-button").addEventListener("click", () => {
       bootstrap.Tab.getOrCreateInstance($("survey-preview-tab")).show();
       renderEditorPreview();
+    });
+    $("survey-editor-markdown").addEventListener("input", () => {
+      window.clearTimeout(previewTimer);
+      previewTimer = window.setTimeout(renderEditorPreview, 350);
     });
     $("survey-preview-tab").addEventListener("shown.bs.tab", renderEditorPreview);
     LeoAdminDom.all("[data-survey-response-mode]").forEach((button) => {

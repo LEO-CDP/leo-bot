@@ -128,6 +128,36 @@ def test_parse_survey_supports_fields_options_and_profile_mapping():
     assert schema["sections"][0]["questions"][0]["maps_to"] == "respondent_name"
 
 
+def test_parse_survey_management_api_accepts_markdown_content():
+    response = make_client().post(
+        "/api/v1/tenant-knowledge/surveys/parse",
+        json={"markdown_content": MARKDOWN},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Cost Assessment"
+    assert len(response.json()["sections"]) == 2
+
+
+def test_parse_survey_management_api_accepts_markdown_alias():
+    response = make_client().post(
+        "/api/v1/tenant-knowledge/surveys/parse",
+        json={"markdown": MARKDOWN},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Cost Assessment"
+
+
+def test_parse_survey_management_api_rejects_empty_markdown():
+    response = make_client().post(
+        "/api/v1/tenant-knowledge/surveys/parse",
+        json={"markdown_content": "   "},
+    )
+
+    assert response.status_code == 422
+
+
 def test_parse_existing_leobot_survey_definition():
     markdown = (
         Path(__file__).parents[2]

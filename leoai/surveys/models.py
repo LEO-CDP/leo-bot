@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import (
     Column,
     DateTime,
@@ -140,7 +140,15 @@ class SurveyUpdateRequest(BaseModel):
 
 
 class SurveyMarkdownRequest(BaseModel):
-    markdown_content: str
+    markdown_content: str = Field(
+        validation_alias=AliasChoices(
+            "markdown_content",
+            "markdown",
+            "content",
+        ),
+        min_length=1,
+        max_length=500_000,
+    )
 
 
 class SurveySessionRequest(BaseModel):
