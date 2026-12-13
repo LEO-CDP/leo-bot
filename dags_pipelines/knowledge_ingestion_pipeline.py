@@ -68,7 +68,14 @@ MARK_KNOWLEDGE_SOURCE_PROCESSING_SQL = """
 
 MARK_KNOWLEDGE_SOURCE_FAILED_SQL = """
     UPDATE knowledge_sources
-    SET status = 'failed', updated_at = now()
+    SET status = 'failed',
+        chunk_count = (
+            SELECT count(*)::integer
+            FROM knowledge_chunks
+            WHERE knowledge_chunks.tenant_id = knowledge_sources.tenant_id
+              AND knowledge_chunks.source_id = knowledge_sources.id
+        ),
+        updated_at = now()
     WHERE tenant_id = %s AND id = %s
       AND status IN ('pending', 'processing')
 """
@@ -106,7 +113,8 @@ KNOWLEDGE_CHUNK_VALUES_TEMPLATE = (
 
 ACTIVATE_KNOWLEDGE_SOURCE_SQL = """
     UPDATE knowledge_sources
-    SET status = 'active', summary = %s, metadata = %s, updated_at = now()
+    SET status = 'active', is_current = TRUE, summary = %s,
+        chunk_count = %s, metadata = %s, updated_at = now()
     WHERE tenant_id = %s AND id = %s
 """
 
@@ -397,12 +405,15 @@ def _complete_ingestion(
     prepared: PreparedKnowledgeDocument,
     dagster_run_id: str,
 ) -> None:
+    source_id = config.source_id
+    work_run_id = config.work_run_id
+    batch_total = (
+        len(prepared.chunks) + EMBEDDING_BATCH_SIZE - 1
+    ) // EMBEDDING_BATCH_SIZE
     with pg.connect() as connection, connection.cursor(
         cursor_factory=RealDictCursor
     ) as cursor:
         cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
-        source_id = config.source_id
-        work_run_id = config.work_run_id
         cursor.execute(
             SELECT_PROCESSING_KNOWLEDGE_SOURCE_SQL,
             (config.tenant_id, source_id),
@@ -414,10 +425,16 @@ def _complete_ingestion(
             DELETE_EXISTING_KNOWLEDGE_CHUNKS_SQL,
             (config.tenant_id, source_id),
         )
+        cursor.execute(
+            """
+            UPDATE knowledge_sources
+            SET chunk_count = 0, updated_at = now()
+            WHERE tenant_id = %s AND id = %s
+            """,
+            (config.tenant_id, source_id),
+        )
+        connection.commit()
         sequence = 0
-        batch_total = (
-            len(prepared.chunks) + EMBEDDING_BATCH_SIZE - 1
-        ) // EMBEDDING_BATCH_SIZE
         for batch_number, chunk_batch, embeddings in (
             ConcurrentEmbeddingBatcher(
                 prepared.model,
@@ -426,6 +443,7 @@ def _complete_ingestion(
                 max_workers=EMBEDDING_CONCURRENCY,
             )
         ):
+            cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
             rows = [
                 (
                     str(uuid7()),
@@ -447,6 +465,7 @@ def _complete_ingestion(
                 template=KNOWLEDGE_CHUNK_VALUES_TEMPLATE,
                 page_size=CHUNK_INSERT_BATCH_SIZE,
             )
+            connection.commit()
             sequence += len(chunk_batch)
             if batch_number == 1 or batch_number % 10 == 0:
                 logger.info(
@@ -456,10 +475,19 @@ def _complete_ingestion(
                     batch_total,
                     sequence,
                 )
+        cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
+        cursor.execute(
+            SELECT_PROCESSING_KNOWLEDGE_SOURCE_SQL,
+            (config.tenant_id, source_id),
+        )
+        source = cursor.fetchone()
+        if source is None or source["status"] != "processing":
+            raise RuntimeError("Knowledge source processing state changed.")
         cursor.execute(
             ACTIVATE_KNOWLEDGE_SOURCE_SQL,
             (
                 prepared.summary,
+                sequence,
                 Json(prepared.metadata),
                 config.tenant_id,
                 source_id,

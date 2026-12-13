@@ -337,14 +337,23 @@ class KnowledgeCreator:
                 # The upsert's row lock serializes concurrent replacements of this source.
                 await conn.execute("""
                     INSERT INTO knowledge_sources (
-                        id, user_id, tenant_id, source_type, name, uri, status, metadata
+                        id, user_id, tenant_id, source_type, name, uri, status,
+                        chunk_count, is_current, approval_status, approved_by,
+                        approved_at, metadata
                     )
-                    VALUES ($1,$2,$3,$4,$5,$6,'active',$7::jsonb)
+                    VALUES (
+                        $1,$2,$3,$4,$5,$6,'active',$7,TRUE,'approved',$2,NOW(),
+                        $8::jsonb
+                    )
                     ON CONFLICT (id) DO UPDATE SET
                         name=EXCLUDED.name, status=EXCLUDED.status,
+                        chunk_count=EXCLUDED.chunk_count,
+                        is_current=TRUE, approval_status='approved',
+                        approved_by=EXCLUDED.approved_by,
+                        approved_at=EXCLUDED.approved_at,
                         metadata=EXCLUDED.metadata, updated_at=NOW();
                 """, source_id, visitor_id, tenant_id, source_type.value,
-                    name.strip(), uri, json.dumps(source_metadata))
+                    name.strip(), uri, len(chunks), json.dumps(source_metadata))
                 await conn.execute(
                     """
                     DELETE FROM knowledge_chunks
@@ -355,9 +364,10 @@ class KnowledgeCreator:
                 )
                 await conn.executemany("""
                     INSERT INTO knowledge_chunks (
-                        id, source_id, tenant_id, content, embedding, chunk_sequence, metadata
+                        id, source_id, tenant_id, content, embedding,
+                        chunk_sequence, retrievable, metadata
                     )
-                    VALUES ($1,$2,$3,$4,$5::vector,$6,$7::jsonb);
+                    VALUES ($1,$2,$3,$4,$5::vector,$6,TRUE,$7::jsonb);
                 """, rows)
         logger.info("Upserted knowledge source %s for visitor %s with %d chunks",
                     source_id, visitor_id, len(chunks))
@@ -389,10 +399,12 @@ class KnowledgeRetriever:
                 JOIN knowledge_sources AS ks
                   ON kc.tenant_id = ks.tenant_id AND kc.source_id = ks.id
                 WHERE ks.tenant_id = $1 AND ks.user_id = $2 AND ks.status = 'active'
+                  AND ks.is_current
                   AND ks.approval_status = 'approved'
                   AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
                   AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
                   AND kc.tenant_id = $1
+                  AND kc.retrievable = TRUE
                 ORDER BY kc.embedding <=> $3::vector
                 LIMIT $4;
             """, tenant_id, user_id, vector, limit)
@@ -454,6 +466,8 @@ class KnowledgeRetriever:
                   ON kc.tenant_id = ks.tenant_id AND kc.source_id = ks.id
                 WHERE ks.tenant_id IN ($1, 'global')
                   AND kc.tenant_id = ks.tenant_id
+                  AND kc.retrievable = TRUE
+                  AND ks.is_current
                   AND ks.status = 'active'
                   AND ks.approval_status = 'approved'
                   AND ks.visibility_scope IN ('internal', 'partner', 'public')

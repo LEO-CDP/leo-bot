@@ -1120,6 +1120,10 @@ Stores one independently configurable extraction resource per connector: a table
 
 Stores resource-level manual, interval or cron schedules, timezone, batch size, concurrency limit and next-run time. Keep schedule state in the application metadata store rather than generating a hard-coded Dagster schedule per resource.
 
+### `connector_resource_revisions`
+
+Stores immutable extraction-definition snapshots, hashes, mappings and approval history so engineers can compare and audit prior query/file-selection revisions without mutating the current resource row.
+
 ### `connector_sync_runs`
 
 Stores synchronization execution history and metrics, including the Dagster run ID where applicable.

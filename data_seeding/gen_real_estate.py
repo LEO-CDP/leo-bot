@@ -295,6 +295,20 @@ def insert(
     return sql.rstrip() + ";\n"
 
 
+def _knowledge_chunk_count_update_sql() -> str:
+    tenant = quote(TENANT_ID)
+    return f"""UPDATE knowledge_sources AS source
+SET chunk_count = counts.chunk_count
+FROM (
+    SELECT source_id, count(*)::integer AS chunk_count
+    FROM knowledge_chunks
+    WHERE tenant_id = {tenant}
+    GROUP BY source_id
+) AS counts
+WHERE source.tenant_id = {tenant}
+  AND source.id = counts.source_id;"""
+
+
 def section(title: str, body: str) -> str:
     separator = "-" * 75
     return f"\n-- {separator}\n-- {title}\n-- {separator}\n{body.rstrip()}\n"
@@ -998,6 +1012,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             quote("approved"),
             quote("Business Director"),
             str(1),
+            str(1),
             quote("2026-01-01T00:00:00+07:00"),
             quote("2027-12-31T23:59:59+07:00"),
             quote("demo-reviewer"),
@@ -1025,6 +1040,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             quote(str(doc["content"])),
             f"seed_vec768('knowledge-{index}')",
             "0",
+            "TRUE",
             jsonb({
                 "project_id": str(doc["project_id"]) if doc["project_id"] else None,
                 "opportunity_id": str(doc["opportunity_id"]) if doc["opportunity_id"] else None,
@@ -1058,6 +1074,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             "approval_status",
             "owner_unit",
             "content_version",
+            "chunk_count",
             "effective_from",
             "effective_until",
             "approved_by",
@@ -1081,12 +1098,19 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             "content",
             "embedding",
             "chunk_sequence",
+            "retrievable",
             "metadata",
         ),
         chunk_rows,
-        "ON CONFLICT (id) DO NOTHING",
+        "ON CONFLICT (tenant_id, id) DO NOTHING",
     )
-    return sources + "\n" + chunks
+    return (
+        sources
+        + "\n"
+        + chunks
+        + "\n"
+        + _knowledge_chunk_count_update_sql()
+    )
 
 
 def investment_sql() -> str:
@@ -2390,7 +2414,8 @@ def portfolio_sql() -> str:
             summary=content_summary(content),
             code_name=doc_code, uri=f"demo://real-estate/{doc_code}", status="active",
             visibility_scope="public", approval_status="approved", owner_unit="Business Director",
-            content_version=1, effective_from="2026-01-01T00:00:00+07:00",
+            content_version=1, chunk_count=1,
+            effective_from="2026-01-01T00:00:00+07:00",
             effective_until="2027-12-31T23:59:59+07:00", approved_by="demo-reviewer",
             approved_at=AS_OF, source_record_id=doc_code,
             legal_entity_code=entity, project_id=project, checksum_sha256=checksum,
@@ -2398,6 +2423,7 @@ def portfolio_sql() -> str:
                       "embedding_status": "pending_semantic"})
         add("knowledge_chunks", id=chunk, source_id=source, content=content,
             embedding=("embedding", f"portfolio-knowledge-{key}"), chunk_sequence=0,
+            retrievable=True,
             metadata={"project_id": str(project), "document_id": str(source),
                       "visibility_scope": "public", "approval_status": "approved",
                       "source_url": f"demo://real-estate/{doc_code}", "synthetic": True,
@@ -2570,12 +2596,13 @@ def portfolio_sql() -> str:
         if any(row.keys() != rows[0].keys() for row in rows):
             raise ValueError(f"Inconsistent seed columns for {table}")
 
-    return "\n".join(
+    statements = "\n".join(
         insert(table, tuple(rows[0]), [
             [sql_value(row[column]) for column in rows[0]] for row in rows
         ], "ON CONFLICT DO NOTHING")
         for table, rows in tables.items()
     )
+    return statements + "\n" + _knowledge_chunk_count_update_sql()
 
 
 

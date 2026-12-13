@@ -677,17 +677,32 @@ $$;
     ks_rows, kc_rows = [], []
     for key, name, chunks in KNOWLEDGE:
         ks_rows.append([q(U(f"ks:{key}")), q(TENANT), q("system"), q("knowledge_base_article"), q(name),
-                        q(key), "NULL", q("active"), jb({"lang": "vi", "nguon": "nội dung biên tập tổng hợp"}),
+                        q(key), "NULL", q("active"), q("approved"),
+                        q("demo-reviewer"), ts(P("2026-01-10 09:00")),
+                        str(len(chunks)),
+                        jb({"lang": "vi", "nguon": "nội dung biên tập tổng hợp"}),
                         ts(P("2026-01-10 09:00")), ts(P("2026-01-10 09:00"))])
         for n, text in enumerate(chunks, start=1):
             kc_rows.append([q(U(f"kc:{key}:{n}")), q(TENANT), q(U(f"ks:{key}")), q(text), vec(f"kc:{key}:{n}"),
-                            str(n), jb({"muc": n}), ts(P("2026-01-10 09:00"))])
+                            str(n), "TRUE", jb({"muc": n}), ts(P("2026-01-10 09:00"))])
     S.append("-- 8a. knowledge_sources\n" + ins(
         "knowledge_sources", ["id", "tenant_id", "user_id", "source_type", "name", "code_name", "uri", "status",
+                              "approval_status", "approved_by", "approved_at",
+                              "chunk_count",
                               "metadata", "created_at", "updated_at"], ks_rows))
     S.append("-- 8b. knowledge_chunks\n" + ins(
-        "knowledge_chunks", ["id", "tenant_id", "source_id", "content", "embedding", "chunk_sequence", "metadata",
-                             "created_at"], kc_rows))
+        "knowledge_chunks", ["id", "tenant_id", "source_id", "content", "embedding", "chunk_sequence", "retrievable",
+                             "metadata", "created_at"], kc_rows))
+    S.append("""UPDATE knowledge_sources AS source
+SET chunk_count = counts.chunk_count
+FROM (
+    SELECT source_id, count(*)::integer AS chunk_count
+    FROM knowledge_chunks
+    WHERE tenant_id = 'leo_travel'
+    GROUP BY source_id
+) AS counts
+WHERE source.tenant_id = 'leo_travel'
+  AND source.id = counts.source_id;""")
 
     # 9. Địa điểm dùng chung (tenant 'global') và thời tiết
     rows = []

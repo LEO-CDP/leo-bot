@@ -253,8 +253,13 @@ def test_creator_upserts_source_and_replaces_chunks_in_one_transaction(monkeypat
         assert first.status == "active"
         assert first.embedding_dimensions == 768
         assert events == ["begin", "commit", "begin", "commit"]
-        sql, source_id, visitor, tenant, source_type, name, uri, metadata = conn.execute.call_args_list[0].args
+        (
+            sql, source_id, visitor, tenant, source_type, name, uri,
+            chunk_count, metadata,
+        ) = conn.execute.call_args_list[0].args
         assert "ON CONFLICT (id)" in sql
+        assert "approval_status" in sql and "'approved'" in sql
+        assert chunk_count == 1
         assert visitor == "visitor" and tenant == "default"
         assert source_type == "web_page" and name == "RAG and CAG" and uri == URL
         assert json.loads(metadata)["embedding_model"] == "fake-embedding"
@@ -262,6 +267,8 @@ def test_creator_upserts_source_and_replaces_chunks_in_one_transaction(monkeypat
         rows = conn.executemany.call_args.args[1]
         assert rows[0][1] == source_id and rows[0][2] == "default" and rows[0][5] == 0
         assert len(json.loads(rows[0][4])) == 768
+        assert "retrievable" in conn.executemany.call_args.args[0]
+        assert "TRUE" in conn.executemany.call_args.args[0]
         other = await creator.upsert_url(URL, visitor_id="different")
         assert other.source_id != first.source_id
 

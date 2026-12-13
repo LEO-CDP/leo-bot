@@ -357,6 +357,81 @@ def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
     assert "ks.status = 'active'" in public_view
 
 
+def test_schema_scales_knowledge_and_connector_tables():
+    from leoai.enterprise.models import (
+        connector_resources,
+        connector_resource_revisions,
+        connector_sync_batches,
+        knowledge_chunks,
+        knowledge_sources,
+    )
+
+    schema = (ROOT / "sql_scripts" / "leo360_schema.sql").read_text()
+
+    assert "PARTITION BY HASH (tenant_id)" in schema
+    assert "knowledge_chunks_p15" in schema or "partition_number IN 0..15" in schema
+    assert "USING hnsw (embedding vector_cosine_ops)" in schema
+    assert "WHERE retrievable" in schema
+    assert "logical_source_id UUID NOT NULL" in schema
+    assert "supersedes_source_id UUID" in schema
+    assert "is_current       BOOLEAN NOT NULL" in schema
+
+    connector_tables = (
+        "data_connectors",
+        "connector_resources",
+        "connector_resource_revisions",
+        "connector_schedules",
+        "connector_sync_runs",
+        "connector_sync_batches",
+        "connector_sync_checkpoints",
+    )
+    for table in connector_tables:
+        assert f"CREATE TABLE IF NOT EXISTS connector_metadata.{table}" in schema
+        assert (
+            f"'connector_metadata.{table}'" in schema
+        ), f"{table} is not enabled for tenant RLS"
+
+    assert {
+        "logical_source_id",
+        "supersedes_source_id",
+        "is_current",
+        "chunk_count",
+    } <= set(knowledge_sources.columns.keys())
+    assert {
+        "retrievable",
+        "tenant_id",
+        "source_id",
+        "chunk_sequence",
+    } <= set(knowledge_chunks.columns.keys())
+    assert set(knowledge_chunks.primary_key.columns.keys()) == {
+        "tenant_id",
+        "id",
+    }
+    assert connector_resources.schema == "connector_metadata"
+    assert connector_resource_revisions.schema == "connector_metadata"
+    assert connector_sync_batches.schema == "connector_metadata"
+    assert "idx_knowledge_sources_overview" in schema
+    assert "idx_domain_audit_events_recent" in schema
+    assert "GROUPING SETS" in (
+        ROOT / "leoai" / "enterprise" / "repository.py"
+    ).read_text()
+    retrievability_function = schema.split(
+        "CREATE OR REPLACE FUNCTION sync_knowledge_chunk_retrievability",
+        1,
+    )[1].split("DROP TRIGGER", 1)[0]
+    assert "effective_from" not in retrievability_function
+    assert "effective_until" not in retrievability_function
+    repository_source = (
+        ROOT / "leoai" / "enterprise" / "repository.py"
+    ).read_text()
+    assert repository_source
+    vector_cte = repository_source.split(
+        "WITH vector_candidates AS", 1
+    )[1].split("lexical_chunk_candidates AS", 1)[0]
+    assert "JOIN knowledge_sources" in vector_cte
+    assert "effective_from <= NOW()" in vector_cte
+
+
 def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
     project = tmp_path / "leo-bot"
     (project / "sql_scripts").mkdir(parents=True)

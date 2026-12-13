@@ -11,6 +11,12 @@
 >
 > Mark a delivery item complete only when its kanban card is `Done`. Mark a
 > decision complete only after recording it as required by its kanban card.
+>
+> **Implementation progress:** The connector specification and control-plane
+> schema, partitioned Knowledge storage, retrieval hardening, and overview
+> query optimization have implementation evidence. They remain below their
+> kanban `Done` criteria until connector adapters, scale benchmarks, and
+> production operational drills are complete.
 
 ## Completed capabilities
 
@@ -25,19 +31,33 @@ kanban, and the release/verification cards below remain open.
 - [x] `CUR-04` — Place search, PostGIS, and geospatial enrichment.
 - [x] `CUR-05` — Website, Facebook, Zalo OA, email, and shared webhook processing.
 - [x] `CUR-06` — Document extraction, chunking, embedding, and Dagster ingestion.
+  Bounded batch embedding and publication are implemented for large-document
+  ingestion; the 1–5 TB throughput target remains unproven.
 - [x] `CUR-07` — Knowledge-source status, visibility, approval, version, and audit.
+  Production hardening adds logical source versioning, maintained
+  `chunk_count`, retrievable chunk state, source/chunk replacement, and
+  rejection of stale or incomplete retrieval candidates.
 - [x] `CUR-08` — Enterprise dashboard for entities, projects, opportunities, KPIs,
   knowledge sources, and customer profiles.
+  `GET /api/v1/tenant-knowledge/overview` now avoids live chunk-table counts,
+  combines governance/quality aggregates, maintains tenant-scoped cached
+  results, and coalesces concurrent cache misses.
 - [x] `CUR-09` — Executive workspace for briefs, investment pipeline, and project
   performance.
 - [x] `CUR-10` — Tenant-scoped enterprise chat with entity resolution and evidence.
 - [x] `CUR-11` — Twelve product roles, permission matrix, SSO/demo auth, and Redis
   sessions.
 - [x] `CUR-12` — Transaction-local tenant context and RLS/FORCE RLS schema.
+  The fresh schema also includes 16 tenant hash partitions for
+  `knowledge_chunks`, tenant-pruning indexes, composite chunk keys, and
+  tenant-scoped RLS for connector metadata.
 - [x] `CUR-13` — Survey/assessment management, publication, submissions, and analytics.
 - [x] `CUR-14` — Redis caching, chat/survey rate limits, and tenant-aware invalidation.
 - [x] `CUR-15` — Focused tests for RAG, tenant knowledge, surveys, auth, ingestion,
   webhooks, geospatial behavior, and providers.
+  Focused scale/audit coverage now includes chunk-count integrity,
+  source replacement, bounded ingestion, cache coalescing, ANN candidate
+  governance, tenant RLS, and fresh-schema bootstrap.
 
 ## Open work
 
@@ -80,20 +100,31 @@ These are decisions, not implementation tasks; all are `Blocked` on the kanban.
 - [ ] `DATA-02` — Harden public-safe retrieval policy.
 - [ ] `OPS-01` — Package reproducible on-prem deployment.
 - [ ] `OPS-02` — Add migration, backup and restore gate.
+  Fresh-schema bootstrap and seed validation are in place; migration,
+  backup/restore, rollback, and recovery acceptance remain open.
 - [ ] `OPS-03` — Add production observability and audit.
+  Audit and base operational indexes exist; production metrics, alerting,
+  dashboards, runbooks, and SLO evidence remain open.
 - [ ] `QA-01` — Create enterprise E2E and UAT pack.
 
 ### P1 — Production capabilities
 
 - [ ] `ING-01` — Implement database source connectors.
+  Connector control-plane schema and the connector specification are present;
+  database and API adapters remain implementation work.
 - [ ] `ING-02` — Integrate CRM/ERP systems.
 - [ ] `ING-03` — Deliver near-real-time document ingestion.
+  Bounded batch ingestion and bounded publication are implemented; latency
+  SLO, throughput benchmark, and near-real-time acceptance remain open.
 - [ ] `ING-04` — Add OCR for scanned documents.
 - [ ] `ING-05` — Ingest technical drawings, maps, and images.
 - [ ] `GPT-01` — Publish authorized ChatGPT/GPT integration.
 - [ ] `GPT-02` — Enforce minimum-data retrieval contract.
 - [ ] `COST-01` — Add AI quota and cost attribution.
 - [ ] `SCALE-01` — Prove 1–5 TB scale and concurrency.
+  Partitioning, HNSW/ANN hardening, maintained chunk counts, and overview
+  cache optimization are implemented; the 1–5 TB and concurrent-load proof
+  remains open.
 - [ ] `KPI-01` — Implement source-driven executive KPI pipeline.
 - [ ] `RET-01` — Implement conversation and upload retention controls.
 - [ ] `RUN-01` — Add production resilience controls.

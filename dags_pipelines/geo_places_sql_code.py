@@ -61,28 +61,31 @@ WHERE user_id=%s AND tenant_id=%s
 
 INSERT_KNOWLEDGE_SOURCE = """
 INSERT INTO knowledge_sources (
-    id, user_id, tenant_id, source_type, name, uri, status, metadata
+    id, user_id, tenant_id, source_type, name, uri, status, chunk_count, metadata
 )
-VALUES (%s,%s,%s,%s,%s,%s,'active',%s)
+VALUES (%s,%s,%s,%s,%s,%s,'active',1,%s)
 ON CONFLICT (id) DO UPDATE SET
     name=EXCLUDED.name,
     uri=EXCLUDED.uri,
     status=EXCLUDED.status,
+    chunk_count=EXCLUDED.chunk_count,
     metadata=EXCLUDED.metadata,
     updated_at=NOW()
 """
 
 INSERT_KNOWLEDGE_CHUNKS = """
 INSERT INTO knowledge_chunks (
-    id, tenant_id, source_id, content, embedding, chunk_sequence, metadata
+    id, tenant_id, source_id, content, embedding, chunk_sequence, metadata,
+    retrievable
 )
-VALUES (%s,%s,%s,%s,%s::vector,%s,%s)
+VALUES (%s,%s,%s,%s,%s::vector,%s,%s,TRUE)
 ON CONFLICT (tenant_id, id) DO UPDATE SET
     source_id=EXCLUDED.source_id,
     content=EXCLUDED.content,
     embedding=EXCLUDED.embedding,
     chunk_sequence=EXCLUDED.chunk_sequence,
     metadata=EXCLUDED.metadata,
+    retrievable=TRUE,
     created_at=knowledge_chunks.created_at
 """
 

@@ -168,6 +168,13 @@ def test_concurrent_embedding_batcher_bounds_and_overlaps_work(monkeypatch):
     assert maximum_active == 2
 
 
+def test_complete_ingestion_does_not_accumulate_all_embedding_rows():
+    source = __import__("inspect").getsource(pipeline._complete_ingestion)
+
+    assert "persisted_rows" not in source
+    assert "connection.commit()" in source
+
+
 def test_upload_limit_supports_documents_larger_than_twenty_megabytes():
     byte_size = 21 * 1024 * 1024
 

@@ -7,7 +7,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Literal, Mapping, Sequence, cast
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from openpyxl import load_workbook
 from pydantic import BaseModel, ValidationError
@@ -297,6 +297,7 @@ class TenantKnowledgeService:
         self.repository = repository or TenantKnowledgeRepository()
         self.access_policy = ScopedAccessPolicy(self.repository)
         self.overview_cache = overview_cache or DashboardOverviewCache()
+        self._overview_load_locks: dict[str, asyncio.Lock] = {}
         self.embedding_model = embedding_model
 
     @staticmethod
@@ -409,23 +410,43 @@ class TenantKnowledgeService:
 
     async def overview(self, identity: TenantIdentity) -> TenantOverview:
         tenant_id = _tenant(identity)
+        cached_overview = await self._cached_overview(tenant_id)
+        if cached_overview is not None:
+            return self._scope_overview(identity, cached_overview)
+
+        lock = self._overview_load_locks.setdefault(
+            tenant_id, asyncio.Lock()
+        )
+        async with lock:
+            cached_overview = await self._cached_overview(tenant_id)
+            if cached_overview is not None:
+                return self._scope_overview(identity, cached_overview)
+            overview = await self._load_overview(tenant_id)
+            await self.overview_cache.set(
+                tenant_id, overview.model_dump(mode="json")
+            )
+        return self._scope_overview(identity, overview)
+
+    async def _cached_overview(self, tenant_id: str) -> TenantOverview | None:
         cached = await self.overview_cache.get(tenant_id)
-        if cached is not None:
-            try:
-                return self._scope_overview(
-                    identity, TenantOverview.model_validate(cached)
-                )
-            except ValueError:
-                logger.warning(
-                    "Invalid dashboard overview cache entry for tenant %s; "
-                    "loading fresh aggregates.",
-                    tenant_id,
-                )
+        if cached is None:
+            return None
+        try:
+            return TenantOverview.model_validate(cached)
+        except ValueError:
+            logger.warning(
+                "Invalid dashboard overview cache entry for tenant %s; "
+                "loading fresh aggregates.",
+                tenant_id,
+            )
+            return None
+
+    async def _load_overview(self, tenant_id: str) -> TenantOverview:
         rows = await self.repository.overview(tenant_id)
         approval, ingestion, visibility = self._governance_dimensions(
             rows.governance
         )
-        overview = TenantOverview(
+        return TenantOverview(
             tenant_id=tenant_id,
             tenant_name=tenant_id.replace("_", " ").replace("-", " ").title(),
             as_of=datetime.now(timezone.utc),
@@ -448,10 +469,6 @@ class TenantKnowledgeService:
                 AuditEventSummary(**_row_dict(row)) for row in rows.activity
             ],
         )
-        await self.overview_cache.set(
-            tenant_id, overview.model_dump(mode="json")
-        )
-        return self._scope_overview(identity, overview)
 
     def _scope_overview(
         self, identity: TenantIdentity, overview: TenantOverview
@@ -683,6 +700,14 @@ class TenantKnowledgeService:
         source_id = uuid7()
         run_id = uuid7()
         checksum = hashlib.sha256(content).hexdigest()
+        logical_source_id = uuid5(
+            NAMESPACE_URL,
+            json.dumps(
+                [_tenant(identity), "uploaded_document", checksum],
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+        )
         staged_path = stage_upload(
             f"{source_id}-{run_id}", extension, content
         )
@@ -704,6 +729,8 @@ class TenantKnowledgeService:
             "status": "pending",
             "approval_status": "draft",
             "content_version": 1,
+            "logical_source_id": logical_source_id,
+            "is_current": False,
             "checksum_sha256": checksum,
             "metadata": document_metadata,
         })

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import json
+import asyncio
+from typing import Any
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -295,6 +297,50 @@ async def test_overview_cache_and_scope_paths(knowledge_service, identity, monke
     await knowledge_service.invalidate_overview_cache("enterprise")
     with pytest.raises(TenantKnowledgeValidationError):
         await knowledge_service.invalidate_overview_cache("")
+
+
+@pytest.mark.asyncio
+async def test_overview_coalesces_concurrent_cache_misses(
+    knowledge_service, identity
+):
+    cache_values: dict[str, dict[str, Any]] = {}
+    cache = SimpleNamespace(
+        get=AsyncMock(side_effect=lambda tenant: cache_values.get(tenant)),
+        set=AsyncMock(
+            side_effect=lambda tenant, value: cache_values.__setitem__(
+                tenant, value
+            )
+        ),
+    )
+    knowledge_service.overview_cache = cache
+    load_started = asyncio.Event()
+    release_load = asyncio.Event()
+
+    async def delayed_overview(_tenant_id):
+        load_started.set()
+        await release_load.wait()
+        return SimpleNamespace(
+            counts={},
+            governance=[],
+            quality={
+                "versioned": 0,
+                "effective_dated": 0,
+                "with_citations": 0,
+                "with_audit": 0,
+            },
+            activity=[],
+        )
+
+    knowledge_service.repository.overview = AsyncMock(
+        side_effect=delayed_overview
+    )
+    first = asyncio.create_task(knowledge_service.overview(identity))
+    await load_started.wait()
+    second = asyncio.create_task(knowledge_service.overview(identity))
+    release_load.set()
+    await asyncio.gather(first, second)
+
+    assert knowledge_service.repository.overview.await_count == 1
 
 
 @pytest.mark.asyncio

@@ -715,6 +715,8 @@ class ChatDBManager:
                             WHERE p.tenant_id IN ($5, 'global')
                               AND ST_DWithin(p.geom::geography, t.point, $3)
                               AND ks.status = 'active'
+                              AND ks.is_current
+                              AND kc.retrievable
                               AND (ks.metadata->>'source' = 'geo_places'
                                    OR ks.metadata->>'provider' = 'brave_search')
                               AND kc.embedding <=> $6::vector <= $7

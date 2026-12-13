@@ -80,6 +80,10 @@ class KnowledgeSource(BaseModel):
     )
     owner_unit: Optional[str] = None
     content_version: int = Field(default=1, gt=0)
+    chunk_count: int = Field(default=0, ge=0)
+    logical_source_id: Optional[UUID] = None
+    supersedes_source_id: Optional[UUID] = None
+    is_current: bool = True
     effective_from: Optional[datetime] = None
     effective_until: Optional[datetime] = None
     approved_by: Optional[str] = None
@@ -101,6 +105,8 @@ class KnowledgeSource(BaseModel):
 
     @model_validator(mode="after")
     def validate_approval_and_effectivity(self):
+        if self.logical_source_id is None:
+            self.logical_source_id = self.id
         if (
             self.effective_from is not None
             and self.effective_until is not None
@@ -122,6 +128,7 @@ class KnowledgeChunk(BaseModel):
     content: str
     embedding: List[float]
     chunk_sequence: Optional[int] = None
+    retrievable: bool = False
     metadata: Optional[Dict[str, Any]] = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc))

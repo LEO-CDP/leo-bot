@@ -4766,7 +4766,7 @@
           button.tabIndex = active ? 0 : -1;
         });
         LeoAdminDom.all("[data-view-link]").forEach(link => {
-          const active = !link.dataset.navExclude && link.dataset.viewLink === state.view;
+          const active = link.dataset.viewLink === state.view;
           link.classList.toggle("active", active);
           if (active) link.setAttribute("aria-current", "page");
           else link.removeAttribute("aria-current");

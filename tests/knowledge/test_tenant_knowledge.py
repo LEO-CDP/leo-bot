@@ -3067,6 +3067,10 @@ def test_administration_navigation_uses_requested_order():
         Path(__file__).parents[2]
         / "resources/templates/admin/views/sidebar.html"
     ).read_text()
+    content_header = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/content-header.html"
+    ).read_text()
     administration = sidebar.split(
         'id="administration-nav-children"',
         1,
@@ -3086,6 +3090,9 @@ def test_administration_navigation_uses_requested_order():
     positions = [administration.index(f'data-view-link="{view}"') for view in expected]
     assert positions == sorted(positions)
     assert 'data-view-link="knowledge-sources"' not in business
+    assert 'data-view-link="overview"' not in business
+    assert 'data-view-link="overview" data-nav-exclude="true"' not in sidebar
+    assert 'data-view="overview"' not in content_header
 
 
 def test_management_tables_default_to_last_updated_desc():

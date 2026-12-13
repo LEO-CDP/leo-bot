@@ -6,7 +6,7 @@ Features:
 - Pydantic models for KnowledgeSource and KnowledgeChunk (mirrors SQL schema)
 - Async KnowledgeManager with CRUD for sources and chunks
 - Batch chunk insertion (efficient)
-- Vector similarity search using pgvector (ORDER BY embedding <-> $1)
+- Vector similarity search using pgvector cosine distance
 - Simple text chunker utility
 - EmbeddingProvider protocol (abstracts actual embedding implementation)
 - Defensive logging and clear error handling
@@ -92,13 +92,16 @@ class KnowledgeManager:
             (
                 id, user_id, tenant_id, source_type, name, code_name, uri, status,
                 visibility_scope, approval_status, owner_unit, content_version,
+                chunk_count,
+                logical_source_id, supersedes_source_id, is_current,
                 effective_from, effective_until, approved_by, approved_at,
                 source_record_id, legal_entity_code, project_id, opportunity_id,
                 checksum_sha256, metadata, created_at, updated_at
             )
         VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-            $15, $16, $17, $18, $19, $20, $21, $22, NOW(), NOW()
+            $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25,
+            $26, NOW(), NOW()
         )
         RETURNING id, created_at, updated_at;
         """
@@ -122,6 +125,10 @@ class KnowledgeManager:
                     source.approval_status,
                     source.owner_unit,
                     source.content_version,
+                    source.chunk_count,
+                    source.logical_source_id,
+                    source.supersedes_source_id,
+                    source.is_current,
                     source.effective_from,
                     source.effective_until,
                     source.approved_by,
@@ -151,6 +158,8 @@ class KnowledgeManager:
         SELECT
             id, user_id, tenant_id, source_type, name, code_name, uri, status,
             visibility_scope, approval_status, owner_unit, content_version,
+            chunk_count,
+            logical_source_id, supersedes_source_id, is_current,
             effective_from, effective_until, approved_by, approved_at,
             source_record_id, legal_entity_code, project_id, opportunity_id,
             checksum_sha256, metadata, created_at, updated_at
@@ -175,6 +184,10 @@ class KnowledgeManager:
                     approval_status=row["approval_status"],
                     owner_unit=row.get("owner_unit"),
                     content_version=row["content_version"],
+                    chunk_count=row["chunk_count"],
+                    logical_source_id=row.get("logical_source_id"),
+                    supersedes_source_id=row.get("supersedes_source_id"),
+                    is_current=row["is_current"],
                     effective_from=row.get("effective_from"),
                     effective_until=row.get("effective_until"),
                     approved_by=row.get("approved_by"),
@@ -202,11 +215,16 @@ class KnowledgeManager:
         status: Optional[ProcessingStatus] = None,
         limit: int = 50,
         offset: int = 0,
+        cursor_updated_at: datetime | None = None,
+        cursor_id: Union[UUID, str] | None = None,
     ) -> List[KnowledgeSource]:
+        limit = max(1, min(limit, 500))
         base = """
         SELECT
             id, user_id, tenant_id, source_type, name, code_name, uri, status,
             visibility_scope, approval_status, owner_unit, content_version,
+            chunk_count,
+            logical_source_id, supersedes_source_id, is_current,
             effective_from, effective_until, approved_by, approved_at,
             source_record_id, legal_entity_code, project_id, opportunity_id,
             checksum_sha256, metadata, created_at, updated_at
@@ -223,8 +241,21 @@ class KnowledgeManager:
             base += f" AND status = ${idx}"
             params.append(status.value)
             idx += 1
-        base += f" ORDER BY created_at DESC LIMIT ${idx} OFFSET ${idx + 1};"
-        params.extend([limit, offset])
+        use_cursor = cursor_updated_at is not None and cursor_id is not None
+        if (cursor_updated_at is None) != (cursor_id is None):
+            raise ValueError("Both cursor_updated_at and cursor_id are required.")
+        if use_cursor:
+            base += (
+                f" AND (updated_at, id) < (${idx}::timestamptz, ${idx + 1}::uuid)"
+                f" ORDER BY updated_at DESC, id DESC LIMIT ${idx + 2};"
+            )
+            params.extend([cursor_updated_at, str(cursor_id), limit])
+        else:
+            base += (
+                f" ORDER BY updated_at DESC, id DESC"
+                f" LIMIT ${idx} OFFSET ${idx + 1};"
+            )
+            params.extend([limit, offset])
 
         try:
             async with get_async_pg_conn(tenant_id) as conn:
@@ -244,6 +275,10 @@ class KnowledgeManager:
                         approval_status=row["approval_status"],
                         owner_unit=row.get("owner_unit"),
                         content_version=row["content_version"],
+                        chunk_count=row["chunk_count"],
+                        logical_source_id=row.get("logical_source_id"),
+                        supersedes_source_id=row.get("supersedes_source_id"),
+                        is_current=row["is_current"],
                         effective_from=row.get("effective_from"),
                         effective_until=row.get("effective_until"),
                         approved_by=row.get("approved_by"),
@@ -329,9 +364,10 @@ class KnowledgeManager:
         total_inserted = 0
         insert_sql = """
         INSERT INTO knowledge_chunks
-            (id, tenant_id, source_id, content, embedding, chunk_sequence, metadata, created_at)
-        VALUES ($1, $2, $3, $4, $5::vector, $6, $7, NOW())
-        ON CONFLICT (id) DO NOTHING;
+            (id, tenant_id, source_id, content, embedding, chunk_sequence,
+             retrievable, metadata, created_at)
+        VALUES ($1, $2, $3, $4, $5::vector, $6, $7, $8, NOW())
+        ON CONFLICT (tenant_id, id) DO NOTHING;
         """
         try:
             async with get_async_pg_conn(tenant_id) as conn:
@@ -339,20 +375,40 @@ class KnowledgeManager:
                 async with conn.transaction():
                     for i in range(0, len(chunks), batch_size):
                         batch = chunks[i:i + batch_size]
-                        # Prepared single statement repeated to avoid long multi-value SQL building
-                        for c in batch:
-                            await conn.execute(
-                                insert_sql,
+                        rows = [
+                            (
                                 str(c.id),
                                 c.tenant_id,
                                 str(c.source_id),
                                 c.content,
-                                # asyncpg should map Python list to vector if pgvector is configured.
                                 to_pgvector(c.embedding),
                                 c.chunk_sequence,
+                                c.retrievable,
                                 json.dumps(c.metadata) if c.metadata else None,
                             )
+                            for c in batch
+                        ]
+                        await conn.executemany(insert_sql, rows)
                         total_inserted += len(batch)
+                    source_ids = list({str(c.source_id) for c in chunks})
+                    await conn.execute(
+                        """
+                        UPDATE knowledge_sources AS source
+                        SET chunk_count = counts.chunk_count,
+                            updated_at = NOW()
+                        FROM (
+                            SELECT source_id, count(*)::integer AS chunk_count
+                            FROM knowledge_chunks
+                            WHERE tenant_id = $1
+                              AND source_id = ANY($2::uuid[])
+                            GROUP BY source_id
+                        ) AS counts
+                        WHERE source.tenant_id = $1
+                          AND source.id = counts.source_id
+                        """,
+                        tenant_id,
+                        source_ids,
+                    )
             logger.info("Inserted %d chunks (batches of %d).",
                         total_inserted, batch_size)
             return total_inserted
@@ -366,21 +422,39 @@ class KnowledgeManager:
                                    tenant_id: str,
                                    limit: int = 100,
                                    offset: int = 0,
-                                   order_by_sequence: bool = True
+                                   order_by_sequence: bool = True,
+                                   cursor_sequence: int | None = None,
+                                   cursor_id: Union[UUID, str] | None = None,
                                    ) -> List["KnowledgeChunk"]:
+        limit = max(1, min(limit, 1000))
         order = "chunk_sequence ASC" if order_by_sequence else "created_at DESC"
+        where = "tenant_id = $1 AND source_id = $2"
+        params: list[Any] = [tenant_id, str(source_id)]
+        use_cursor = cursor_sequence is not None and cursor_id is not None
+        if (cursor_sequence is None) != (cursor_id is None):
+            raise ValueError("Both cursor_sequence and cursor_id are required.")
+        if use_cursor:
+            if not order_by_sequence:
+                raise ValueError("Chunk cursors require sequence ordering.")
+            where += " AND (chunk_sequence, id) > ($3::integer, $4::uuid)"
+            params.extend([cursor_sequence, str(cursor_id)])
+            limit_placeholder = 5
+        else:
+            limit_placeholder = 3
         sql = f"""
-        SELECT id, tenant_id, source_id, content, embedding, chunk_sequence, metadata, created_at
+        SELECT id, tenant_id, source_id, content, embedding, chunk_sequence,
+               retrievable, metadata, created_at
         FROM knowledge_chunks
-        WHERE tenant_id = $1 AND source_id = $2
-        ORDER BY {order}
-        LIMIT $3 OFFSET $4;
+        WHERE {where}
+        ORDER BY {order}, id ASC
+        {"LIMIT $" + str(limit_placeholder) if use_cursor else "LIMIT $3 OFFSET $4"};
         """
+        params.extend(
+            [limit] if use_cursor else [limit, offset]
+        )
         try:
             async with get_async_pg_conn(tenant_id) as conn:
-                rows = await conn.fetch(
-                    sql, tenant_id, str(source_id), limit, offset
-                )
+                rows = await conn.fetch(sql, *params)
                 result = []
                 for r in rows:
                     chunk = KnowledgeChunk(
@@ -391,6 +465,7 @@ class KnowledgeManager:
                         embedding=parse_embedding(
                             r["embedding"], self.embedding_dim),
                         chunk_sequence=r.get("chunk_sequence"),
+                        retrievable=r["retrievable"],
                         metadata=parse_metadata(r.get("metadata")),
                         created_at=r["created_at"],
                     )
@@ -411,7 +486,7 @@ class KnowledgeManager:
         min_score: Optional[float] = None
     ) -> List[Tuple[KnowledgeChunk, float]]:
         """
-        Perform a vector similarity search using pgvector operator `<->`.
+        Perform a vector similarity search using pgvector operator `<=>`.
         Returns list of tuples: (KnowledgeChunk, distance_score). Lower distance = more similar.
         """
 
@@ -422,8 +497,9 @@ class KnowledgeManager:
 
         # Build base query
         base_sql = """
-        SELECT kc.id, kc.tenant_id, kc.source_id, kc.content, kc.embedding, kc.chunk_sequence, kc.metadata, kc.created_at,
-            (kc.embedding <-> $1) AS distance
+        SELECT kc.id, kc.tenant_id, kc.source_id, kc.content, kc.embedding,
+            kc.chunk_sequence, kc.retrievable, kc.metadata, kc.created_at,
+            (kc.embedding <=> $1) AS distance
         FROM knowledge_chunks kc
         JOIN knowledge_sources ks
           ON ks.tenant_id = kc.tenant_id AND ks.id = kc.source_id
@@ -433,6 +509,11 @@ class KnowledgeManager:
             f"kc.tenant_id = ${len(params)}",
             f"ks.tenant_id = ${len(params)}",
             "ks.status = 'active'",
+            "kc.retrievable = TRUE",
+            "ks.is_current = TRUE",
+            "ks.approval_status = 'approved'",
+            "(ks.effective_from IS NULL OR ks.effective_from <= NOW())",
+            "(ks.effective_until IS NULL OR ks.effective_until >= NOW())",
         ]
         if user_id:
             params.append(user_id)
@@ -460,6 +541,7 @@ class KnowledgeManager:
                         embedding=parse_embedding(
                             r["embedding"], self.embedding_dim),
                         chunk_sequence=r.get("chunk_sequence"),
+                        retrievable=r["retrievable"],
                         metadata=json.loads(r["metadata"]) if r.get(
                             "metadata") else {},
                         created_at=r["created_at"],
@@ -496,7 +578,17 @@ class KnowledgeManager:
         """
         try:
             async with get_async_pg_conn(tenant_id) as conn:
-                rows = await conn.fetch(sql, tenant_id, str(source_id))
+                async with conn.transaction():
+                    rows = await conn.fetch(sql, tenant_id, str(source_id))
+                    await conn.execute(
+                        """
+                        UPDATE knowledge_sources
+                        SET chunk_count = 0, updated_at = NOW()
+                        WHERE tenant_id = $1 AND id = $2
+                        """,
+                        tenant_id,
+                        str(source_id),
+                    )
                 return len(rows)
         except Exception as exc:
             logger.exception(
