@@ -46,6 +46,13 @@
               return location ? `${location}: ${detail}` : detail;
             })
             .join("; ");
+        } else if (message && typeof message === "object") {
+          const detail = message.message || message.detail || "Invalid survey definition.";
+          const location = Number.isInteger(message.line)
+            ? `Line ${message.line}`
+            : "";
+          const source = message.line_text ? ` (${message.line_text})` : "";
+          message = [location, detail].filter(Boolean).join(": ") + source;
         }
         throw new Error(
           typeof message === "string" && message

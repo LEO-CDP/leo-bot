@@ -128,6 +128,38 @@ def test_parse_survey_supports_fields_options_and_profile_mapping():
     assert schema["sections"][0]["questions"][0]["maps_to"] == "respondent_name"
 
 
+def test_parse_survey_supports_multiple_fields_in_one_heading():
+    schema = parse_survey_markdown("""
+# Housing AI Survey
+
+## C. Contact
+
+### C2. Thông tin liên hệ
+- type: text
+- required: true
+- maps_to: respondent_name
+- placeholder: Họ và tên
+
+- type: email
+- required: true
+- maps_to: respondent_email
+- placeholder: Email liên hệ
+
+- type: tel
+- required: false
+- maps_to: respondent_phone
+- placeholder: Số điện thoại
+""")
+
+    questions = schema["sections"][0]["questions"]
+    assert [question["id"] for question in questions] == [
+        "respondent_name",
+        "respondent_email",
+        "respondent_phone",
+    ]
+    assert [question["type"] for question in questions] == ["text", "email", "tel"]
+
+
 def test_parse_survey_management_api_accepts_markdown_content():
     response = make_client().post(
         "/api/v1/tenant-knowledge/surveys/parse",
@@ -156,6 +188,7 @@ def test_parse_survey_management_api_rejects_empty_markdown():
     )
 
     assert response.status_code == 422
+    assert response.json()["detail"]["message"] == "Survey Markdown cannot be empty."
 
 
 def test_parse_existing_leobot_survey_definition():
@@ -203,6 +236,13 @@ def test_parse_existing_leobot_survey_definition():
 def test_parser_rejects_invalid_or_unsafe_definitions(markdown, message):
     with pytest.raises(SurveyParseError, match=message):
         parse_survey_markdown(markdown)
+
+
+def test_parser_rejects_duplicate_h1_and_section_ids():
+    with pytest.raises(SurveyParseError, match="exactly one H1"):
+        parse_survey_markdown("# One\n# Two")
+    with pytest.raises(SurveyParseError, match="Duplicate section ID"):
+        parse_survey_markdown("# Survey\n## Contact\n### name. Name\n## Contact\n### email. Email")
 
 
 def test_answer_normalization_validates_required_fields_and_options():

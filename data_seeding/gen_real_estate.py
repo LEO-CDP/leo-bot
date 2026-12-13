@@ -31,6 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from leoai.enterprise.auth import executive_role_code, hash_password
 from leoai.enterprise.models import default_executive_permissions
+from leoai.surveys.parser import SurveyParseError, parse_survey_markdown
 
 # The generated sample data must cover Demo use cases 1, 2, and 3 in
 # docs/enterprise-ai-agents/use_case_demo.md. All seeded people and
@@ -2609,6 +2610,7 @@ def portfolio_sql() -> str:
 def customer_project_profiles_sql() -> str:
     """Seed diverse Faker personas linked to real projects, units and leads."""
     rng = random.Random(20261207)
+    Faker.seed(20261207)
     fake = Faker(["vi_VN", "en_US"])
     fake.seed_instance(20261207)
     kinds = (
@@ -2934,22 +2936,44 @@ def customer_project_profiles_sql() -> str:
     return profiles_sql + "\n" + consents_sql + "\n" + sales_leads_sql
 
 
+SURVEY_SEED_DIR = Path(__file__).with_name("surveys")
+
+
+def _load_seed_survey(filename: str) -> tuple[str, dict[str, Any]]:
+    path = SURVEY_SEED_DIR / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing seeded survey definition: {path}")
+    markdown = path.read_text(encoding="utf-8")
+    try:
+        schema = parse_survey_markdown(markdown)
+    except SurveyParseError as error:
+        raise ValueError(
+            f"Invalid seeded survey Markdown '{path.name}': {error}"
+        ) from error
+    return markdown, schema
+
+
 def customer_surveys_sql() -> str:
-    """Seed survey lifecycle, completion, and answer-volume cases for analytics."""
-    rng = random.Random(20261210)
+    """Seed survey lifecycle from canonical Markdown files."""
     survey_specs = [
         {
-            "key": "buyer-readiness",
-            "code": "BUYER_READINESS_2026",
-            "name": "Khảo sát nhu cầu mua bất động sản 2026",
-            "description": "Đo ngân sách, thời điểm mua và ưu tiên vị trí của khách hàng.",
+            "key": "ai-housing-needs",
+            "code": "AI_HOUSING_NEEDS_2026",
+            "name": "KHẢO SÁT NHU CẦU AI TRONG LĨNH VỰC NHÀ Ở",
+            "description": "Khảo sát nhu cầu ứng dụng AI trong tìm kiếm, mua bán, cho thuê và định giá nhà ở tại Việt Nam.",
             "type": "customer",
             "status": "published",
-            "questions": [
-                {"id": "purchase_timeline", "label": "Thời điểm dự kiến mua"},
-                {"id": "project_priority", "label": "Yếu tố ưu tiên khi chọn dự án"},
-                {"id": "budget_band", "label": "Khoảng ngân sách phù hợp"},
-            ],
+            "markdown_file": "ai-housing-needs.md",
+            "answers": {
+                "A1": ["Căn hộ chung cư", "Nhà phố / Nhà riêng"],
+                "A2": "Mua để ở",
+                "B1": ["Tìm kiếm nhà theo vị trí và ngân sách", "Tư vấn mua / thuê nhà", "So sánh giá nhà trong khu vực"],
+                "B2": ["Website", "Zalo"],
+                "C1": "3–5 tỷ VNĐ",
+                "respondent_name": "Khách khảo sát demo",
+                "respondent_email": "survey@example.invalid",
+                "respondent_phone": "0900000000",
+            },
             "responses": 48,
         },
         {
@@ -2959,11 +2983,12 @@ def customer_surveys_sql() -> str:
             "description": "Đánh giá trải nghiệm tham quan và mức độ quan tâm sau sự kiện.",
             "type": "feedback",
             "status": "published",
-            "questions": [
-                {"id": "visit_rating", "label": "Đánh giá chuyến tham quan"},
-                {"id": "next_action", "label": "Bước tiếp theo mong muốn"},
-                {"id": "improvement_note", "label": "Điểm cần cải thiện"},
-            ],
+            "markdown_file": "viewing-feedback.md",
+            "answers": {
+                "visit_rating": "4/5",
+                "next_action": "Gặp tư vấn",
+                "improvement_note": "Cần cung cấp thêm thông tin pháp lý",
+            },
             "responses": 31,
         },
         {
@@ -2973,10 +2998,11 @@ def customer_surveys_sql() -> str:
             "description": "Đo mức sẵn sàng phối hợp của kênh đối tác.",
             "type": "business",
             "status": "archived",
-            "questions": [
-                {"id": "lead_quality", "label": "Chất lượng lead từ chiến dịch"},
-                {"id": "collaboration_score", "label": "Mức độ phối hợp"},
-            ],
+            "markdown_file": "partner-pulse.md",
+            "answers": {
+                "lead_quality": "Tốt",
+                "collaboration_score": "Cao",
+            },
             "responses": 12,
         },
         {
@@ -2986,10 +3012,8 @@ def customer_surveys_sql() -> str:
             "description": "Bản nháp dành cho đội vận hành và QC dữ liệu.",
             "type": "assessment",
             "status": "draft",
-            "questions": [
-                {"id": "response_sla", "label": "SLA phản hồi"},
-                {"id": "data_issue", "label": "Vấn đề dữ liệu gặp phải"},
-            ],
+            "markdown_file": "employee-service.md",
+            "answers": {},
             "responses": 0,
         },
     ]
@@ -3022,21 +3046,11 @@ def customer_surveys_sql() -> str:
             quote("2026-11-01T08:00:00+07:00"),
             quote(AS_OF),
         ])
-        markdown_lines = [f"# {spec['name']}", "", str(spec["description"]), ""]
-        for question in spec["questions"]:
-            markdown_lines.extend([
-                f"## {question['label']}",
-                f"- ID: `{question['id']}`",
-                "- Type: text",
-                "",
-            ])
-        schema = {
-            "title": spec["name"],
-            "sections": [{
-                "id": "main",
-                "title": "Nội dung khảo sát",
-                "questions": spec["questions"],
-            }],
+        markdown, schema = _load_seed_survey(spec["markdown_file"])
+        question_ids = {
+            question["id"]
+            for section in schema["sections"]
+            for question in section["questions"]
         }
         version_rows.append([
             quote(str(version_id)),
@@ -3044,7 +3058,7 @@ def customer_surveys_sql() -> str:
             quote(str(survey_id)),
             "1",
             quote(version_status),
-            quote("\n".join(markdown_lines)),
+            quote(markdown),
             jsonb(schema),
             published_at,
             quote("demo-survey-owner"),
@@ -3059,17 +3073,7 @@ def customer_surveys_sql() -> str:
             profile_id = f"real-estate-profile-{profile_number:04d}"
             answers: dict[str, Any] = {}
             if response_status == "submitted":
-                answers = {
-                    "purchase_timeline": rng.choice(["3 tháng", "6-12 tháng", "trên 1 năm"]),
-                    "project_priority": rng.choice(["vị trí", "pháp lý", "giá", "tiến độ"]),
-                    "budget_band": rng.choice(["2-4 tỷ", "4-6 tỷ", "6-10 tỷ"]),
-                    "visit_rating": rng.choice(["4/5", "5/5", "3/5"]),
-                    "next_action": rng.choice(["gặp tư vấn", "nhận báo giá", "chờ pháp lý"]),
-                    "improvement_note": rng.choice(["bến xe", "bảng giá", "thời gian giao nhà"]),
-                    "lead_quality": rng.choice(["tốt", "trung bình", "cần cải thiện"]),
-                    "collaboration_score": rng.choice(["cao", "trung bình"]),
-                }
-                question_ids = {item["id"] for item in spec["questions"]}
+                answers = dict(spec["answers"])
                 answers = {key: value for key, value in answers.items() if key in question_ids}
                 if response_index % 11 == 0:
                     answers = {}

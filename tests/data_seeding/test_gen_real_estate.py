@@ -136,6 +136,11 @@ def test_seed_includes_survey_lifecycle_and_answer_variants():
     assert "INSERT INTO customer_surveys" in sql
     assert "INSERT INTO customer_survey_versions" in sql
     assert "INSERT INTO customer_survey_responses" in sql
+    assert "KHẢO SÁT NHU CẦU AI TRONG LĨNH VỰC NHÀ Ở" in sql
+    assert "### C2. Thông tin liên hệ" in sql
+    assert "- maps_to: respondent_name" in sql
+    assert "- maps_to: respondent_email" in sql
+    assert "- maps_to: respondent_phone" in sql
     assert "'published'" in sql
     assert "'archived'" in sql
     assert "'draft'" in sql
@@ -143,6 +148,18 @@ def test_seed_includes_survey_lifecycle_and_answer_variants():
     assert "'in_progress'" in sql
     assert "'abandoned'" in sql
     assert "'{}'::jsonb" in sql
+
+
+def test_seed_housing_ai_survey_uses_canonical_parser_schema():
+    sql = gen_real_estate.customer_surveys_sql()
+    markdown_start = sql.find("# KHẢO SÁT NHU CẦU AI TRONG LĨNH VỰC NHÀ Ở")
+    assert markdown_start >= 0
+    assert "### A1. Loại hình nhà ở quan tâm?" in sql
+    assert "### B1. Bạn mong muốn AI hỗ trợ những công việc nào?" in sql
+    assert "### C1. Ngân sách mua hoặc thuê nhà dự kiến?" in sql
+    assert "### C2. Thông tin liên hệ" in sql
+    assert "- ID:" not in sql
+    assert "- Type:" not in sql
     survey_leads_block = sql.split("INSERT INTO sales_leads", 1)[1].split(
         "ON CONFLICT (id) DO NOTHING;", 1
     )[0]
@@ -150,6 +167,23 @@ def test_seed_includes_survey_lifecycle_and_answer_variants():
         r"('survey-profile-\d+-\d+'), \1, NULL",
         survey_leads_block,
     )
+
+
+def test_all_seed_surveys_are_loaded_from_external_markdown_files():
+    expected = {
+        "ai-housing-needs.md",
+        "viewing-feedback.md",
+        "partner-pulse.md",
+        "employee-service.md",
+    }
+    files = gen_real_estate.SURVEY_SEED_DIR.glob("*.md")
+
+    assert {path.name for path in files} == expected
+    for filename in expected:
+        markdown, schema = gen_real_estate._load_seed_survey(filename)
+        assert markdown.strip()
+        assert schema["title"]
+        assert schema["sections"]
 
 
 def test_seed_catalog_is_deterministic_and_validates_agent_coverage():

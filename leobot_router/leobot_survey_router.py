@@ -201,7 +201,7 @@ async def parse_markdown(
     try:
         return parse_survey_markdown(payload.markdown_content)
     except SurveyParseError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=exc.to_dict()) from exc
 
 
 @management_router.get("/overview")
