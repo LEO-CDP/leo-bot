@@ -2277,61 +2277,111 @@ class TenantKnowledgeRepository:
             return row
 
     async def get_public_knowledge_source(
-            self, tenant_id: str, public_slug: str
+        self, tenant_id: str, public_slug: str
     ) -> dict[str, Any] | None:
-            async with self.transaction(tenant_id) as unit:
-                source_result = await unit.session.execute(
-                    select(
-                        knowledge_sources.c.id,
-                        knowledge_sources.c.name,
-                        knowledge_sources.c.summary,
-                        knowledge_sources.c.source_type,
-                        knowledge_sources.c.code_name,
-                        knowledge_sources.c.uri,
-                        knowledge_sources.c.public_slug,
-                        knowledge_sources.c.qr_enabled,
-                        knowledge_sources.c.qr_label,
-                        knowledge_sources.c.chunk_count,
-                        knowledge_sources.c.updated_at,
-                    )
-                    .where(
-                        knowledge_sources.c.tenant_id == tenant_id,
-                        knowledge_sources.c.public_slug == public_slug,
-                        knowledge_sources.c.is_current.is_(True),
-                        knowledge_sources.c.status == "active",
-                        knowledge_sources.c.approval_status == "approved",
-                        knowledge_sources.c.visibility_scope == "public",
-                        or_(
-                            knowledge_sources.c.effective_from.is_(None),
-                            knowledge_sources.c.effective_from <= func.now(),
-                        ),
-                        or_(
-                            knowledge_sources.c.effective_until.is_(None),
-                            knowledge_sources.c.effective_until >= func.now(),
-                        ),
-                    )
-                    .limit(1)
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(
+                    knowledge_sources.c.id,
+                    knowledge_sources.c.name,
+                    knowledge_sources.c.summary,
+                    knowledge_sources.c.source_type,
+                    knowledge_sources.c.code_name,
+                    knowledge_sources.c.uri,
+                    knowledge_sources.c.public_slug,
+                    knowledge_sources.c.qr_enabled,
+                    knowledge_sources.c.qr_label,
+                    knowledge_sources.c.chunk_count,
+                    knowledge_sources.c.updated_at,
                 )
-                source = source_result.mappings().one_or_none()
-                if source is None:
-                    return None
-                chunks_result = await unit.session.execute(
-                    select(
-                        knowledge_chunks.c.content,
-                        knowledge_chunks.c.chunk_sequence,
-                    )
-                    .where(
-                        knowledge_chunks.c.tenant_id == tenant_id,
-                        knowledge_chunks.c.source_id == source["id"],
-                        knowledge_chunks.c.retrievable.is_(True),
-                    )
-                    .order_by(knowledge_chunks.c.chunk_sequence.asc())
-                    .limit(100)
+                .where(
+                    knowledge_sources.c.tenant_id == tenant_id,
+                    knowledge_sources.c.public_slug == public_slug,
+                    knowledge_sources.c.is_current.is_(True),
+                    knowledge_sources.c.status == "active",
+                    knowledge_sources.c.approval_status == "approved",
+                    knowledge_sources.c.visibility_scope == "public",
+                    or_(
+                        knowledge_sources.c.effective_from.is_(None),
+                        knowledge_sources.c.effective_from <= func.now(),
+                    ),
+                    or_(
+                        knowledge_sources.c.effective_until.is_(None),
+                        knowledge_sources.c.effective_until >= func.now(),
+                    ),
                 )
-                return {
-                    **dict(source),
-                    "chunks": [dict(row) for row in chunks_result.mappings()],
-                }
+                .limit(1)
+            )
+            row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def retrieve_public_knowledge_chunks(
+        self,
+        tenant_id: str,
+        source_id: UUID,
+        embedding: list[float],
+        query: str,
+        *,
+        limit: int = 6,
+    ) -> list[dict[str, Any]]:
+        if len(embedding) != DEFAULT_EMBED_DIM:
+            raise TenantKnowledgeValidationError(
+                f"Enterprise knowledge embeddings must have "
+                f"{DEFAULT_EMBED_DIM} dimensions."
+            )
+        statement = text(
+            """
+            SELECT
+                kc.id,
+                kc.source_id,
+                kc.content,
+                kc.chunk_sequence,
+                kc.metadata,
+                ks.content_version,
+                ks.effective_from,
+                ks.effective_until,
+                ks.name AS source_name,
+                ks.code_name,
+                ks.source_type::text AS source_type,
+                ks.uri,
+                ks.updated_at
+            FROM knowledge_chunks AS kc
+            JOIN knowledge_sources AS ks
+              ON ks.tenant_id = kc.tenant_id
+             AND ks.id = kc.source_id
+            WHERE kc.tenant_id = :tenant_id
+              AND kc.source_id = :source_id
+              AND kc.retrievable
+              AND ks.is_current
+              AND ks.status = 'active'
+              AND ks.approval_status = 'approved'
+              AND ks.visibility_scope = 'public'
+              AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+              AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+            ORDER BY
+                (kc.embedding <=> CAST(:query_vector AS vector))
+                - 0.15 * ts_rank_cd(
+                    to_tsvector(
+                        'simple',
+                        coalesce(ks.name, '') || ' ' || kc.content
+                    ),
+                    plainto_tsquery('simple', :search_text)
+                )
+            LIMIT :limit
+            """
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                statement,
+                {
+                    "tenant_id": tenant_id,
+                    "source_id": source_id,
+                    "query_vector": to_pgvector(embedding),
+                    "search_text": query.strip(),
+                    "limit": max(1, min(8, limit)),
+                },
+            )
+            return [dict(row) for row in result.mappings()]
 
     async def create_pending_knowledge_source(
         self,

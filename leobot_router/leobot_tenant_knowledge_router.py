@@ -4,6 +4,8 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import logging
+import time
+import uuid
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, Field, field_validator
@@ -21,6 +23,11 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse, Response as FastAPIResponse
 from redis.exceptions import RedisError
+from leobot_apps.main_config import (
+    RATE_LIMIT_MAX_MESSAGES,
+    RATE_LIMIT_WINDOW_SECONDS,
+    REDIS_CLIENT,
+)
 
 from leoai.infrastructure.cache.chat import ChatResponseCache
 from leoai.enterprise.models import (
@@ -41,6 +48,8 @@ from leoai.enterprise.models import (
     PaginatedRecords,
     ProjectPerformanceWorkspace,
     ProjectCustomerProfilePage,
+    PublicKnowledgeChatRequest,
+    PublicKnowledgeChatResponse,
     DataImportResult,
     LegalEntityRelationshipSummary,
     TenantIdentity,
@@ -92,6 +101,50 @@ enterprise_chat_service = EnterpriseChatService()
 chat_response_cache = ChatResponseCache()
 logger = logging.getLogger(__name__)
 
+PUBLIC_KNOWLEDGE_RATE_LIMIT_SCRIPT = """
+local window_start = ARGV[1] - ARGV[2]
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, window_start)
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+    return 0
+end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return 1
+"""
+
+
+def _public_knowledge_rate_limit(request: Request) -> None:
+    now_ms = int(time.time() * 1000)
+    client_id = (
+        request.client.host
+        if request.client and request.client.host
+        else "unknown"
+    )
+    key = f"public_knowledge_chat_rate_limit:{client_id}"
+    try:
+        allowed = REDIS_CLIENT.eval(
+            PUBLIC_KNOWLEDGE_RATE_LIMIT_SCRIPT,
+            1,
+            key,
+            now_ms,
+            RATE_LIMIT_WINDOW_SECONDS * 1000,
+            RATE_LIMIT_MAX_MESSAGES,
+            f"{now_ms}:{uuid.uuid4().hex}",
+            RATE_LIMIT_WINDOW_SECONDS,
+        )
+    except Exception as exc:
+        logger.exception("Public knowledge rate-limit store unavailable.")
+        raise HTTPException(
+            status_code=503,
+            detail="Public document chat is temporarily unavailable.",
+        ) from exc
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many public document questions.",
+            headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
+        )
+
 
 def _public_knowledge_tenant(value: str) -> str:
     tenant_id = value.strip()
@@ -127,12 +180,20 @@ async def get_public_knowledge_source(
     tenant: Annotated[str, Query(max_length=50)],
     response: Response,
 ):
-    response.headers["Cache-Control"] = "public, max-age=60"
+    response.headers["Cache-Control"] = (
+        "no-store, no-cache, must-revalidate"
+    )
+    response.headers["Pragma"] = "no-cache"
     try:
-        return await service.public_knowledge_source(
+        source = await service.public_knowledge_source(
             _public_knowledge_tenant(tenant),
             _public_knowledge_slug(public_slug),
         )
+        return {
+            key: value
+            for key, value in source.items()
+            if key != "chunks"
+        }
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 
@@ -161,6 +222,27 @@ async def get_public_knowledge_qr(
             qr_png(target),
             media_type="image/png",
             headers={"Cache-Control": "public, max-age=300"},
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@public_knowledge_router.post(
+    "/{public_slug}/chat",
+    response_model=PublicKnowledgeChatResponse,
+    dependencies=[Depends(_public_knowledge_rate_limit)],
+)
+async def chat_with_public_knowledge(
+    public_slug: str,
+    payload: PublicKnowledgeChatRequest,
+    tenant: Annotated[str, Query(max_length=50)],
+):
+    try:
+        return await enterprise_chat_service.public_document_answer(
+            _public_knowledge_tenant(tenant),
+            _public_knowledge_slug(public_slug),
+            payload.question,
+            payload.language,
         )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc

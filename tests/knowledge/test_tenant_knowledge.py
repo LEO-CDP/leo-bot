@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -910,6 +910,10 @@ def test_public_knowledge_source_api_and_qr(monkeypatch):
         "source_type": "project_brochure",
         "code_name": "DOCUMENT",
         "uri": None,
+        "updated_at": datetime.now(timezone.utc),
+        "data_quality": {
+            "source_updated_at": datetime.now(timezone.utc),
+        },
         "public_slug": "public-project-guide",
         "qr_enabled": True,
         "qr_label": "Scan project guide",
@@ -935,7 +939,8 @@ def test_public_knowledge_source_api_and_qr(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert response.json()["chunks"][0]["content"] == "Approved content"
+    assert "chunks" not in response.json()
+    assert "no-store" in response.headers["cache-control"]
     assert qr.status_code == 200
     assert qr.content.startswith(b"\x89PNG\r\n\x1a\n")
 
@@ -954,6 +959,94 @@ def test_public_knowledge_qr_hides_when_disabled(monkeypatch):
     )
 
     assert response.status_code == 404
+
+
+def test_public_knowledge_chat_rate_limits(monkeypatch):
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.REDIS_CLIENT.eval",
+        Mock(return_value=0),
+    )
+    app = FastAPI()
+    app.include_router(public_knowledge_router)
+
+    response = TestClient(app).post(
+        "/api/v1/public/knowledge/public-project-guide/chat",
+        params={"tenant": "enterprise"},
+        json={"question": "What is this?", "language": "en"},
+    )
+
+    assert response.status_code == 429
+    assert response.headers["retry-after"]
+
+
+@pytest.mark.asyncio
+async def test_public_knowledge_chat_is_scoped_to_public_source(monkeypatch):
+    source = {
+        "id": uuid4(),
+        "name": "Public project guide",
+        "public_slug": "public-project-guide",
+        "chunks": [],
+    }
+    chunk = {
+        "id": uuid4(),
+        "source_id": source["id"],
+        "content": "Approved payment schedule [evidence].",
+        "source_name": source["name"],
+        "source_type": "project_brochure",
+        "code_name": "DOCUMENT",
+        "uri": None,
+    }
+    repository = SimpleNamespace(
+        get_public_knowledge_source=AsyncMock(return_value=source),
+        retrieve_public_knowledge_chunks=AsyncMock(return_value=[chunk]),
+    )
+    client = SimpleNamespace(
+        generate_content=Mock(return_value="The payment schedule is approved [E1].")
+    )
+    embedding = SimpleNamespace(
+        dimensions=768,
+        encode=Mock(return_value=[0.1] * 768),
+    )
+    service = EnterpriseChatService(
+        repository=repository,
+        embedding_model=embedding,
+        ai_client=client,
+    )
+
+    response = await service.public_document_answer(
+        "enterprise", "public-project-guide", "What is the payment schedule?", "en"
+    )
+
+    assert response.source_id == source["id"]
+    assert "[E1]" in response.answer
+    repository.retrieve_public_knowledge_chunks.assert_awaited_once()
+    args = repository.retrieve_public_knowledge_chunks.await_args.args
+    assert args[1] == source["id"]
+
+
+def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
+    css = (
+        Path(__file__).parents[2] / "resources/css/public-knowledge.css"
+    ).read_text()
+
+    assert "--public-knowledge-viewport-height" in css
+    assert ".public-knowledge-messages" in css
+    assert "overflow: hidden" in css
+    assert "-webkit-line-clamp: 2" in css
+    assert "line-clamp: 2" in css
+    template = (
+        Path(__file__).parents[2]
+        / "resources/templates/public/knowledge.html"
+    ).read_text()
+    assert 'rows="2"' in template
+    assert '<span>Gửi</span>' in template
+
+    script = (
+        Path(__file__).parents[2] / "resources/js/public-knowledge.js"
+    ).read_text()
+    assert 'languageSelect.addEventListener("change", () => applyLanguage())' in script
+    assert 'localStorage.setItem(storageKey, languageSelect.value)' in script
+    assert 'language: byId("public-knowledge-language").value' in script
 
 
 @pytest.mark.asyncio

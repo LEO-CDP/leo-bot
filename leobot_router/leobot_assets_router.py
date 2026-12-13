@@ -98,13 +98,20 @@ async def public_knowledge_page(
     ):
         raise HTTPException(status_code=400, detail="Invalid knowledge source slug.")
     tenant = request.query_params.get("tenant", DEFAULT_TENANT_ID)
-    if not 1 <= len(tenant) <= 50:
+    if (
+        not 1 <= len(tenant) <= 50
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in tenant
+        )
+    ):
         raise HTTPException(status_code=422, detail="Invalid tenant.")
     return request.app.state.templates.TemplateResponse(
         request,
         "public/knowledge.html",
         {
             "public_slug": public_slug,
+            "public_tenant": tenant,
             "knowledge_api_url": (
                 f"/api/v1/public/knowledge/{public_slug}?"
                 f"{urlencode({'tenant': tenant})}"

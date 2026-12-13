@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
             not LEOBOT_DEV_MODE
             and request.method not in {"GET", "HEAD", "OPTIONS"}
             and request.url.path.startswith("/api/v1/")
+            and not request.url.path.startswith("/api/v1/public/")
             and "leobot_admin_session" in request.cookies
         ):
             csrf_cookie = request.cookies.get("leobot_admin_csrf", "")

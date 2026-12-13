@@ -59,6 +59,7 @@ from leoai.enterprise.models import (
     EntityResolutionSummary,
     ExecutiveQuestionPreferences,
     EnterpriseChatResponse,
+    PublicKnowledgeChatResponse,
     ExecutiveRole,
     ExecutiveBriefWorkspace,
     GovernanceAction,
@@ -553,7 +554,9 @@ class TenantKnowledgeService:
             raise TenantKnowledgeNotFoundError(
                 "Public knowledge source not found."
             )
-        return _row_dict(record)
+        result = _row_dict(record)
+        result.pop("chunks", None)
+        return result
 
     async def metric_related_reports(
         self, identity: TenantIdentity, metric_id: UUID
@@ -2221,6 +2224,121 @@ class EnterpriseChatService:
                 active_identity, active_role, question_id
             )
         return persisted
+
+    async def public_document_answer(
+        self,
+        tenant_id: str,
+        public_slug: str,
+        question: str,
+        language: str,
+    ) -> PublicKnowledgeChatResponse:
+        clean_question = question.strip()
+        if not clean_question:
+            raise TenantKnowledgeValidationError("A question is required.")
+        try:
+            source = await self.repository.get_public_knowledge_source(
+                tenant_id, public_slug
+            )
+            if source is None:
+                raise TenantKnowledgeNotFoundError(
+                    "Public knowledge source not found."
+                )
+            embedding_model = self.embedding_model or get_embedding_model()
+            embedding = await asyncio.to_thread(
+                embedding_model.encode,
+                self._retrieval_query(clean_question),
+                normalize_embeddings=True,
+            )
+            embedding_values = validate_embedding(embedding, DEFAULT_EMBED_DIM)
+            chunks = await self.repository.retrieve_public_knowledge_chunks(
+                tenant_id,
+                source["id"],
+                embedding_values,
+                clean_question,
+            )
+        except TenantKnowledgeError:
+            raise
+        except Exception as exc:
+            logger.exception(
+                "Public knowledge retrieval failed for tenant %s.", tenant_id
+            )
+            raise TenantKnowledgeUnavailableError(
+                "Public document knowledge is temporarily unavailable."
+            ) from exc
+        facts, evidence = self._build_evidence(
+            None,
+            (),
+            chunks,
+            executive_brief=(None, []),
+            investment_pipeline=[],
+            project_performance=[],
+            metric_values=[],
+        )
+        if not facts:
+            return PublicKnowledgeChatResponse(
+                source_id=source["id"],
+                source_name=source["name"],
+                question=clean_question,
+                answer=(
+                    "Tài liệu không có nội dung phù hợp với câu hỏi này."
+                    if language == "vi"
+                    else "The document has no relevant content for this question."
+                ),
+                evidence=[],
+                generated_at=datetime.now(timezone.utc),
+            )
+        prompt = (
+            f"Language: {language}\n"
+            f"Question: {clean_question}\n\n"
+            "Answer only from the supplied document evidence. "
+            "Cite every substantive claim with its reference such as [E1]. "
+            "If the document does not support an answer, say so clearly. "
+            "Be concise and helpful.\n\n"
+            f"Evidence:\n{json.dumps(facts, ensure_ascii=False, indent=2, default=str)}"
+        )
+        try:
+            client = self.ai_client or self._client()
+            generated = await asyncio.to_thread(
+                client.generate_content,
+                prompt,
+                temperature=0.2,
+                max_output_tokens=1800,
+                system_instruction=ENTERPRISE_DOCUMENT_CHAT_INSTRUCTION,
+                on_error="",
+            )
+            answer = str(generated or "").strip()
+            if not answer or not self._cites_evidence(answer, evidence):
+                answer = self._fallback_document_answer(facts, language)
+        except Exception as exc:
+            logger.exception(
+                "Public document answer generation failed for tenant %s.", tenant_id
+            )
+            raise TenantKnowledgeUnavailableError(
+                "Public document chat is temporarily unavailable."
+            ) from exc
+        return PublicKnowledgeChatResponse(
+            source_id=source["id"],
+            source_name=source["name"],
+            question=clean_question,
+            answer=answer,
+            evidence=evidence,
+            generated_at=datetime.now(timezone.utc),
+        )
+
+    @staticmethod
+    def _fallback_document_answer(
+        facts: list[dict[str, Any]], language: str
+    ) -> str:
+        snippets = [
+            f"{item['reference']}: {str(item.get('content') or '').strip()[:700]}"
+            for item in facts[:3]
+        ]
+        prefix = (
+            "Nội dung liên quan nhất trong tài liệu:\n"
+            if language == "vi"
+            else "The most relevant document content is:\n"
+        )
+        return prefix + "\n\n".join(snippets)
 
     @staticmethod
     def _deterministic_analytics_answer(

@@ -1785,6 +1785,20 @@ class EnterpriseChatRequest(BaseModel):
         return normalized
 
 
+class PublicKnowledgeChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    language: Literal["en", "vi"] = "vi"
+
+
+class PublicKnowledgeChatResponse(BaseModel):
+    source_id: UUID
+    source_name: str
+    question: str
+    answer: str
+    evidence: list["EnterpriseChatEvidence"] = Field(default_factory=list)
+    generated_at: datetime
+
+
 class EnterpriseChatEvidence(BaseModel):
     reference: str
     kind: Literal["knowledge", "record"]

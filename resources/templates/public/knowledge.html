@@ -2,20 +2,80 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>LEO Public Knowledge</title>
+  <link rel="icon" href="/favicon.ico">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="/resources/css/public-knowledge.css" rel="stylesheet">
 </head>
-<body data-knowledge-api-url="{{ knowledge_api_url }}">
-  <main class="public-knowledge-shell">
-    <header class="public-knowledge-header">
-      <span class="public-knowledge-badge">LEO Public Knowledge</span>
+<body
+  data-knowledge-api-url="{{ knowledge_api_url }}"
+  data-public-slug="{{ public_slug }}"
+  data-public-tenant="{{ public_tenant }}"
+>
+  <main class="public-knowledge-app">
+    <header class="public-knowledge-topbar">
+      <a class="public-knowledge-brand" href="/" aria-label="LEO home">
+        <span class="public-knowledge-brand-mark"><i class="bi bi-stars" aria-hidden="true"></i></span>
+        <span>
+          <strong>LEO Knowledge</strong>
+          <small><span class="public-knowledge-live-dot"></span>Đang trực tuyến</small>
+        </span>
+      </a>
+      <div class="public-knowledge-topbar-actions">
+        <select id="public-knowledge-language" aria-label="Ngôn ngữ">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </select>
+        <a class="public-knowledge-home" href="/" aria-label="Về trang LEO">
+          <i class="bi bi-house" aria-hidden="true"></i>
+        </a>
+      </div>
+    </header>
+
+    <section class="public-knowledge-document" aria-labelledby="public-knowledge-title">
+      <span class="public-knowledge-eyebrow"><i class="bi bi-file-earmark-check me-1" aria-hidden="true"></i>Tài liệu công khai</span>
       <h1 id="public-knowledge-title">Đang tải tài liệu…</h1>
       <p id="public-knowledge-summary" class="public-knowledge-summary"></p>
       <div id="public-knowledge-meta" class="public-knowledge-meta"></div>
-    </header>
-    <section id="public-knowledge-content" class="public-knowledge-content" aria-live="polite">
-      <div class="public-knowledge-loading">Đang tải nội dung đã được phê duyệt…</div>
+    </section>
+
+    <section class="public-knowledge-chat" aria-labelledby="public-knowledge-chat-title">
+      <div class="public-knowledge-chat-header">
+        <div class="public-knowledge-chat-heading">
+          <span class="public-knowledge-chat-icon"><i class="bi bi-chat-dots-fill" aria-hidden="true"></i></span>
+          <div>
+            <h2 id="public-knowledge-chat-title">Trò chuyện với tài liệu</h2>
+            <p id="public-knowledge-chat-status">Hãy hỏi bất kỳ điều gì có trong tài liệu này.</p>
+          </div>
+        </div>
+        <button id="public-knowledge-new-chat" class="public-knowledge-new-chat" type="button">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i><span>Cuộc trò chuyện mới</span>
+        </button>
+      </div>
+
+      <div id="public-knowledge-messages" class="public-knowledge-messages" aria-live="polite">
+        <div class="public-knowledge-message assistant">
+          <span class="public-knowledge-avatar"><i class="bi bi-stars" aria-hidden="true"></i></span>
+          <div class="public-knowledge-bubble">
+            Xin chào! Tôi chỉ sử dụng nội dung của tài liệu này để trả lời.
+          </div>
+        </div>
+      </div>
+
+      <form id="public-knowledge-chat-form" class="public-knowledge-composer">
+        <textarea id="public-knowledge-chat-input" rows="2" maxlength="4000"
+          placeholder="Hỏi về tài liệu này…" aria-label="Câu hỏi"></textarea>
+        <button id="public-knowledge-chat-send" type="submit"
+          aria-label="Gửi câu hỏi" title="Gửi câu hỏi">
+          <span>Gửi</span>
+          <i class="bi bi-arrow-up" aria-hidden="true"></i>
+        </button>
+      </form>
+      <p class="public-knowledge-chat-disclaimer">
+        <i class="bi bi-shield-check" aria-hidden="true"></i>
+        Phạm vi trả lời chỉ giới hạn trong tài liệu đã được phê duyệt.
+      </p>
     </section>
   </main>
   <script src="/resources/js/public-knowledge.js" defer></script>
