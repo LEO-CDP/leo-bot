@@ -1584,6 +1584,28 @@ def test_knowledge_source_enum_filters_bind_as_postgres_enum_values():
     ) in compiled
 
 
+def test_knowledge_source_list_uses_one_chunk_count_column():
+    definition = RESOURCE_CATALOG["knowledge-sources"]
+    chunk_count_fields = [
+        field for field in definition.selected_fields
+        if field.key == "chunk_count"
+    ]
+
+    assert len(chunk_count_fields) == 1
+
+    query = ResourceQueryBuilder().build_list_query(
+        "knowledge-sources",
+        "enterprise",
+        page=1,
+        page_size=20,
+        search=None,
+        filters=None,
+    )
+    selected = str(query.rows_statement)
+
+    assert selected.count("knowledge_sources.chunk_count") == 1
+
+
 @pytest.mark.asyncio
 async def test_governance_transition_is_tenant_scoped_and_audited():
     source_id = uuid4()

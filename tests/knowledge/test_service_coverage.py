@@ -30,6 +30,7 @@ from leoai.enterprise.models import (
     TenantIdentity,
     normalize_executive_permissions,
 )
+from leoai.enterprise.repository import TenantKnowledgeUnitOfWork
 from leoai.enterprise.resolver import EntityResolutionResult, ResolvedEntity
 from leoai.enterprise.service import (
     EnterpriseChatService,
@@ -341,6 +342,40 @@ async def test_overview_coalesces_concurrent_cache_misses(
     await asyncio.gather(first, second)
 
     assert knowledge_service.repository.overview.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_knowledge_source_duplicate_checksum_is_rejected():
+    duplicate_result = SimpleNamespace(
+        scalar_one_or_none=MagicMock(return_value=uuid4())
+    )
+    session = SimpleNamespace(
+        execute=AsyncMock(return_value=duplicate_result)
+    )
+    unit = TenantKnowledgeUnitOfWork(session, "enterprise")
+
+    with pytest.raises(TenantKnowledgeConflictError, match="checksum"):
+        await unit.validate_record(
+            "knowledge-sources",
+            {
+                "name": "Duplicate",
+                "checksum_sha256": "0" * 64,
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_ingestion_work_run_must_belong_to_source():
+    result = SimpleNamespace(
+        scalar_one_or_none=MagicMock(return_value=None)
+    )
+    unit = TenantKnowledgeUnitOfWork(
+        SimpleNamespace(execute=AsyncMock(return_value=result)),
+        "enterprise",
+    )
+
+    with pytest.raises(TenantKnowledgeConflictError, match="does not belong"):
+        await unit.assert_ingestion_work_run(uuid4(), uuid4())
 
 
 @pytest.mark.asyncio

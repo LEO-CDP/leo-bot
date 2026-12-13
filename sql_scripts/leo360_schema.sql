@@ -775,7 +775,7 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_sources_public_scope
 CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_source_version
     ON knowledge_sources (tenant_id, source_record_id, content_version)
     WHERE source_record_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_knowledge_sources_checksum_lookup
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_checksum_unique
     ON knowledge_sources (tenant_id, checksum_sha256)
     WHERE checksum_sha256 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_fts
@@ -867,6 +867,110 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_metadata
     ON knowledge_chunks USING GIN (metadata jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_fts
     ON knowledge_chunks USING GIN (to_tsvector('simple', content));
+
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_count_insert()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    WITH affected AS (
+        SELECT DISTINCT tenant_id, source_id
+        FROM new_knowledge_chunks
+    ),
+    counts AS (
+        SELECT affected.tenant_id,
+               affected.source_id,
+               count(chunk.id)::integer AS chunk_count
+        FROM affected
+        LEFT JOIN knowledge_chunks AS chunk
+          ON chunk.tenant_id = affected.tenant_id
+         AND chunk.source_id = affected.source_id
+        GROUP BY affected.tenant_id, affected.source_id
+    )
+    UPDATE knowledge_sources AS source
+    SET chunk_count = counts.chunk_count,
+        updated_at = NOW()
+    FROM counts
+    WHERE source.tenant_id = counts.tenant_id
+      AND source.id = counts.source_id;
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_count_delete()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    WITH affected AS (
+        SELECT DISTINCT tenant_id, source_id
+        FROM old_knowledge_chunks
+    ),
+    counts AS (
+        SELECT affected.tenant_id,
+               affected.source_id,
+               count(chunk.id)::integer AS chunk_count
+        FROM affected
+        LEFT JOIN knowledge_chunks AS chunk
+          ON chunk.tenant_id = affected.tenant_id
+         AND chunk.source_id = affected.source_id
+        GROUP BY affected.tenant_id, affected.source_id
+    )
+    UPDATE knowledge_sources AS source
+    SET chunk_count = counts.chunk_count,
+        updated_at = NOW()
+    FROM counts
+    WHERE source.tenant_id = counts.tenant_id
+      AND source.id = counts.source_id;
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_count_update()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    WITH affected AS (
+        SELECT tenant_id, source_id FROM old_knowledge_chunks
+        UNION
+        SELECT tenant_id, source_id FROM new_knowledge_chunks
+    ),
+    counts AS (
+        SELECT affected.tenant_id,
+               affected.source_id,
+               count(chunk.id)::integer AS chunk_count
+        FROM affected
+        LEFT JOIN knowledge_chunks AS chunk
+          ON chunk.tenant_id = affected.tenant_id
+         AND chunk.source_id = affected.source_id
+        GROUP BY affected.tenant_id, affected.source_id
+    )
+    UPDATE knowledge_sources AS source
+    SET chunk_count = counts.chunk_count,
+        updated_at = NOW()
+    FROM counts
+    WHERE source.tenant_id = counts.tenant_id
+      AND source.id = counts.source_id;
+    RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_count_insert ON knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_count_insert
+    AFTER INSERT ON knowledge_chunks
+    REFERENCING NEW TABLE AS new_knowledge_chunks
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION sync_knowledge_chunk_count_insert();
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_count_delete ON knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_count_delete
+    AFTER DELETE ON knowledge_chunks
+    REFERENCING OLD TABLE AS old_knowledge_chunks
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION sync_knowledge_chunk_count_delete();
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_count_update ON knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_count_update
+    AFTER UPDATE ON knowledge_chunks
+    REFERENCING OLD TABLE AS old_knowledge_chunks
+                NEW TABLE AS new_knowledge_chunks
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION sync_knowledge_chunk_count_update();
 
 DO $$
 BEGIN

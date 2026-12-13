@@ -365,6 +365,7 @@ def test_schema_scales_knowledge_and_connector_tables():
         knowledge_chunks,
         knowledge_sources,
     )
+    from leoai.enterprise.repository import RETRIEVE_ENTERPRISE_CHUNKS_SQL
 
     schema = (ROOT / "sql_scripts" / "leo360_schema.sql").read_text()
 
@@ -412,6 +413,13 @@ def test_schema_scales_knowledge_and_connector_tables():
     assert connector_sync_batches.schema == "connector_metadata"
     assert "idx_knowledge_sources_overview" in schema
     assert "idx_domain_audit_events_recent" in schema
+    assert "idx_knowledge_sources_checksum_unique" in schema
+    assert "sync_knowledge_chunk_count_insert" in schema
+    assert "sync_knowledge_chunk_count_delete" in schema
+    assert "sync_knowledge_chunk_count_update" in schema
+    assert "tenant_id IN (:tenant_id, 'global')" in str(
+        RETRIEVE_ENTERPRISE_CHUNKS_SQL
+    )
     assert "GROUPING SETS" in (
         ROOT / "leoai" / "enterprise" / "repository.py"
     ).read_text()
