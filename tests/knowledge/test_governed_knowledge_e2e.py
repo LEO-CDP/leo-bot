@@ -173,7 +173,7 @@ async def test_governed_upload_activation_approval_retrieval_and_denial(
     }]
 
     with pytest.raises(
-        TenantKnowledgeConflictError, match="uploader"
+        TenantKnowledgeConflictError, match="Only Super Admin or CEO"
     ):
         await management.transition_source(
             uploader,
@@ -211,6 +211,26 @@ async def test_governed_upload_activation_approval_retrieval_and_denial(
     assert response.evidence[0].record_id == str(repository.chunks[0]["id"])
     assert "[E1]" in response.answer
     assert repository.audit[-1]["action"] == "knowledge_source.approve"
+
+    repository.source.update({
+        "user_id": approver.subject,
+        "status": "active",
+        "approval_status": "pending_review",
+        "visibility_scope": "internal",
+        "approved_by": None,
+        "approved_at": None,
+        "updated_at": datetime.now(timezone.utc),
+    })
+    self_approved = await management.transition_source(
+        approver,
+        source_id,
+        action=GovernanceAction.APPROVE,
+        reason="CEO self approval",
+        visibility_scope=None,
+        expected_updated_at=None,
+    )
+    assert self_approved["approval_status"] == "approved"
+    assert self_approved["approved_by"] == approver.subject
 
     sales = TenantIdentity(
         tenant_id="enterprise",

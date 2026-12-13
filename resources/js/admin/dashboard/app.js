@@ -130,6 +130,7 @@
         }
       })();
       const state = {
+        userSubject: document.body.dataset.userSubject || "",
         view: initialView,
         page: 1,
         pageSize: 20,
@@ -5708,7 +5709,9 @@
           const governanceButtons = [
             ["withdraw","withdraw","btn-outline-secondary","bi-arrow-counterclockwise",["draft","pending_review","approved"].includes(approval)],
             ["reject","reject","btn-outline-danger","bi-x-circle",approval === "pending_review"],
-            ["approve","approve","btn-success","bi-check2-circle",approval === "pending_review"],
+            ["approve","approve","btn-success","bi-check2-circle",
+              approval === "pending_review"
+              && (record.user_id !== state.userSubject || privilegedRole(state.role))],
             ["submit_review","submitReview","btn-outline-primary","bi-send",["draft","rejected"].includes(approval)],
             ["expire","expire","btn-outline-warning","bi-calendar-x",approval === "approved"],
           ].filter(([, , , , enabled]) => enabled);

@@ -684,9 +684,9 @@ def test_authorized_roles_can_approve_knowledge_source(monkeypatch, role):
 
 @pytest.mark.parametrize(
     "role",
-    ["Super Admin", "CEO", "Director", "Legal & Compliance"],
+    ["Super Admin", "superadmin", "CEO", "ceo"],
 )
-def test_authorized_roles_can_approve_own_knowledge_source(role):
+def test_privileged_roles_can_approve_own_knowledge_source(role):
     now = datetime.now(timezone.utc)
     identity_value = identity(role)
 
@@ -707,6 +707,29 @@ def test_authorized_roles_can_approve_own_knowledge_source(role):
     assert result["approval_status"] == "approved"
     assert result["approved_by"] == identity_value.subject
     assert result["approved_at"] is not None
+
+
+@pytest.mark.parametrize("role", ["Director", "Legal & Compliance"])
+def test_non_privileged_approvers_cannot_approve_own_knowledge_source(role):
+    identity_value = identity(role)
+
+    with pytest.raises(
+        TenantKnowledgeConflictError,
+        match="Only Super Admin or CEO / Executive",
+    ):
+        TenantKnowledgeService._next_source_state(
+            identity_value,
+            {
+                "user_id": identity_value.subject,
+                "approval_status": "pending_review",
+                "visibility_scope": "internal",
+                "approved_by": None,
+                "approved_at": None,
+                "updated_at": datetime.now(timezone.utc),
+            },
+            GovernanceAction.APPROVE,
+            None,
+        )
 
 
 def test_sales_cannot_approve_own_knowledge_source():

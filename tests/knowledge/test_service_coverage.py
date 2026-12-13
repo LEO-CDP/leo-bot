@@ -1094,6 +1094,16 @@ def test_governance_and_event_helpers_cover_error_branches(
             GovernanceAction.SET_VISIBILITY,
             "public",
         )
+    with pytest.raises(
+        TenantKnowledgeValidationError,
+        match="Unsupported knowledge visibility scope",
+    ):
+        TenantKnowledgeService._next_source_state(
+            identity,
+            base,
+            GovernanceAction.SET_VISIBILITY,
+            "restricted",
+        )
     with pytest.raises(TenantKnowledgeConflictError):
         TenantKnowledgeService._next_source_state(
             identity, base, GovernanceAction.APPROVE, None

@@ -55,9 +55,11 @@ from leoai.enterprise.models import (
     TenantIdentity,
     TenantOverview,
     ExecutiveRole,
-    KNOWLEDGE_APPROVER_ROLES,
     identity_can_access,
     normalize_executive_role,
+)
+from leoai.enterprise.knowledge_governance import (
+    KnowledgeSourceGovernancePolicy,
 )
 from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
@@ -285,27 +287,12 @@ def _require_view_access(
     return role
 
 
-def _require_source_manage_access(identity: TenantIdentity) -> ExecutiveRole:
-    role = _require_view_access(
-        identity, "knowledge-sources", action="manage"
-    )
-    if role not in KNOWLEDGE_APPROVER_ROLES:
+def _require_source_manage_access(identity: TenantIdentity) -> None:
+    _require_view_access(identity, "knowledge-sources", action="manage")
+    if not KnowledgeSourceGovernancePolicy(identity).can_review:
         raise HTTPException(
             status_code=403,
             detail="This role cannot manage knowledge sources.",
-        )
-    return role
-
-
-def _require_source_approval_access(identity: TenantIdentity) -> None:
-    role = _require_source_manage_access(identity)
-    if role not in KNOWLEDGE_APPROVER_ROLES:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Only Super Admin, CEO / Executive, Business Director, and "
-                "Legal & Compliance roles can approve knowledge sources."
-            ),
         )
 
 
@@ -888,13 +875,7 @@ async def transition_knowledge_source(
     payload: GovernanceTransitionRequest,
     identity: TenantIdentity = Depends(_identity),
 ):
-    if payload.action in {
-        GovernanceAction.APPROVE,
-        GovernanceAction.REJECT,
-    }:
-        _require_source_approval_access(identity)
-    else:
-        _require_source_manage_access(identity)
+    _require_source_manage_access(identity)
     try:
         result = await service.transition_source(
             identity,

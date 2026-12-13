@@ -125,7 +125,7 @@ def test_database_health_reports_schema_and_size(database_tools):
 
     assert result.returncode == 0, result.stderr
     assert "Database health: OK" in result.stdout
-    assert "Schema: 47 required tables present" in result.stdout
+    assert "Schema: 48 required tables present" in result.stdout
     assert "Search indexes: 3 required indexes present" in result.stdout
     assert "Database size: 32 MB" in result.stdout
     assert "chat_messages" in result.stdout

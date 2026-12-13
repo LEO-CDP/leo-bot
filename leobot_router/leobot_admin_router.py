@@ -1074,6 +1074,7 @@ if keycloak_openid:
                 "user": principal["user"],
                 "session_id": principal["session_id"],
                 "tenant_id": principal["tenant_id"],
+                "user_subject": principal["subject"],
                 "executive_roles": _dashboard_executive_roles(principal),
                 "user_permissions": _active_executive_permissions(
                     principal, None
@@ -1104,6 +1105,7 @@ if keycloak_openid:
             },
             "session_id": "",
             "tenant_id": principal["tenant_id"],
+            "user_subject": principal["subject"],
             "executive_roles": _dashboard_executive_roles(principal),
             "user_permissions": normalize_executive_permissions(
                 _active_executive_role(
@@ -1205,6 +1207,7 @@ else:
                     "user": principal["user"],
                     "session_id": principal["session_id"],
                     "tenant_id": principal["tenant_id"],
+                    "user_subject": principal["subject"],
                     "executive_roles": _dashboard_executive_roles(principal),
                     "user_permissions": _active_executive_permissions(
                         principal, None

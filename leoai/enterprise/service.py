@@ -46,6 +46,9 @@ from leoai.enterprise.authorization import (
     ScopedAccessPolicy,
     identity_has_tenant_wide_scope,
 )
+from leoai.enterprise.knowledge_governance import (
+    KnowledgeSourceGovernancePolicy,
+)
 from leoai.enterprise.models import (
     AuditEventSummary,
     CustomerProfileDetail,
@@ -86,7 +89,6 @@ from leoai.enterprise.models import (
     UnitCreateRequest,
     UnitUpdateRequest,
     normalize_executive_role,
-    KNOWLEDGE_APPROVER_ROLES,
     identity_can_access,
     default_executive_permissions,
 )
@@ -1220,6 +1222,7 @@ class TenantKnowledgeService:
         expected_updated_at: datetime | None,
     ) -> dict[str, Any]:
         tenant_id = _tenant(identity)
+        policy = KnowledgeSourceGovernancePolicy(identity)
         async with self.repository.transaction(tenant_id) as unit:
             current = await unit.lock_source(source_id)
             if current is None:
@@ -1227,32 +1230,19 @@ class TenantKnowledgeService:
             await self._require_scoped_access(
                 identity,
                 "knowledge-sources",
-                "approve" if action in {
-                    GovernanceAction.APPROVE,
-                    GovernanceAction.REJECT,
-                } else "manage",
+                policy.access_action(action),
                 current,
             )
             if expected_updated_at and current["updated_at"] != expected_updated_at:
                 raise TenantKnowledgeConflictError(
                     "The knowledge source changed after it was loaded."
                 )
+            next_state = policy.next_state(current, action, visibility_scope)
             if action == GovernanceAction.APPROVE:
-                if current.get("user_id") == identity.subject:
-                    raise TenantKnowledgeConflictError(
-                        "A knowledge source cannot be approved by its uploader."
-                    )
                 if not await unit.source_ingestion_ready(source_id):
                     raise TenantKnowledgeConflictError(
                         "Only successfully ingested sources can be approved."
                     )
-
-            next_state = self._next_source_state(
-                identity,
-                current,
-                action,
-                visibility_scope,
-            )
             updated = await unit.update_source(
                 source_id,
                 approval_status=next_state["approval_status"],
@@ -1468,64 +1458,9 @@ class TenantKnowledgeService:
         action: GovernanceAction,
         visibility_scope: str | None,
     ) -> dict[str, Any]:
-        transitions = {
-            GovernanceAction.SUBMIT_REVIEW: ({"draft", "rejected"}, "pending_review"),
-            GovernanceAction.APPROVE: ({"pending_review"}, "approved"),
-            GovernanceAction.REJECT: ({"pending_review"}, "rejected"),
-            GovernanceAction.WITHDRAW: (
-                {"draft", "pending_review", "approved"}, "withdrawn"
-            ),
-            GovernanceAction.EXPIRE: ({"approved"}, "expired"),
-        }
-        now = datetime.now(timezone.utc)
-        approval_status = current["approval_status"]
-        visibility = current["visibility_scope"]
-        approved_by = current["approved_by"]
-        approved_at = current["approved_at"]
-
-        if action == GovernanceAction.SET_VISIBILITY:
-            if visibility_scope is None:
-                raise TenantKnowledgeValidationError(
-                    "A visibility scope is required."
-                )
-            if approval_status != "approved" and visibility_scope != "internal":
-                raise TenantKnowledgeValidationError(
-                    "Only approved sources can use partner or public visibility."
-                )
-            visibility = visibility_scope
-        else:
-            allowed_states, target = transitions[action]
-            if approval_status not in allowed_states:
-                raise TenantKnowledgeConflictError(
-                    f"Cannot {action.value} a source in '{approval_status}' state."
-                )
-            if (
-                action in {GovernanceAction.APPROVE, GovernanceAction.REJECT}
-                and not any(
-                    normalize_executive_role(role) in KNOWLEDGE_APPROVER_ROLES
-                    for role in identity.roles
-                )
-            ):
-                raise TenantKnowledgeValidationError(
-                    "Only an authorized knowledge approver can approve or reject sources."
-                )
-            approval_status = target
-            if target == "approved":
-                approved_by = identity.subject
-                approved_at = now
-            elif target != "expired":
-                approved_by = None
-                approved_at = None
-            if target in {"rejected", "withdrawn", "expired"}:
-                visibility = "internal"
-
-        return {
-            "approval_status": approval_status,
-            "visibility_scope": visibility,
-            "approved_by": approved_by,
-            "approved_at": approved_at,
-            "updated_at": now,
-        }
+        return KnowledgeSourceGovernancePolicy(identity).next_state(
+            current, action, visibility_scope
+        )
 
 
 ENTERPRISE_SEARCH_STOP_WORDS = {

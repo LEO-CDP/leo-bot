@@ -2822,7 +2822,7 @@ def customer_project_profiles_sql() -> str:
             consent_rows.append([
                 quote(str(consent_id)),
                 quote(TENANT_ID),
-                quote(profile_id),
+                "NULL",
                 quote(profile_id),
                 quote("interaction"),
                 quote("sales_handoff"),
@@ -3123,7 +3123,7 @@ def customer_surveys_sql() -> str:
                 survey_consent_rows.append([
                     quote(str(consent_id)),
                     quote(TENANT_ID),
-                    quote(profile_id),
+                    "NULL",
                     quote(profile_id),
                     quote("interaction"),
                     quote("sales_handoff"),

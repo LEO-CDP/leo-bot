@@ -24,6 +24,7 @@
   data-development="{{ 'true' if LEOBOT_DEV_MODE else 'false' }}"
   data-active-role="{{ executive_roles[0] if executive_roles else 'CEO / Executive' }}"
   data-tenant-id="{{ tenant_id }}"
+  data-user-subject="{{ user_subject }}"
   data-user-roles="{{ executive_roles | join(',') }}"
   data-user-permissions='{{ (user_permissions or {}) | tojson }}'
   data-role-permissions='{{ (role_permissions or {}) | tojson }}'>
