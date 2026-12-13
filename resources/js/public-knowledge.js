@@ -46,6 +46,7 @@
 
   function restoreWelcome() {
     const t = copy();
+    $(document.body).removeClass("public-knowledge-conversation-active");
     $messages.removeClass("has-conversation").html(`
       <div class="public-knowledge-welcome-state">
         <span class="public-knowledge-welcome-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
@@ -73,6 +74,7 @@
   }
 
   function appendMessage(role, text, evidence = []) {
+    $(document.body).addClass("public-knowledge-conversation-active");
     $messages.addClass("has-conversation");
     const $row = $('<div>').addClass(`public-knowledge-message ${role}`);
     const $avatar = $('<span>').addClass("public-knowledge-avatar").html(role === "user" ? '<i class="bi bi-person-fill"></i>' : '<i class="bi bi-stars"></i>');

@@ -1049,6 +1049,7 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert 'public-knowledge-composer-shell' in template
     assert 'marked/lib/marked.umd.js' in template
     assert 'jquery@3.7.1/dist/jquery.min.js' in template
+    assert 'public-knowledge-home' not in template
 
     script = (
         Path(__file__).parents[2] / "resources/js/public-knowledge.js"
@@ -1059,6 +1060,7 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert 'marked.parse' in script
     assert 'public-knowledge-evidence' in script
     assert "public-knowledge-keyboard-open" in script
+    assert "public-knowledge-conversation-active" in script
     assert 'window.addEventListener("orientationchange",fitMobileViewport)' in script
 
 

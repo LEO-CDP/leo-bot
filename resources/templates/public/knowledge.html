@@ -29,9 +29,6 @@
           <option value="vi">Tiếng Việt</option>
           <option value="en">English</option>
         </select>
-        <a class="public-knowledge-home" href="/" aria-label="Về trang LEO">
-          <i class="bi bi-house" aria-hidden="true"></i>
-        </a>
       </div>
     </header>
 
@@ -56,7 +53,8 @@
         </button>
       </div>
 
-      <div id="public-knowledge-messages" class="public-knowledge-messages" aria-live="polite">
+      <div id="public-knowledge-messages" class="public-knowledge-messages"
+        role="log" aria-live="polite" aria-relevant="additions text">
         <div class="public-knowledge-welcome-state">
           <span class="public-knowledge-welcome-mark" aria-hidden="true">
             <i class="bi bi-stars"></i>
