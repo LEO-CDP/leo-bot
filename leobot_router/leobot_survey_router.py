@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlencode
 import time
 import unicodedata
 import uuid
@@ -24,6 +25,7 @@ from leoai.surveys.models import (
     SurveyUpdateRequest,
 )
 from leoai.surveys.service import SurveyService
+from leoai.public_share import qr_png
 from leoai.surveys.parser import SurveyParseError, parse_survey_markdown
 from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
@@ -540,6 +542,32 @@ async def get_public_survey(
             "version": survey["version"],
             "schema": survey["schema"],
         }
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@public_router.get(
+    "/{code}/qr.png",
+    dependencies=[Depends(_survey_rate_limit)],
+)
+async def get_public_survey_qr(
+    code: str,
+    request: Request,
+    tenant: str = Query(default=DEFAULT_TENANT_ID, max_length=50),
+):
+    try:
+        survey = await service.public_survey(_public_tenant(tenant), code)
+        if not survey.get("qr_enabled"):
+            raise TenantKnowledgeNotFoundError(
+                "QR sharing is disabled for this survey."
+            )
+        target = str(request.base_url).rstrip("/") + f"/survey/{code}"
+        target = f"{target}?{urlencode({'tenant': tenant})}"
+        return Response(
+            qr_png(target),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

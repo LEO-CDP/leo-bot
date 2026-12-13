@@ -1,0 +1,41 @@
+<div class="modal fade" id="public-share-modal" tabindex="-1"
+  aria-labelledby="public-share-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered public-share-dialog">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header">
+        <div>
+          <span class="public-share-eyebrow" data-i18n="publicQrShare">Public QR sharing</span>
+          <h2 id="public-share-title" class="modal-title h5"></h2>
+        </div>
+        <button class="btn-close" type="button" data-bs-dismiss="modal"
+          data-i18n-aria-label="close" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="public-share-qr-wrap">
+          <img id="public-share-qr-image" alt="" width="320" height="320">
+          <div id="public-share-qr-error" class="alert alert-danger d-none"
+            data-i18n="qrLoadFailed">Could not load the QR code.</div>
+        </div>
+        <label class="form-label" for="public-share-url" data-i18n="publicLink">Public link</label>
+        <div class="input-group">
+          <input id="public-share-url" class="form-control" readonly>
+          <button id="public-share-copy" class="btn btn-outline-primary" type="button">
+            <i class="bi bi-copy" aria-hidden="true"></i>
+            <span data-i18n="copy">Copy</span>
+          </button>
+        </div>
+        <p class="small text-secondary mt-2 mb-0" data-i18n="qrScanHint">
+          Scan with a phone camera. The page is available only while the resource is public.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <a id="public-share-open" class="btn btn-outline-secondary" target="_blank" rel="noopener">
+          <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i><span data-i18n="openLink">Open link</span>
+        </a>
+        <a id="public-share-download" class="btn btn-primary" download="leo-public-qr.png">
+          <i class="bi bi-download me-1" aria-hidden="true"></i><span data-i18n="downloadQr">Download QR</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</div>

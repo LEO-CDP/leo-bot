@@ -96,6 +96,7 @@ from leoai.knowledge.documents import (
     staged_upload_path,
     validate_uploaded_document_metadata,
 )
+from leoai.public_share import public_slug
 from leoai.knowledge.ingestion.dagster import (
     get_knowledge_ingestion_dagster_status,
     trigger_knowledge_ingestion,
@@ -542,6 +543,18 @@ class TenantKnowledgeService:
         )
         return _row_dict(record)
 
+    async def public_knowledge_source(
+        self, tenant_id: str, public_slug: str
+    ) -> dict[str, Any]:
+        record = await self.repository.get_public_knowledge_source(
+            tenant_id, public_slug
+        )
+        if record is None:
+            raise TenantKnowledgeNotFoundError(
+                "Public knowledge source not found."
+            )
+        return _row_dict(record)
+
     async def metric_related_reports(
         self, identity: TenantIdentity, metric_id: UUID
     ) -> list[dict[str, Any]]:
@@ -572,6 +585,11 @@ class TenantKnowledgeService:
                 f"Resource '{resource}' is not manageable."
             )
         payload = _validate_model(model, values).model_dump(mode="python")
+        if resource == "knowledge-sources":
+            payload["public_slug"] = (
+                payload.get("public_slug")
+                or public_slug(str(payload["name"]))
+            )
         await self._require_scoped_access(
             identity, resource, "manage", payload
         )
@@ -679,6 +697,11 @@ class TenantKnowledgeService:
         request_values.setdefault("name", clean_filename)
         request_values.setdefault("source_type", "uploaded_document")
         request_values["code_name"] = "DOCUMENT"
+        source_id = uuid7()
+        request_values["public_slug"] = (
+            request_values.get("public_slug")
+            or public_slug(str(request_values.get("name") or clean_filename))
+        )
         requested_summary = request_values.get("summary")
         summary_source = (
             "user"
@@ -697,7 +720,6 @@ class TenantKnowledgeService:
         await self._require_scoped_access(
             identity, "knowledge-sources", "manage", payload
         )
-        source_id = uuid7()
         run_id = uuid7()
         checksum = hashlib.sha256(content).hexdigest()
         logical_source_id = uuid5(

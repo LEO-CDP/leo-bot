@@ -214,6 +214,49 @@ def test_parse_existing_leobot_survey_definition():
     }
 
 
+def test_public_survey_qr_returns_png(monkeypatch):
+    monkeypatch.setattr(
+        routes.service,
+        "public_survey",
+        AsyncMock(return_value={
+            "id": uuid4(),
+            "code": "cost-assessment",
+            "public_slug": "cost-assessment",
+            "name": "Cost Assessment",
+            "qr_enabled": True,
+        }),
+    )
+
+    response = make_client().get(
+        "/api/v1/public/surveys/cost-assessment/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_public_survey_qr_hides_when_disabled(monkeypatch):
+    monkeypatch.setattr(
+        routes.service,
+        "public_survey",
+        AsyncMock(return_value={
+            "id": uuid4(),
+            "code": "cost-assessment",
+            "public_slug": "cost-assessment",
+            "qr_enabled": False,
+        }),
+    )
+
+    response = make_client().get(
+        "/api/v1/public/surveys/cost-assessment/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 404
+
+
 @pytest.mark.parametrize(
     ("markdown", "message"),
     [

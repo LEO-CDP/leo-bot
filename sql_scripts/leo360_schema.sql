@@ -746,6 +746,9 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     summary     VARCHAR(500),
     code_name   VARCHAR(50) DEFAULT '',
     uri         TEXT,                     -- original file location (e.g. s3://bucket/file.md)
+    public_slug VARCHAR(120),
+    qr_enabled  BOOLEAN NOT NULL DEFAULT TRUE,
+    qr_label    VARCHAR(255),
     status      processing_status NOT NULL DEFAULT 'pending',
     visibility_scope TEXT NOT NULL DEFAULT 'internal',
     approval_status  TEXT NOT NULL DEFAULT 'draft',
@@ -845,6 +848,18 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_sources_fts
 
 ALTER TABLE knowledge_sources
     ADD COLUMN IF NOT EXISTS summary VARCHAR(500);
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS public_slug VARCHAR(120);
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS qr_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS qr_label VARCHAR(255);
+UPDATE knowledge_sources
+SET public_slug = 'knowledge-' || replace(id::text, '-', '')
+WHERE public_slug IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_public_slug
+    ON knowledge_sources (tenant_id, public_slug)
+    WHERE public_slug IS NOT NULL;
 
 DO $$
 BEGIN
@@ -2665,6 +2680,9 @@ CREATE TABLE IF NOT EXISTS customer_surveys (
     name              VARCHAR(255) NOT NULL,
     description       TEXT,
     survey_type       VARCHAR(50) NOT NULL DEFAULT 'assessment',
+    public_slug       VARCHAR(120),
+    qr_enabled        BOOLEAN NOT NULL DEFAULT TRUE,
+    qr_label          VARCHAR(255),
     status            VARCHAR(30) NOT NULL DEFAULT 'draft',
     current_version   INTEGER NOT NULL DEFAULT 0,
     draft_version_id  UUID,
@@ -2680,6 +2698,19 @@ CREATE TABLE IF NOT EXISTS customer_surveys (
     CHECK (status IN ('draft', 'published', 'archived')),
     CHECK (current_version >= 0)
 );
+
+ALTER TABLE customer_surveys
+    ADD COLUMN IF NOT EXISTS public_slug VARCHAR(120);
+ALTER TABLE customer_surveys
+    ADD COLUMN IF NOT EXISTS qr_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE customer_surveys
+    ADD COLUMN IF NOT EXISTS qr_label VARCHAR(255);
+UPDATE customer_surveys
+SET public_slug = lower(code)
+WHERE public_slug IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_surveys_public_slug
+    ON customer_surveys (tenant_id, public_slug)
+    WHERE public_slug IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS customer_survey_versions (
     id                UUID PRIMARY KEY DEFAULT uuidv7(),

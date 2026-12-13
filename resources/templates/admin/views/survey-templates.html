@@ -47,8 +47,15 @@
             </li>
             {{#if canCopy}}
               <li>
-                <button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="{{code}}">
+                <button class="dropdown-item" type="button" data-survey-action="copy" data-survey-code="{{code}}" data-survey-slug="{{publicSlug}}">
                   <span class="survey-action-icon survey-action-share"><i class="bi bi-link-45deg" aria-hidden="true"></i></span><span>{{copyPublicUrlLabel}}</span>
+                </button>
+              </li>
+            {{/if}}
+            {{#if canQr}}
+              <li>
+                <button class="dropdown-item" type="button" data-survey-action="qr" data-survey-qr-title="{{qrTitle}}" data-survey-slug="{{publicSlug}}">
+                  <span class="survey-action-icon survey-action-share"><i class="bi bi-qr-code" aria-hidden="true"></i></span><span>{{showQrCodeLabel}}</span>
                 </button>
               </li>
             {{/if}}

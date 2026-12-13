@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -63,7 +64,10 @@ from leoai.enterprise.data.entity_sql_queries import (
     load_entity_sql_query_data,
 )
 from leobot_router import leobot_admin_router as admin_routes
-from leobot_router.leobot_tenant_knowledge_router import router
+from leobot_router.leobot_tenant_knowledge_router import (
+    public_knowledge_router,
+    router,
+)
 from leobot_router.leobot_admin_router import require_authenticated_admin
 
 
@@ -896,6 +900,60 @@ def test_enterprise_chat_sources_merge_authorized_data_and_documents(monkeypatch
         "Surveys",
     ]
     assert documents[0]["id"] == str(document_id)
+
+
+def test_public_knowledge_source_api_and_qr(monkeypatch):
+    source = {
+        "id": str(uuid4()),
+        "name": "Public project guide",
+        "summary": "Approved public content",
+        "source_type": "project_brochure",
+        "code_name": "DOCUMENT",
+        "uri": None,
+        "public_slug": "public-project-guide",
+        "qr_enabled": True,
+        "qr_label": "Scan project guide",
+        "chunk_count": 1,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "chunks": [{"content": "Approved content", "chunk_sequence": 0}],
+    }
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.public_knowledge_source",
+        AsyncMock(return_value=source),
+    )
+    app = FastAPI()
+    app.include_router(public_knowledge_router)
+    client = TestClient(app)
+
+    response = client.get(
+        "/api/v1/public/knowledge/public-project-guide",
+        params={"tenant": "enterprise"},
+    )
+    qr = client.get(
+        "/api/v1/public/knowledge/public-project-guide/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["chunks"][0]["content"] == "Approved content"
+    assert qr.status_code == 200
+    assert qr.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_public_knowledge_qr_hides_when_disabled(monkeypatch):
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.public_knowledge_source",
+        AsyncMock(return_value={"qr_enabled": False}),
+    )
+    app = FastAPI()
+    app.include_router(public_knowledge_router)
+
+    response = TestClient(app).get(
+        "/api/v1/public/knowledge/private-qr/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -1833,6 +1891,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="import-records"' in response.text
     assert 'id="data-import-modal"' in response.text
     assert 'id="knowledge-source-upload-modal"' in response.text
+    assert 'id="public-share-modal"' in response.text
+    assert 'id="knowledge-source-upload-slug"' in response.text
     assert 'value="ebook"' in response.text
     assert 'value="image"' in response.text
     assert 'value="course_lecture"' in response.text
@@ -2146,6 +2206,11 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "if (requestedPercent < knowledgeUploadMaxProgress)" in dashboard_js
     assert "progress: compactNumber(displayedPercent)" in dashboard_js
     assert "await enterpriseSources.refresh()" in dashboard_js
+    assert "knowledge-public-qr" in (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
+    assert "/api/v1/public/knowledge/${encodeURIComponent(record.public_slug)}/qr.png" in dashboard_js
     assert "freezeKnowledgeUploadForm" in dashboard_js
     assert "restoreKnowledgeUploadForm" in dashboard_js
     assert 'form.getAttribute("aria-busy") === "true"' in dashboard_js

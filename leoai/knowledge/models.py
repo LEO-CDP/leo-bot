@@ -117,6 +117,9 @@ class KnowledgeSource(BaseModel):
     name: str
     code_name: Optional[str] = "DOCUMENT"
     uri: Optional[str] = None
+    public_slug: Optional[str] = None
+    qr_enabled: bool = True
+    qr_label: Optional[str] = None
     status: ProcessingStatus = Field(default=ProcessingStatus.PENDING)
     visibility_scope: KnowledgeVisibilityScope = Field(
         default=KnowledgeVisibilityScope.INTERNAL

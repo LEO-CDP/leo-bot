@@ -344,6 +344,9 @@ def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
         "        REFERENCES knowledge_sources (tenant_id, id)"
     ) in schema
     assert "SELECT enable_tenant_rls('knowledge_sources', TRUE);" in schema
+    assert "public_slug VARCHAR(120)" in schema
+    assert "idx_knowledge_sources_public_slug" in schema
+    assert "idx_customer_surveys_public_slug" in schema
     assert "SELECT enable_tenant_rls('knowledge_chunks', TRUE);" in schema
 
     public_view = schema.split(

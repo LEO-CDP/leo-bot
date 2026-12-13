@@ -143,6 +143,8 @@
         name: survey.name,
         description: survey.description || "",
         code: survey.code,
+        publicSlug: survey.public_slug || survey.code,
+        qrTitle: survey.qr_label || survey.name,
         surveyType: humanize(survey.survey_type),
         ...statusBadgeContext(survey.status),
         submittedCount: survey.submitted_count,
@@ -153,6 +155,7 @@
           : `${survey.completion_rate.toFixed(1)}%`,
         updatedAt: formatDate(survey.updated_at),
         canCopy: survey.status === "published",
+        canQr: survey.status === "published" && survey.qr_enabled,
         canPublish: survey.status !== "published" && survey.status !== "archived",
         canArchive: survey.status === "published",
         canDelete: survey.status === "draft" && survey.current_version === 0,
@@ -162,6 +165,7 @@
         viewDetailsLabel: t("viewDetails"),
         editSurveyLabel: t("editSurveyAction"),
         copyPublicUrlLabel: t("copyPublicUrl"),
+        showQrCodeLabel: t("showQrCode"),
         publishLabel: t("publish"),
         duplicateLabel: t("duplicate"),
         viewMarkdownLabel: t("viewMarkdown"),
@@ -210,12 +214,24 @@
         await openEditor(surveyId);
       } else if (action === "copy") {
         const url = new URL(
-          `/survey/${encodeURIComponent(button.dataset.surveyCode)}`,
+          `/survey/${encodeURIComponent(button.dataset.surveySlug || button.dataset.surveyCode)}`,
           window.location.origin
         );
         url.searchParams.set("tenant", state.tenantId);
         await navigator.clipboard.writeText(url.toString());
         toast(t("publicSurveyUrlCopied"));
+      } else if (action === "qr") {
+        const slug = button.dataset.surveySlug;
+        const url = new URL(`/survey/${encodeURIComponent(slug)}`, window.location.origin);
+        url.searchParams.set("tenant", state.tenantId);
+        const qrUrl = new URL(`/api/v1/public/surveys/${encodeURIComponent(slug)}/qr.png`, window.location.origin);
+        qrUrl.searchParams.set("tenant", state.tenantId);
+        window.LeoPublicShare.open({
+          title: button.dataset.surveyQrTitle,
+          url: url.toString(),
+          qrUrl: qrUrl.toString(),
+          filename: `${slug}-qr.png`,
+        });
       } else if (action === "publish") {
         await api(`${apiBase}/${surveyId}/publish`, {method: "POST"});
         await refresh();
@@ -292,6 +308,9 @@
       $("survey-editor-code").value = "";
       $("survey-editor-description").value = "";
       $("survey-editor-type").value = "assessment";
+      $("survey-editor-public-slug").value = "";
+      $("survey-editor-qr-label").value = "";
+      $("survey-editor-qr-enabled").checked = true;
       $("survey-editor-markdown").value = await defaultMarkdown();
     } else {
       const survey = await api(`${apiBase}/${surveyId}`);
@@ -300,6 +319,9 @@
       $("survey-editor-code").disabled = true;
       $("survey-editor-description").value = survey.description || "";
       $("survey-editor-type").value = survey.survey_type;
+      $("survey-editor-public-slug").value = survey.public_slug || survey.code;
+      $("survey-editor-qr-label").value = survey.qr_label || "";
+      $("survey-editor-qr-enabled").checked = survey.qr_enabled !== false;
       $("survey-editor-markdown").value = survey.markdown_content;
       $("survey-editor-status").textContent = t("surveyEditorStatus", {
         status: humanize(survey.status),
@@ -311,10 +333,16 @@
       "survey-editor-code",
       "survey-editor-description",
       "survey-editor-type",
+      "survey-editor-public-slug",
+      "survey-editor-qr-label",
+      "survey-editor-qr-enabled",
       "survey-editor-markdown",
     ].forEach((id) => {
       $(id).readOnly = !state.canManage;
-      $(id).disabled = !state.canManage && $(id).tagName === "SELECT";
+      $(id).disabled = !state.canManage
+        && ["SELECT", "INPUT"].includes($(id).tagName)
+        && $(id).type === "checkbox";
+      if ($(id).tagName === "SELECT") $(id).disabled = !state.canManage;
     });
     $("survey-editor-save").classList.toggle("d-none", !state.canManage);
     $("survey-editor-publish").classList.toggle("d-none", !state.canManage);
@@ -329,6 +357,9 @@
       code: $("survey-editor-code").value.trim(),
       description: $("survey-editor-description").value.trim() || null,
       survey_type: $("survey-editor-type").value,
+      public_slug: $("survey-editor-public-slug").value.trim() || $("survey-editor-code").value.trim().toLowerCase(),
+      qr_enabled: $("survey-editor-qr-enabled").checked,
+      qr_label: $("survey-editor-qr-label").value.trim() || null,
       markdown_content: $("survey-editor-markdown").value,
     };
   }

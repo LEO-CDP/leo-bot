@@ -365,6 +365,9 @@ knowledge_sources = Table(
     Column("summary", String(500)),
     Column("code_name", String(50)),
     Column("uri", Text),
+    Column("public_slug", String(120)),
+    Column("qr_enabled", Boolean, nullable=False),
+    Column("qr_label", String(255)),
     Column(
         "status",
         PGEnum(
@@ -960,6 +963,9 @@ class KnowledgeSourceCreateRequest(DataManagementModel):
     source_type: KnowledgeSourceTypeValue = "other"
     code_name: str | None = Field(default=None, min_length=1, max_length=50)
     uri: str | None = None
+    public_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    qr_enabled: bool = True
+    qr_label: str | None = Field(default=None, max_length=255)
     visibility_scope: Literal["internal"] = "internal"
     owner_unit: str | None = None
     effective_from: datetime | None = None
@@ -969,6 +975,16 @@ class KnowledgeSourceCreateRequest(DataManagementModel):
     project_id: UUID | None = None
     opportunity_id: UUID | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("public_slug")
+    @classmethod
+    def normalize_public_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug or not all(character.isalnum() or character in "-_" for character in slug):
+            raise ValueError("Public slug may contain only letters, numbers, '_' and '-'.")
+        return slug
 
     @model_validator(mode="after")
     def validate_effectivity(self):
@@ -993,6 +1009,9 @@ class KnowledgeSourceUpdateRequest(DataManagementModel):
     source_type: KnowledgeSourceTypeValue | None = None
     code_name: str | None = Field(default=None, min_length=1, max_length=50)
     uri: str | None = None
+    public_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    qr_enabled: bool | None = None
+    qr_label: str | None = Field(default=None, max_length=255)
     visibility_scope: Literal["internal"] | None = None
     owner_unit: str | None = None
     effective_from: datetime | None = None
@@ -1002,6 +1021,16 @@ class KnowledgeSourceUpdateRequest(DataManagementModel):
     project_id: UUID | None = None
     opportunity_id: UUID | None = None
     metadata: dict[str, Any] | None = None
+
+    @field_validator("public_slug")
+    @classmethod
+    def normalize_public_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug or not all(character.isalnum() or character in "-_" for character in slug):
+            raise ValueError("Public slug may contain only letters, numbers, '_' and '-'.")
+        return slug
 
     @model_validator(mode="after")
     def validate_update(self):

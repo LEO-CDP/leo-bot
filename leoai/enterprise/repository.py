@@ -775,6 +775,9 @@ RESOURCE_CATALOG = {
             knowledge_sources.c.summary,
             knowledge_sources.c.code_name,
             knowledge_sources.c.uri,
+            knowledge_sources.c.public_slug,
+            knowledge_sources.c.qr_enabled,
+            knowledge_sources.c.qr_label,
             knowledge_sources.c.status,
             knowledge_sources.c.visibility_scope,
             knowledge_sources.c.approval_status,
@@ -801,6 +804,7 @@ RESOURCE_CATALOG = {
             knowledge_sources.c.name,
             knowledge_sources.c.code_name,
             knowledge_sources.c.uri,
+            knowledge_sources.c.public_slug,
             knowledge_sources.c.source_record_id,
             knowledge_sources.c.owner_unit,
             knowledge_sources.c.summary,
@@ -2271,6 +2275,63 @@ class TenantKnowledgeRepository:
             )
             await unit.replace_source_chunks(source_id, chunks, embeddings)
             return row
+
+    async def get_public_knowledge_source(
+            self, tenant_id: str, public_slug: str
+    ) -> dict[str, Any] | None:
+            async with self.transaction(tenant_id) as unit:
+                source_result = await unit.session.execute(
+                    select(
+                        knowledge_sources.c.id,
+                        knowledge_sources.c.name,
+                        knowledge_sources.c.summary,
+                        knowledge_sources.c.source_type,
+                        knowledge_sources.c.code_name,
+                        knowledge_sources.c.uri,
+                        knowledge_sources.c.public_slug,
+                        knowledge_sources.c.qr_enabled,
+                        knowledge_sources.c.qr_label,
+                        knowledge_sources.c.chunk_count,
+                        knowledge_sources.c.updated_at,
+                    )
+                    .where(
+                        knowledge_sources.c.tenant_id == tenant_id,
+                        knowledge_sources.c.public_slug == public_slug,
+                        knowledge_sources.c.is_current.is_(True),
+                        knowledge_sources.c.status == "active",
+                        knowledge_sources.c.approval_status == "approved",
+                        knowledge_sources.c.visibility_scope == "public",
+                        or_(
+                            knowledge_sources.c.effective_from.is_(None),
+                            knowledge_sources.c.effective_from <= func.now(),
+                        ),
+                        or_(
+                            knowledge_sources.c.effective_until.is_(None),
+                            knowledge_sources.c.effective_until >= func.now(),
+                        ),
+                    )
+                    .limit(1)
+                )
+                source = source_result.mappings().one_or_none()
+                if source is None:
+                    return None
+                chunks_result = await unit.session.execute(
+                    select(
+                        knowledge_chunks.c.content,
+                        knowledge_chunks.c.chunk_sequence,
+                    )
+                    .where(
+                        knowledge_chunks.c.tenant_id == tenant_id,
+                        knowledge_chunks.c.source_id == source["id"],
+                        knowledge_chunks.c.retrievable.is_(True),
+                    )
+                    .order_by(knowledge_chunks.c.chunk_sequence.asc())
+                    .limit(100)
+                )
+                return {
+                    **dict(source),
+                    "chunks": [dict(row) for row in chunks_result.mappings()],
+                }
 
     async def create_pending_knowledge_source(
         self,

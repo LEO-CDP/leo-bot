@@ -183,6 +183,23 @@
               <label class="form-label" for="knowledge-source-upload-owner"><i class="bi bi-people me-1" aria-hidden="true"></i><span data-i18n="ownerUnit">Owner team</span></label>
               <input id="knowledge-source-upload-owner" class="form-control" name="owner_unit" maxlength="200">
             </div>
+            <div class="col-lg-4">
+              <label class="form-label" for="knowledge-source-upload-slug" data-i18n="publicSlug">Public link slug</label>
+              <input id="knowledge-source-upload-slug" class="form-control" name="public_slug"
+                maxlength="120" pattern="[A-Za-z0-9_-]+">
+              <div class="form-text" data-i18n="publicSlugHint">Use a stable, shareable URL slug.</div>
+            </div>
+            <div class="col-lg-5">
+              <label class="form-label" for="knowledge-source-upload-qr-label" data-i18n="qrDisplayLabel">QR display label</label>
+              <input id="knowledge-source-upload-qr-label" class="form-control" name="qr_label" maxlength="255">
+            </div>
+            <div class="col-lg-3 d-flex align-items-end">
+              <div class="form-check mb-2">
+                <input id="knowledge-source-upload-qr-enabled" class="form-check-input" type="checkbox"
+                  name="qr_enabled" value="true" checked>
+                <label class="form-check-label" for="knowledge-source-upload-qr-enabled" data-i18n="enableQr">Enable QR</label>
+              </div>
+            </div>
             <div class="col-lg-3">
               <label class="form-label" for="knowledge-source-upload-record"><i class="bi bi-hash me-1" aria-hidden="true"></i><span data-i18n="sourceRecord">Source record ID</span></label>
               <input id="knowledge-source-upload-record" class="form-control" name="source_record_id" maxlength="255">

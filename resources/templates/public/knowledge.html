@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LEO Public Knowledge</title>
+  <link href="/resources/css/public-knowledge.css" rel="stylesheet">
+</head>
+<body data-knowledge-api-url="{{ knowledge_api_url }}">
+  <main class="public-knowledge-shell">
+    <header class="public-knowledge-header">
+      <span class="public-knowledge-badge">LEO Public Knowledge</span>
+      <h1 id="public-knowledge-title">Đang tải tài liệu…</h1>
+      <p id="public-knowledge-summary" class="public-knowledge-summary"></p>
+      <div id="public-knowledge-meta" class="public-knowledge-meta"></div>
+    </header>
+    <section id="public-knowledge-content" class="public-knowledge-content" aria-live="polite">
+      <div class="public-knowledge-loading">Đang tải nội dung đã được phê duyệt…</div>
+    </section>
+  </main>
+  <script src="/resources/js/public-knowledge.js" defer></script>
+</body>
+</html>

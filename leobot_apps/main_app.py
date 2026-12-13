@@ -27,6 +27,7 @@ from leobot_router.leobot_survey_router import (
     public_router as public_survey_router,
 )
 from leobot_router.leobot_tenant_knowledge_router import (
+    public_knowledge_router,
     router as tenant_knowledge_router,
 )
 from leobot_router.leobot_zalo_router import router as zalo_router
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
         knowledge_router,
         survey_management_router,
         public_survey_router,
+        public_knowledge_router,
         admin_router,
         tenant_knowledge_router,
     ]

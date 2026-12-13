@@ -4,6 +4,7 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import logging
+from urllib.parse import urlencode
 
 from pydantic import BaseModel, Field, field_validator
 from fastapi import (
@@ -18,7 +19,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response as FastAPIResponse
 from redis.exceptions import RedisError
 
 from leoai.infrastructure.cache.chat import ChatResponseCache
@@ -62,6 +63,7 @@ from leoai.enterprise.authorization import (
 )
 from leoai.enterprise.service import EnterpriseChatService, TenantKnowledgeService
 from leoai.knowledge.documents import MAX_KNOWLEDGE_UPLOAD_BYTES
+from leoai.public_share import qr_png
 from leoai.knowledge.ingestion.dagster import (
     get_knowledge_ingestion_dagster_status,
 )
@@ -81,10 +83,87 @@ router = APIRouter(
     prefix="/api/v1/tenant-knowledge",
     tags=["tenant-knowledge"],
 )
+public_knowledge_router = APIRouter(
+    prefix="/api/v1/public/knowledge",
+    tags=["public-knowledge"],
+)
 service = TenantKnowledgeService()
 enterprise_chat_service = EnterpriseChatService()
 chat_response_cache = ChatResponseCache()
 logger = logging.getLogger(__name__)
+
+
+def _public_knowledge_tenant(value: str) -> str:
+    tenant_id = value.strip()
+    if (
+        not tenant_id
+        or len(tenant_id) > 50
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in tenant_id
+        )
+    ):
+        raise TenantKnowledgeValidationError("Invalid public tenant.")
+    return tenant_id
+
+
+def _public_knowledge_slug(value: str) -> str:
+    slug = value.strip().lower()
+    if (
+        not slug
+        or len(slug) > 120
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in slug
+        )
+    ):
+        raise TenantKnowledgeValidationError("Invalid public source slug.")
+    return slug
+
+
+@public_knowledge_router.get("/{public_slug}")
+async def get_public_knowledge_source(
+    public_slug: str,
+    tenant: Annotated[str, Query(max_length=50)],
+    response: Response,
+):
+    response.headers["Cache-Control"] = "public, max-age=60"
+    try:
+        return await service.public_knowledge_source(
+            _public_knowledge_tenant(tenant),
+            _public_knowledge_slug(public_slug),
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@public_knowledge_router.get("/{public_slug}/qr.png")
+async def get_public_knowledge_qr(
+    public_slug: str,
+    request: Request,
+    tenant: Annotated[str, Query(max_length=50)],
+):
+    try:
+        source = await service.public_knowledge_source(
+            _public_knowledge_tenant(tenant),
+            _public_knowledge_slug(public_slug),
+        )
+        if not source.get("qr_enabled"):
+            raise TenantKnowledgeNotFoundError(
+                "QR sharing is disabled for this knowledge source."
+            )
+        target = (
+            str(request.base_url).rstrip("/")
+            + f"/knowledge/{public_slug}"
+        )
+        target = f"{target}?{urlencode({'tenant': tenant})}"
+        return FastAPIResponse(
+            qr_png(target),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
 
 
 def _identity(

@@ -95,6 +95,10 @@
       }
 
       const sessionId = document.body.dataset.sessionId;
+      window.LeoPublicShare = new window.LeoPublicShareController({
+        translate: t,
+        notify: (message, tone) => toast(message, tone),
+      });
       const logoutCsrf = $("admin-logout-csrf");
       const csrfMatch = document.cookie.match(
         /(?:^|;\s*)leobot_admin_csrf=([^;]+)/
@@ -3163,6 +3167,7 @@
           return;
         }
         const fields = Object.fromEntries(new FormData(form).entries());
+        fields.qr_enabled = $("knowledge-source-upload-qr-enabled").checked;
         delete fields.file;
         delete fields.metadata;
         fields.metadata = metadata;
@@ -5347,21 +5352,29 @@
               : record.source_type === "web_page"
                 ? "bi-globe2"
                 : "bi-file-earmark-richtext";
-        return detailHero(
-          record,
-          sourceIcon,
-          record.name,
-          record.code_name || record.uri || "",
-          [record.status, record.approval_status, record.visibility_scope]
-        ) + render("knowledge-source-summary", {
-          label: t("sourceSummary"),
-          cards: [
-            [approvalIcon, t("approval"), humanize(record.approval_status)],
-            [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
-            ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
-            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
-          ].map(([icon,label,value]) => ({icon,label,value})),
-        }) + detailTabs([
+        const publicQr = (
+          record.approval_status === "approved"
+          && record.visibility_scope === "public"
+          && record.status === "active"
+          && record.qr_enabled !== false
+          && record.public_slug
+        ) ? (() => {
+          const qrUrl = new URL(
+            `/api/v1/public/knowledge/${encodeURIComponent(record.public_slug)}/qr.png`,
+            window.location.origin
+          );
+          qrUrl.searchParams.set("tenant", document.body.dataset.tenantId);
+          const publicUrl = new URL(
+            `/knowledge/${encodeURIComponent(record.public_slug)}`,
+            window.location.origin
+          );
+          publicUrl.searchParams.set("tenant", document.body.dataset.tenantId);
+          return {
+            qrUrl: qrUrl.toString(),
+            url: publicUrl.toString(),
+          };
+        })() : null;
+        const tabs = [
           {
             label: t("summary"),
             icon: "bi-card-text",
@@ -5416,7 +5429,40 @@
               detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye"),
             ].join("")})
           }
-        ]);
+        ];
+        if (publicQr) {
+          tabs.push({
+            label: t("qrCode"),
+            icon: "bi-qr-code",
+            content: render("knowledge-public-qr", {
+              kicker: t("publicQrShare"),
+              title: record.qr_label || record.name,
+              hint: t("qrScanHint"),
+              url: publicQr.url,
+              qrUrl: publicQr.qrUrl,
+              urlLabel: t("publicLink"),
+              openLabel: t("openLink"),
+              downloadLabel: t("downloadQr"),
+              filename: `${record.public_slug}-qr.png`,
+              qrAlt: t("publicQrFor", {title: record.name}),
+            }),
+          });
+        }
+        return detailHero(
+          record,
+          sourceIcon,
+          record.name,
+          record.code_name || record.uri || "",
+          [record.status, record.approval_status, record.visibility_scope]
+        ) + render("knowledge-source-summary", {
+          label: t("sourceSummary"),
+          cards: [
+            [approvalIcon, t("approval"), humanize(record.approval_status)],
+            [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
+            ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
+            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
+          ].map(([icon,label,value]) => ({icon,label,value})),
+        }) + detailTabs(tabs);
       }
 
       function renderUnitDetail(record) {

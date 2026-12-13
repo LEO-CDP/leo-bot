@@ -136,6 +136,8 @@ def test_seed_includes_survey_lifecycle_and_answer_variants():
     assert "INSERT INTO customer_surveys" in sql
     assert "INSERT INTO customer_survey_versions" in sql
     assert "INSERT INTO customer_survey_responses" in sql
+    assert "'ai_housing_needs_2026'" in sql
+    assert "public-project-" in gen_real_estate.render_sql()
     assert "KHẢO SÁT NHU CẦU AI TRONG LĨNH VỰC NHÀ Ở" in sql
     assert "### C2. Thông tin liên hệ" in sql
     assert "- maps_to: respondent_name" in sql

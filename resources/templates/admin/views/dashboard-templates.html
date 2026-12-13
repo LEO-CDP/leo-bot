@@ -1184,6 +1184,33 @@
   </div>
 </template>
 
+<template id="dashboard-template-knowledge-public-qr">
+  <section class="knowledge-public-qr">
+    <div class="knowledge-public-qr-copy">
+      <span class="knowledge-public-qr-kicker"><i class="bi bi-qr-code me-1" aria-hidden="true"></i>{{kicker}}</span>
+      <h3>{{title}}</h3>
+      <p>{{hint}}</p>
+      <div class="input-group knowledge-public-qr-url">
+        <input class="form-control" type="text" value="{{url}}" readonly aria-label="{{urlLabel}}">
+        <button class="btn btn-outline-primary" type="button" data-copy-value="{{url}}" data-i18n-aria-label="copy">
+          <i class="bi bi-copy" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="knowledge-public-qr-actions">
+        <a class="btn btn-outline-secondary" href="{{url}}" target="_blank" rel="noopener">
+          <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{openLabel}}
+        </a>
+        <a class="btn btn-primary" href="{{qrUrl}}" download="{{filename}}">
+          <i class="bi bi-download me-1" aria-hidden="true"></i>{{downloadLabel}}
+        </a>
+      </div>
+    </div>
+    <div class="knowledge-public-qr-image-wrap">
+      <img src="{{qrUrl}}" alt="{{qrAlt}}" width="300" height="300">
+    </div>
+  </section>
+</template>
+
 <template id="dashboard-template-knowledge-content-summary">
   <section class="knowledge-content-summary {{emptyClass}}">
     <div class="knowledge-content-summary-heading">

@@ -101,6 +101,43 @@
   width: 1%;
 }
 
+.public-share-dialog {
+  max-width: 520px;
+}
+
+.public-share-eyebrow {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: #2563eb;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.public-share-qr-wrap {
+  display: grid;
+  min-height: 320px;
+  margin-bottom: 1.25rem;
+  place-items: center;
+}
+
+#public-share-qr-image {
+  width: min(320px, 100%);
+  height: auto;
+  padding: 1rem;
+  border: 1px solid #dbeafe;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 16px 42px rgba(15, 23, 42, 0.09);
+}
+
+.public-share-dialog .modal-body {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(37, 99, 235, 0.08), transparent 18rem),
+    #f8fafc;
+}
+
 .survey-actions-dropdown {
   display: inline-block;
 }
@@ -6093,6 +6130,73 @@ button.lineage-node:hover,
   color: #334155;
   border-color: #edf0f5;
   background: #f8fafc;
+}
+
+.knowledge-public-qr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+  align-items: center;
+  gap: 2rem;
+  min-height: 19rem;
+  padding: 1.25rem;
+  border: 1px solid #dbeafe;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, #eff6ff, #fff);
+}
+
+.knowledge-public-qr-kicker {
+  color: #2563eb;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.knowledge-public-qr-copy h3 {
+  margin: 0.45rem 0;
+  font-size: 1.15rem;
+}
+
+.knowledge-public-qr-copy p {
+  max-width: 36rem;
+  margin: 0 0 1rem;
+  color: #64748b;
+}
+
+.knowledge-public-qr-url {
+  max-width: 42rem;
+  margin-bottom: 0.85rem;
+}
+
+.knowledge-public-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.knowledge-public-qr-image-wrap {
+  display: grid;
+  place-items: center;
+  padding: 0.85rem;
+  border: 1px solid #dbeafe;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08);
+}
+
+.knowledge-public-qr-image-wrap img {
+  width: min(100%, 300px);
+  height: auto;
+}
+
+@media (max-width: 768px) {
+  .knowledge-public-qr {
+    grid-template-columns: 1fr;
+  }
+
+  .knowledge-public-qr-image-wrap {
+    order: -1;
+  }
 }
 
 #record-modal .modal-content {
