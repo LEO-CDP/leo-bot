@@ -491,7 +491,7 @@ sudo apt install python-is-python3 python3.12-venv
 python3.12 -m venv env
 source env/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 This project uses Python **3.12** for both development and production. The

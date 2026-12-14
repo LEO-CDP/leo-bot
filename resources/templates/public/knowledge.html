@@ -20,11 +20,15 @@
       <a class="public-knowledge-brand" href="/" aria-label="LEO home">
         <span class="public-knowledge-brand-mark"><i class="bi bi-stars" aria-hidden="true"></i></span>
         <span>
-          <strong>LEO Knowledge</strong>
+          <strong>LEO</strong>
           <small><span class="public-knowledge-live-dot"></span>Đang trực tuyến</small>
         </span>
       </a>
       <div class="public-knowledge-topbar-actions">
+        <button id="public-knowledge-new-chat" class="public-knowledge-new-chat" type="button">
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+          <span>Cuộc trò chuyện mới</span>
+        </button>
         <select id="public-knowledge-language" aria-label="Ngôn ngữ">
           <option value="vi">Tiếng Việt</option>
           <option value="en">English</option>
@@ -32,36 +36,33 @@
       </div>
     </header>
 
-    <section class="public-knowledge-document" aria-labelledby="public-knowledge-title">
-      <span class="public-knowledge-eyebrow"><i class="bi bi-file-earmark-check me-1" aria-hidden="true"></i>Tài liệu công khai</span>
+    <section class="public-knowledge-document visually-hidden" aria-labelledby="public-knowledge-title">
+      <span class="public-knowledge-eyebrow">Tài liệu công khai</span>
       <h1 id="public-knowledge-title">Đang tải tài liệu…</h1>
       <p id="public-knowledge-summary" class="public-knowledge-summary"></p>
       <div id="public-knowledge-meta" class="public-knowledge-meta"></div>
     </section>
 
     <section class="public-knowledge-chat" aria-labelledby="public-knowledge-chat-title">
-      <div class="public-knowledge-chat-header">
-        <div class="public-knowledge-chat-heading">
-          <span class="public-knowledge-chat-icon"><i class="bi bi-chat-dots-fill" aria-hidden="true"></i></span>
-          <div>
-            <h2 id="public-knowledge-chat-title">Trò chuyện với tài liệu</h2>
-            <p id="public-knowledge-chat-status">Hãy hỏi bất kỳ điều gì có trong tài liệu này.</p>
-          </div>
-        </div>
-        <button id="public-knowledge-new-chat" class="public-knowledge-new-chat" type="button">
-          <i class="bi bi-plus-lg" aria-hidden="true"></i><span>Cuộc trò chuyện mới</span>
-        </button>
+      <div class="public-knowledge-chat-context">
+        <h2 id="public-knowledge-chat-title" class="visually-hidden">Trò chuyện với tài liệu</h2>
+        <span class="public-knowledge-chat-status-mark" aria-hidden="true"></span>
+        <p id="public-knowledge-chat-status">Hãy hỏi bất kỳ điều gì có trong tài liệu này.</p>
       </div>
 
       <div id="public-knowledge-messages" class="public-knowledge-messages"
         role="log" aria-live="polite" aria-relevant="additions text">
         <div class="public-knowledge-welcome-state">
-          <span class="public-knowledge-welcome-mark" aria-hidden="true">
-            <i class="bi bi-stars"></i>
-          </span>
-          <span id="public-knowledge-welcome-kicker" class="public-knowledge-welcome-kicker">Trợ lý tài liệu công khai</span>
-          <h3 id="public-knowledge-welcome-title">Bạn muốn tìm hiểu điều gì trong tài liệu này?</h3>
-          <p id="public-knowledge-welcome-copy">Xin chào! Tôi chỉ sử dụng nội dung của tài liệu đã được phê duyệt để trả lời.</p>
+          <div class="public-knowledge-message assistant public-knowledge-welcome-message">
+            <span class="public-knowledge-avatar" aria-hidden="true"><i class="bi bi-stars"></i></span>
+            <div class="public-knowledge-welcome-content">
+              <span class="public-knowledge-welcome-kicker" id="public-knowledge-welcome-kicker">Tài liệu đã được xác minh</span>
+              <div class="public-knowledge-bubble">
+                <h3 id="public-knowledge-welcome-title">Mình đã sẵn sàng. Bạn muốn tìm hiểu điều gì?</h3>
+                <p id="public-knowledge-welcome-copy">Xin chào! Tôi chỉ sử dụng nội dung của tài liệu này để trả lời.</p>
+              </div>
+            </div>
+          </div>
           <div id="public-knowledge-suggested-questions" class="public-knowledge-suggested-questions" aria-label="Câu hỏi gợi ý">
             <button type="button" data-public-question="Tóm tắt nội dung chính của tài liệu này">
               <i class="bi bi-list-ul" aria-hidden="true"></i>

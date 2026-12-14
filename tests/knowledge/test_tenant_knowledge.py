@@ -1040,6 +1040,10 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert "public-knowledge-keyboard-open" in css
     assert "max-height: 620px" in css
     assert "font-size: 16px" in css
+    assert "touch-action: pan-y" in css
+    assert "-webkit-overflow-scrolling: touch" in css
+    assert "overscroll-behavior-y: contain" in css
+    assert "body.public-knowledge-keyboard-open {\n    position: fixed" not in css
     template = (
         Path(__file__).parents[2]
         / "resources/templates/public/knowledge.html"

@@ -144,8 +144,15 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     production = (ROOT / "start_app.sh").read_text()
     development = (ROOT / "dev_start.sh").read_text()
     requirements = (ROOT / "requirements.txt").read_text()
+    development_requirements = (ROOT / "requirements-dev.txt").read_text()
     assert "sqlalchemy[asyncio]==2.1.10" in requirements
     assert "greenlet>=3.2,<4" in requirements
+    assert "pytest>=7.4,<9" not in requirements
+    assert "-r requirements.txt" in development_requirements
+    assert "pytest>=7.4,<9" in development_requirements
+    assert 'env/bin/python -m pip install -r "$SCRIPT_DIR/requirements-dev.txt"' in development
+    assert 'requirements-dev.txt' not in production
+    assert 'requirements.txt' in production
     assert 'APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"' in production
     assert 'from sqlalchemy.ext.asyncio import create_async_engine' in production
     assert "Installing missing SQLAlchemy asyncio/runtime dependencies..." in production

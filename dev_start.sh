@@ -264,7 +264,7 @@ if [[ ! -x "env/bin/python" ]]; then
   fi
   python3.12 -m venv env
   env/bin/python -m pip install --upgrade pip
-  env/bin/python -m pip install -r requirements.txt
+  env/bin/python -m pip install -r "$SCRIPT_DIR/requirements-dev.txt"
 elif [[ ! -f "$VENV_PATH" ]]; then
   log ERROR "Virtual environment is incomplete at $SCRIPT_DIR/env."
   exit 1

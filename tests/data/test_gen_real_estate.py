@@ -167,9 +167,15 @@ def test_seed_has_more_than_ten_rows_in_each_generated_table(monkeypatch):
     assert "FROM customer_survey_versions" in validation_sql
 
     consents = {row["id"]: row for row in rows_by_table["persona_consents"]}
+    assert all(row["user_id"] != "NULL" for row in rows_by_table["persona_consents"])
     for lead in rows_by_table["sales_leads"]:
         consent = consents[lead["consent_id"]]
-        assert consent["user_id"] == lead["visitor_id"]
+        if lead["visitor_id"] != "NULL":
+            assert consent["user_id"] == lead["visitor_id"]
+            assert lead["chat_session_id"] != "NULL"
+        else:
+            assert lead["chat_session_id"] == "NULL"
+            assert consent["cdp_profile_id"] == lead["cdp_profile_id"]
         assert consent["scope_key"] == "'sales_handoff'"
         assert consent["purpose"] == "'Kết nối chuyên viên tư vấn'"
 

@@ -14,7 +14,7 @@
       online:"Đang trực tuyến", publicDocument:"Tài liệu công khai", loading:"Đang tải tài liệu…",
       chatTitle:"Trò chuyện với tài liệu", chatStatus:"Hãy hỏi bất kỳ điều gì có trong tài liệu này.",
       newChat:"Cuộc trò chuyện mới", welcome:"Xin chào! Tôi chỉ sử dụng nội dung của tài liệu này để trả lời.",
-      welcomeTitle:"Bạn muốn tìm hiểu điều gì trong tài liệu này?", welcomeKicker:"Trợ lý tài liệu công khai",
+      welcomeTitle:"Mình đã sẵn sàng. Bạn muốn tìm hiểu điều gì?", welcomeKicker:"Tài liệu đã được xác minh",
       trust:"Chỉ sử dụng tài liệu đã được phê duyệt", toSend:"gửi", newLine:"xuống dòng",
       suggestedSummarize:"Tóm tắt nội dung chính", suggestedImportant:"Điểm quan trọng", suggestedRelated:"Thông tin liên quan",
       summarizeQuestion:"Tóm tắt nội dung chính của tài liệu này", importantQuestion:"Các điểm quan trọng và lưu ý là gì?",
@@ -28,8 +28,8 @@
     en: {
       online:"Online", publicDocument:"Public document", loading:"Loading document…",
       chatTitle:"Chat with this document", chatStatus:"Ask anything contained in this document.",
-      newChat:"New conversation", welcome:"Hello! I will only use this document to answer.",
-      welcomeTitle:"What would you like to learn from this document?", welcomeKicker:"Public document assistant",
+      newChat:"New conversation", welcome:"Hello! I will only use the approved content in this document.",
+      welcomeTitle:"I'm ready. What would you like to understand?", welcomeKicker:"Verified document source",
       trust:"Uses only the approved document", toSend:"send", newLine:"new line",
       suggestedSummarize:"Summarize the main content", suggestedImportant:"Key points", suggestedRelated:"Related information",
       summarizeQuestion:"Summarize the main content of this document", importantQuestion:"What are the key points and considerations?",
@@ -44,21 +44,42 @@
   const copy = () => texts[$language.val()] || texts.vi;
   const format = (text, values = {}) => Object.entries(values).reduce((result, [key, value]) => result.replace(`{${key}}`, String(value)), text);
 
+  function scrollMessagesToBottom(animate = true) {
+    const element = $messages[0];
+    if (!element) return;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (animate) {
+          $messages.stop().animate({scrollTop:element.scrollHeight},180);
+        } else {
+          element.scrollTop = element.scrollHeight;
+        }
+      });
+    });
+  }
+
   function restoreWelcome() {
     const t = copy();
     $(document.body).removeClass("public-knowledge-conversation-active");
     $messages.removeClass("has-conversation").html(`
       <div class="public-knowledge-welcome-state">
-        <span class="public-knowledge-welcome-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
-        <span id="public-knowledge-welcome-kicker" class="public-knowledge-welcome-kicker">${t.welcomeKicker}</span>
-        <h3 id="public-knowledge-welcome-title">${t.welcomeTitle}</h3>
-        <p id="public-knowledge-welcome-copy">${t.welcome}</p>
+        <div class="public-knowledge-message assistant public-knowledge-welcome-message">
+          <span class="public-knowledge-avatar" aria-hidden="true"><i class="bi bi-stars"></i></span>
+          <div class="public-knowledge-welcome-content">
+            <span id="public-knowledge-welcome-kicker" class="public-knowledge-welcome-kicker">${t.welcomeKicker}</span>
+            <div class="public-knowledge-bubble">
+              <h3 id="public-knowledge-welcome-title">${t.welcomeTitle}</h3>
+              <p id="public-knowledge-welcome-copy">${t.welcome}</p>
+            </div>
+          </div>
+        </div>
         <div id="public-knowledge-suggested-questions" class="public-knowledge-suggested-questions" aria-label="${t.suggestedQuestions}">
           <button type="button" data-public-question="${t.summarizeQuestion}"><i class="bi bi-list-ul"></i><span>${t.suggestedSummarize}</span></button>
           <button type="button" data-public-question="${t.importantQuestion}"><i class="bi bi-lightbulb"></i><span>${t.suggestedImportant}</span></button>
           <button type="button" data-public-question="${t.relatedQuestion}"><i class="bi bi-search"></i><span>${t.suggestedRelated}</span></button>
         </div>
       </div>`);
+    scrollMessagesToBottom(false);
   }
 
   function renderMarkdown(text) {
@@ -96,14 +117,14 @@
       $body.append($details);
     }
     $messages.append($row.append($avatar, $body));
-    $messages.stop().animate({scrollTop:$messages[0].scrollHeight}, 180);
+    scrollMessagesToBottom();
   }
 
   function applyLanguage() {
     const t = copy();
     document.documentElement.lang = $language.val();
     $(".public-knowledge-brand small").contents().last()[0].textContent = t.online;
-    $(".public-knowledge-eyebrow").contents().last()[0].textContent = t.publicDocument;
+    $(".public-knowledge-eyebrow").text(t.publicDocument);
     $("#public-knowledge-chat-title").text(t.chatTitle);
     $("#public-knowledge-new-chat span").text(t.newChat);
     $("#public-knowledge-welcome-kicker").text(t.welcomeKicker);
@@ -130,6 +151,11 @@
     if (!source) return;
     const t = copy();
     $("#public-knowledge-chat-status").text(format(t.scope,{name:source.name}));
+    $("#public-knowledge-welcome-title").text(
+      $language.val() === "en"
+        ? `I'm back from ${source.name}. What do you need help with?`
+        : `Mình đã xem ${source.name}. Bạn cần hỗ trợ điều gì?`
+    );
     $("#public-knowledge-meta").empty().append(
       $("<span>").text(source.qr_label || source.code_name || t.publicDocument),
       $("<span>").text(source.source_type || "Knowledge source"),
@@ -178,7 +204,8 @@
     const $thinking = $('<div>').addClass("public-knowledge-message assistant is-thinking")
       .append($('<span>').addClass("public-knowledge-avatar").html('<i class="bi bi-stars"></i>'))
       .append($('<div>').addClass("public-knowledge-bubble").append("<span></span><span></span><span></span>"));
-    $messages.append($thinking).stop().animate({scrollTop:$messages[0].scrollHeight},180);
+    $messages.append($thinking);
+    scrollMessagesToBottom();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),60000);
     try {
@@ -233,9 +260,12 @@
       `${Math.round(visibleHeight)}px`
     );
     document.body.classList.toggle("public-knowledge-keyboard-open", keyboardOpen);
-    window.requestAnimationFrame(() => {
-      $messages.scrollTop($messages[0].scrollHeight);
-    });
+    const bottomGap = Math.max(0, window.innerHeight - visibleHeight);
+    document.documentElement.style.setProperty(
+      "--public-knowledge-keyboard-gap",
+      `${Math.round(bottomGap)}px`
+    );
+    scrollMessagesToBottom(false);
   }
   $input.on("focus", () => window.requestAnimationFrame(fitMobileViewport));
   $input.on("blur", () => window.setTimeout(fitMobileViewport, 150));

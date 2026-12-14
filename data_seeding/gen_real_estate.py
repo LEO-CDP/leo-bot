@@ -226,6 +226,14 @@ def stable_uuid(name: str) -> uuid.UUID:
     return uuid.uuid5(namespace, name)
 
 
+def synthetic_profile_user_id(profile_id: str) -> str:
+    return re.sub(
+        r"^real-estate-profile-",
+        "real-estate-user-",
+        profile_id,
+    )
+
+
 def quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
@@ -2819,10 +2827,11 @@ def customer_project_profiles_sql() -> str:
 
         if profile_kind in {"lead", "customer"}:
             consent_id = stable_uuid(f"profile-sales-consent:{index:04d}")
+            profile_user_id = synthetic_profile_user_id(profile_id)
             consent_rows.append([
                 quote(str(consent_id)),
                 quote(TENANT_ID),
-                "NULL",
+                quote(profile_user_id),
                 quote(profile_id),
                 quote("interaction"),
                 quote("sales_handoff"),
@@ -3120,10 +3129,11 @@ def customer_surveys_sql() -> str:
                 consent_id = stable_uuid(
                     f"survey-lead-consent:{spec['key']}:{response_index:03d}"
                 )
+                profile_user_id = synthetic_profile_user_id(profile_id)
                 survey_consent_rows.append([
                     quote(str(consent_id)),
                     quote(TENANT_ID),
-                    "NULL",
+                    quote(profile_user_id),
                     quote(profile_id),
                     quote("interaction"),
                     quote("sales_handoff"),
@@ -3236,6 +3246,8 @@ DECLARE
     invalid_project_profile_count INTEGER;
     invalid_project_unit_profile_count INTEGER;
     linked_profile_lead_count INTEGER;
+    invalid_persona_consent_count INTEGER;
+    invalid_sales_lead_source_count INTEGER;
     table_name TEXT;
     row_count INTEGER;
 BEGIN
@@ -3297,6 +3309,16 @@ BEGIN
       AND cdp_profile_id LIKE 'real-estate-profile-%'
       AND project_id IS NOT NULL
       AND unit_id IS NOT NULL;
+    SELECT count(*) INTO invalid_persona_consent_count
+    FROM persona_consents
+    WHERE tenant_id = {tenant}
+      AND (user_id IS NULL OR BTRIM(user_id) = '');
+    SELECT count(*) INTO invalid_sales_lead_source_count
+    FROM sales_leads
+    WHERE tenant_id = {tenant}
+      AND (
+          (visitor_id IS NULL) <> (chat_session_id IS NULL)
+      );
 
     IF public_project_count < 1 THEN
         RAISE EXCEPTION 'Real-estate seed has no approved public project.';
@@ -3341,6 +3363,16 @@ BEGIN
         RAISE EXCEPTION
             'Real-estate seed expected at least 700 project/unit-linked leads, found %.',
             linked_profile_lead_count;
+    END IF;
+    IF invalid_persona_consent_count <> 0 THEN
+        RAISE EXCEPTION
+            'Real-estate seed has % persona consents without a user_id.',
+            invalid_persona_consent_count;
+    END IF;
+    IF invalid_sales_lead_source_count <> 0 THEN
+        RAISE EXCEPTION
+            'Real-estate seed has % sales leads with mismatched visitor/session IDs.',
+            invalid_sales_lead_source_count;
     END IF;
     IF (SELECT count(DISTINCT profile_kind) FROM customer_profile WHERE tenant_id = {tenant}) < 5 THEN
         RAISE EXCEPTION 'Real-estate seed must cover all five profile kinds.';

@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
       - name: Install pgvector in the database service
         run: |
           container_id="$(docker ps --filter ancestor=postgis/postgis:18-3.6 --format '{{.ID}}')"
