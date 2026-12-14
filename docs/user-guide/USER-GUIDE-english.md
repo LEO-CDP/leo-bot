@@ -13,6 +13,61 @@ executive decisions and public knowledge chat.
 Screenshots are viewport captures taken with Playwright. They show the most
 important area of each screen and are not full-page screenshots.
 
+## How to read this guide
+
+Each feature in this guide is organized around three decisions:
+
+| Question | Purpose |
+|---|---|
+| **What** is this screen or capability? | Understand the business object, source data and available controls. |
+| **Why** is it useful? | Understand the operational, commercial or governance outcome. |
+| **How** do I use it safely? | Follow the verified workflow, responsible role and evidence requirements. |
+
+LEO Bot is a decision-support platform, not an authoritative substitute for
+approved contracts, legal advice, valuation opinions, accounting records or
+executive approval. Every user should distinguish:
+
+* **System data** — values produced or maintained in governed records;
+* **AI summary** — a generated explanation that must be checked against evidence;
+* **Decision** — an accountable action by a person with the required role.
+
+Use the guide as follows:
+
+1. Start with **What** to identify the correct module.
+2. Use **Why** to understand its operational value and control purpose.
+3. Follow **How** to execute the workflow and leave an auditable result.
+
+## Role and scope model
+
+| Role | Primary use |
+|---|---|
+| CEO / Executive | Strategic overview, reports, investment review and management actions |
+| Business Director | Portfolio, projects, inventory, sales performance and team follow-up |
+| Sales | Lead/customer work, unit availability and sales pipeline |
+| Finance / Accounting | KPIs, cash flow, receivables, costs and financial verification |
+| Legal / Compliance | Legal entities, obligations, evidence and approval controls |
+| Knowledge Manager / Reviewer | Source approval, ingestion, evidence and public publishing |
+| Administrator | Identity, role permissions, user status, audit and system operations |
+
+Menu visibility and action availability follow the role and tenant scope. A
+screen may be visible but an action can remain disabled or hidden.
+
+## Feature map: What / Why / How
+
+| Feature | What it provides | Why it matters | How to use it |
+|---|---|---|---|
+| LEO AI Chatbot | Evidence-grounded answers from approved knowledge and records | Reduces search time and keeps answers inside the tenant boundary | Select sources, ask a specific question and verify evidence |
+| Dashboard | Executive metrics and portfolio health | Provides a fast, role-based operational overview | Read totals, open a module and verify the live summary |
+| Executive Overview | Brief, risks, decisions and management actions | Turns information into owned, dated actions | Review, create, assign, block, resolve or cancel actions |
+| Investment Pipeline | Opportunity stages, verification and financial scenarios | Supports investment due diligence and scenario comparison | Open an opportunity, compare Base/Downside/Upside and review reports |
+| Project & Sales Performance | Inventory, sales funnel and project KPIs | Improves sell-through and operating follow-up | Select a project, inspect unit status and open the recommended action |
+| Projects & Unit Inventory | Project and individual-unit records | Keeps portfolio and sales records consistent | Search, open, create or update records within the approved scope |
+| Customer Profile | Persona, lead, transaction and activity context | Supports customer and sales follow-up | Search, filter and open the appropriate profile |
+| Surveys | Structured response and feedback collection | Gives measured evidence for projects and services | Check version, publish, collect responses and review results |
+| Business KPIs | Actual, target, variance and quality status | Connects evidence to business outcomes | Select KPI, verify source/timestamp and review actions |
+| Knowledge Sources | Governed upload, approval, chunking and retrieval | Establishes the evidence boundary for AI answers | Upload, review, approve, process and test the source |
+| Public Knowledge Chat | Approved public document chat | Gives users a focused 5W1H knowledge experience | Share the public URL and ask only within the document scope |
+
 ## Contents
 
 1. [Sign in](#1-sign-in)
@@ -58,7 +113,7 @@ Username: ceo
 Password: Leo@2026
 ```
 
-![Dashboard sign-in screen](./images/01-login.png)
+![Dashboard sign-in screen](./images-en/01-login.png)
 
 After sign-in, the top-right area shows the current organization, role and
 online status.
@@ -128,7 +183,7 @@ On desktop, use the collapse control in the sidebar to switch to icon-only mode.
 
 Open **LEO AI Chatbot**.
 
-![LEO AI Chatbot screen](./images/02-leo-ai-chatbot.png)
+![LEO AI Chatbot screen](./images-en/02-leo-ai-chatbot.png)
 
 The chat screen contains:
 
@@ -201,7 +256,7 @@ approval.
 
 Open **Dashboard**.
 
-![Dashboard overview](./images/03-dashboard-overview.png)
+![Dashboard overview](./images-en/03-dashboard-overview.png)
 
 The Dashboard provides summary cards for:
 
@@ -258,7 +313,7 @@ If a value looks unexpected:
 
 Open **Executive Overview**.
 
-![Executive Overview](./images/04-executive-overview.png)
+![Executive Overview](./images-en/04-executive-overview.png)
 
 The latest executive brief includes:
 
@@ -324,7 +379,7 @@ Status filter buttons are:
 
 Open **Investment Pipeline**.
 
-![Investment Pipeline](./images/05-investment-pipeline.png)
+![Investment Pipeline](./images-en/05-investment-pipeline.png)
 
 The table shows:
 
@@ -341,7 +396,7 @@ Select an opportunity name or eye button to open detail.
 
 ### 6.1. Opportunity Analysis
 
-![Opportunity Analysis modal](./images/19-opportunity-analysis-modal.png)
+![Opportunity Analysis modal](./images-en/19-opportunity-analysis-modal.png)
 
 The modal shows:
 
@@ -407,7 +462,7 @@ location.
 
 Open **Project & Sales Performance**.
 
-![Project & Sales Performance](./images/06-project-sales-performance.png)
+![Project & Sales Performance](./images-en/06-project-sales-performance.png)
 
 The page provides:
 
@@ -481,7 +536,7 @@ progress and data quality.
 
 Open **Projects & Inventory**.
 
-![Projects & Inventory](./images/07-projects-inventory.png)
+![Projects & Inventory](./images-en/07-projects-inventory.png)
 
 Use this module to manage project records and inventory context.
 
@@ -504,7 +559,7 @@ Use search and filters before opening a project record.
 
 Open **Unit Inventory**.
 
-![Unit Inventory](./images/08-unit-inventory.png)
+![Unit Inventory](./images-en/08-unit-inventory.png)
 
 A unit record can include:
 
@@ -535,7 +590,7 @@ Keep project, unit and sales lead data consistent.
 
 Open **Land & Investment Deals**.
 
-![Land & Investment Deals](./images/09-land-investment-deals.png)
+![Land & Investment Deals](./images-en/09-land-investment-deals.png)
 
 An opportunity record can include:
 
@@ -559,7 +614,7 @@ Select the opportunity name or eye button to open Opportunity Analysis.
 
 Open **Customer Profile**.
 
-![Customer Profile](./images/10-customer-profiles.png)
+![Customer Profile](./images-en/10-customer-profiles.png)
 
 The directory summarizes:
 
@@ -611,7 +666,7 @@ Do not disclose PII outside the authorized scope.
 
 Open **Surveys**.
 
-![Surveys](./images/11-surveys.png)
+![Surveys](./images-en/11-surveys.png)
 
 Surveys can collect:
 
@@ -639,7 +694,7 @@ Do not edit submitted answers. Create a new version or follow the audit process.
 
 Open **Business KPIs**.
 
-![Business KPIs](./images/12-business-kpis.png)
+![Business KPIs](./images-en/12-business-kpis.png)
 
 Each KPI can include:
 
@@ -671,7 +726,7 @@ Check source and snapshot details before using a KPI in a decision.
 
 Open **Legal Entities**.
 
-![Legal Entities](./images/13-legal-entities.png)
+![Legal Entities](./images-en/13-legal-entities.png)
 
 The module manages:
 
@@ -693,7 +748,7 @@ Do not change ownership or relationship data without authorized verification.
 
 Open **Knowledge Sources**.
 
-![Knowledge Sources](./images/14-knowledge-sources.png)
+![Knowledge Sources](./images-en/14-knowledge-sources.png)
 
 Knowledge Sources provide documents and searchable content for LEO AI and
 public knowledge chat.
@@ -726,7 +781,7 @@ Do not publish PII, confidential commercial information or unapproved documents.
 
 Open **Processing & Indexing Jobs**.
 
-![Processing & Indexing Jobs](./images/15-processing-indexing-jobs.png)
+![Processing & Indexing Jobs](./images-en/15-processing-indexing-jobs.png)
 
 The screen shows:
 
@@ -751,7 +806,7 @@ If a job remains pending or processing:
 
 Open **Activity & Audit**.
 
-![Activity & Audit](./images/16-activity-audit.png)
+![Activity & Audit](./images-en/16-activity-audit.png)
 
 Audit records show:
 
@@ -779,7 +834,7 @@ Use Activity & Audit to verify:
 
 Open **Role Permissions** if authorized.
 
-![Role Permissions](./images/17-role-permissions.png)
+![Role Permissions](./images-en/17-role-permissions.png)
 
 Review:
 
@@ -797,7 +852,7 @@ Permission changes should follow duty separation and approval policy.
 
 Open **User Management** if authorized.
 
-![User Management](./images/18-user-management.png)
+![User Management](./images-en/18-user-management.png)
 
 Manage:
 
@@ -833,7 +888,7 @@ https://leobot.example.com/knowledge/public-project-01?tenant=enterprise_demo
 
 ### 20.1. Desktop view
 
-![Public Knowledge desktop](./images/21-public-knowledge-desktop.png)
+![Public Knowledge desktop](./images-en/21-public-knowledge-desktop.png)
 
 The public page includes:
 
@@ -848,7 +903,7 @@ The public page includes:
 
 ### 20.2. Chat and evidence
 
-![Public Knowledge chat and evidence](./images/22-public-knowledge-chat.png)
+![Public Knowledge chat and evidence](./images-en/22-public-knowledge-chat.png)
 
 To chat:
 
@@ -872,7 +927,7 @@ A-0601 and shows the evidence reference.
 
 ### 20.4. Mobile view
 
-![Public Knowledge mobile view](./images/23-public-knowledge-mobile.png)
+![Public Knowledge mobile view](./images-en/23-public-knowledge-mobile.png)
 
 On mobile:
 
@@ -891,7 +946,7 @@ Public chat answers use approved and effective public documents.
 
 Management actions connect executive brief risks or decisions to assigned work.
 
-![Create management action modal](./images/20-management-action-modal.png)
+![Create management action modal](./images-en/20-management-action-modal.png)
 
 ### 21.1. Create an action
 

@@ -37,6 +37,8 @@ Quick navigation:
 * [Install and run LeoBot](#-setup-and-installation)
 * [Explore the API](#-api-endpoints)
 * [Run tests](#-testing)
+* [User guide — English](docs/user-guide/USER-GUIDE-english.md)
+* [Hướng dẫn người dùng — Tiếng Việt](docs/user-guide/USER-GUIDE-vietnamese.md)
 
 ---
 
