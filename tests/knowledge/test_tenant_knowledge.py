@@ -2308,6 +2308,11 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "openManagementActionModal" in dashboard_js
     assert "submitManagementAction" in dashboard_js
     assert "changeManagementActionStatus" in dashboard_js
+    assert "responsible-team-select" in dashboard_js
+    assert "responsibleTeamLabel" in dashboard_js
+    assert "responsible-team-display" in dashboard_css
+    assert "responsibleTeamChoices" in dashboard_js
+    assert ".responsible-team-detail-select" in dashboard_css
     dashboard_css = (
         Path(__file__).parents[2]
         / "resources/css/dashboard.css"

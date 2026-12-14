@@ -222,6 +222,40 @@
           ? null
           : kindOrAction;
 
+        const responsibleTeamChoices = [
+          "CEO / Executive",
+          "Business Director",
+          "Sales",
+          "Finance",
+          "Khối Tài chính",
+          "Legal & Compliance",
+          "Pháp chế",
+          "Pháp chế & Tuân thủ",
+          "Khối Kinh doanh",
+          "IT & Security",
+          "Marketing",
+          "Executive Office",
+          "Project Management",
+          "Operations",
+          "Accounting",
+          "HR",
+        ];
+        ownerUnitInput.replaceChildren();
+        ownerUnitInput.append(new Option(t("notSet"), ""));
+        responsibleTeamChoices.forEach(team => {
+          ownerUnitInput.append(new Option(responsibleTeamLabel(team), team));
+        });
+        const legacyOwnerUnit = action?.owner_unit || (
+          mode === "create" ? "Executive Office" : ""
+        );
+        if (legacyOwnerUnit
+          && !responsibleTeamChoices.includes(legacyOwnerUnit)) {
+          ownerUnitInput.append(new Option(
+            `${responsibleTeamLabel(legacyOwnerUnit)} (${t("existingValue")})`,
+            legacyOwnerUnit
+          ));
+        }
+
         $("management-action-mode").value = mode;
         actionId.value = action?.id || "";
         resolutionInput.value = action?.resolution || "";
@@ -2000,10 +2034,35 @@
         }
         let control;
         if (type === "select" || type === "multi-select") {
-          const legacyValues = type === "multi-select" && Array.isArray(current)
+          let legacyValues = type === "multi-select" && Array.isArray(current)
             ? current.map(String).filter(value => !choices.includes(value))
             : [];
-          const availableChoices = [...choices, ...legacyValues];
+          let availableChoices = [...choices, ...legacyValues];
+          if (key === "owner_unit") {
+            const responsibleTeams = [
+              "CEO / Executive",
+              "Business Director",
+              "Sales",
+              "Finance",
+              "Khối Tài chính",
+              "Legal & Compliance",
+              "Pháp chế",
+              "Pháp chế & Tuân thủ",
+              "Khối Kinh doanh",
+              "IT & Security",
+              "Marketing",
+              "Executive Office",
+              "Project Management",
+              "Operations",
+              "Accounting",
+              "HR",
+            ];
+            availableChoices = [...responsibleTeams];
+            if (current && !availableChoices.includes(String(current))) {
+              availableChoices.push(String(current));
+            }
+            legacyValues = [];
+          }
           const hasLegacyValue = type !== "multi-select"
             && current != null
             && current !== ""
@@ -2012,6 +2071,9 @@
             ? current.map(String).includes(choice)
             : String(current ?? "") === choice;
           const optionLabel = choice => {
+            if (key === "owner_unit") {
+              return responsibleTeamLabel(choice);
+            }
             const translationKey = `${key}Option_${choice}`;
             const translated = t(translationKey);
             return translated === translationKey ? humanize(choice) : translated;
@@ -2048,7 +2110,11 @@
             multiple: type === "multi-select",
             hideEmpty: type === "multi-select",
             size: Math.min(choices.length, 5),
-            className: type === "multi-select" ? "record-multi-select" : "",
+            className: type === "multi-select"
+              ? "record-multi-select"
+              : key === "owner_unit"
+                ? "responsible-team-select"
+                : "",
           });
         } else if (type === "relation") {
           control = render("form-select", {
@@ -4270,11 +4336,55 @@
         });
       }
 
-      function detailItem(label, value, icon = "bi-info-circle") {
+      function responsibleTeamLabel(value) {
+        if (!value) return t("notSet");
+        const enLabels = {
+          "CEO / Executive": "CEO / Executive",
+          "Business Director": "Business Director",
+          "Sales": "Sales",
+          "Finance": "Finance",
+          "Khối Tài chính": "Finance Team",
+          "Legal & Compliance": "Legal & Compliance",
+          "Pháp chế": "Legal",
+          "Pháp chế & Tuân thủ": "Legal & Compliance",
+          "Khối Kinh doanh": "Sales Team",
+          "IT & Security": "IT & Security",
+          "Marketing": "Marketing",
+          "Executive Office": "Executive Office",
+          "Project Management": "Project Management",
+          "Operations": "Operations",
+          "Accounting": "Accounting",
+          "HR": "Human Resources",
+        };
+        const viLabels = {
+          "CEO / Executive": "Ban điều hành",
+          "Business Director": "Giám đốc kinh doanh",
+          "Sales": "Kinh doanh",
+          "Finance": "Tài chính",
+          "Khối Tài chính": "Khối Tài chính",
+          "Legal & Compliance": "Pháp chế & Tuân thủ",
+          "Pháp chế": "Pháp chế",
+          "Pháp chế & Tuân thủ": "Pháp chế & Tuân thủ",
+          "Khối Kinh doanh": "Khối Kinh doanh",
+          "IT & Security": "Công nghệ & An ninh",
+          "Marketing": "Tiếp thị",
+          "Executive Office": "Văn phòng điều hành",
+          "Project Management": "Quản lý dự án",
+          "Operations": "Vận hành",
+          "Accounting": "Kế toán",
+          "HR": "Nhân sự",
+        };
+        return state.language === "vi"
+          ? (viLabels[value] || value)
+          : (enLabels[value] || value);
+      }
+
+      function detailItem(label, value, icon = "bi-info-circle", responsibleTeam = false) {
         return render("detail-item", {
           icon,
           label,
           value: value ?? "—",
+          responsibleTeam,
         });
       }
 
@@ -4434,7 +4544,9 @@
             description: action.description || "—",
             resolution: action.resolution || "",
             ownerLabel: t("ownerUnit"),
-            owner: action.owner_unit || action.owner_subject,
+            owner: action.owner_unit
+              ? responsibleTeamLabel(action.owner_unit)
+              : action.owner_subject,
             priorityLabel: t("priority"),
             priority: humanize(action.priority),
             dueLabel: t("due"),
@@ -4547,7 +4659,7 @@
             statusChip: chip(opportunity.status),
             verificationChip: chip(opportunity.verification_status),
             askingPrice: formatMoney(opportunity.asking_price, opportunity.currency),
-            ownerUnit: opportunity.owner_unit,
+            ownerUnit: responsibleTeamLabel(opportunity.owner_unit),
             scenarioCount: compactNumber(opportunity.scenario_count),
             reportCount: compactNumber(opportunity.report_count),
           })),
@@ -4569,7 +4681,7 @@
               detailItem(t("askingPrice"), formatMoney(opportunity.asking_price, opportunity.currency), "bi-cash-coin"),
               detailItem(t("landArea"), formatArea(opportunity.land_area_m2), "bi-bounding-box"),
               detailItem(t("legalEntity"), opportunity.legal_entity_code, "bi-buildings"),
-              detailItem(t("ownerUnit"), opportunity.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(opportunity.owner_unit), "bi-people", true),
             ].join(""),
             scenariosLabel: t("scenarios"),
             reportsLabel: t("reports"),
@@ -5527,9 +5639,14 @@
           fields: [
             [t("askingPrice"), formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-coin"],
             [t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"],
-            [t("ownerUnit"), record.owner_unit, "bi-people"],
+            [t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true],
             [t("verification"), humanize(record.verification_status), "bi-patch-check"],
-          ].map(([label, value, icon]) => ({label, value: value ?? "—", icon})),
+          ].map(([label, value, icon, responsibleTeam]) => ({
+            label,
+            value: value ?? "—",
+            icon,
+            responsibleTeam,
+          })),
           gallery: "",
         }) + detailTabs([
           {
@@ -5538,7 +5655,7 @@
             content: render("detail-grid", {items: [
               detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin"),
               detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"),
-              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
               detailItem(t("owner"), record.owner_subject, "bi-person-badge"),
               detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
               detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg"),
@@ -5615,7 +5732,7 @@
               detailItem(t("category"), humanize(record.category), "bi-tag"),
               detailItem(t("unitLabel"), record.unit, "bi-rulers"),
               detailItem(t("direction"), direction, "bi-arrow-up-right"),
-              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
               detailItem(t("freshnessSla"), record.freshness_sla_minutes == null
                 ? "—"
                 : `${compactNumber(record.freshness_sla_minutes)} min`, "bi-clock-history"),
@@ -5729,7 +5846,7 @@
               detailItem(t("approval"), humanize(record.approval_status), "bi-patch-check"),
               detailItem(t("visibility"), humanize(record.visibility_scope), "bi-eye"),
               detailItem(t("ingestion"), humanize(record.status), "bi-arrow-repeat"),
-              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
               detailItem(t("approvedBy"), record.approved_by, "bi-person-check"),
               detailItem(t("approvedAt"), formatDate(record.approved_at), "bi-calendar-check"),
               detailItem(t("effectiveFrom"), formatDate(record.effective_from), "bi-calendar-event"),
@@ -5793,8 +5910,13 @@
             [approvalIcon, t("approval"), humanize(record.approval_status)],
             [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
             ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
-            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
-          ].map(([icon,label,value]) => ({icon,label,value})),
+            ["bi-people", t("responsibleTeam"), responsibleTeamLabel(record.owner_unit)],
+          ].map(([icon,label,value]) => ({
+            icon,
+            label,
+            value,
+            responsibleTeam: label === t("responsibleTeam"),
+          })),
         }) + detailTabs(tabs);
       }
 
