@@ -204,7 +204,72 @@
         return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
       }
 
-      function openManagementActionModal(mode, kindOrAction = null) {
+      async function ensureDashboardUsers() {
+        if (state.users.length) return state.users;
+        try {
+          state.users = await api("/api/v1/dashboard-user-options");
+        } catch (error) {
+          console.warn("Unable to load dashboard users.", error);
+          state.users = [];
+        }
+        return state.users;
+      }
+
+      function dashboardUserMatchesOwner(user, ownerSubject) {
+        if (!user || ownerSubject == null) return false;
+        const value = String(ownerSubject).trim();
+        return [
+          user.subject,
+          String(user.id),
+          `local:${user.id}`,
+          user.username,
+          user.display_name,
+          user.email,
+        ].filter(Boolean).some(candidate => String(candidate).toLowerCase() === value.toLowerCase());
+      }
+
+      function dashboardUserLabel(user) {
+        if (!user) return "";
+        return `${user.display_name}${user.role ? ` · ${user.role}` : ""}`;
+      }
+
+      function ownerSubjectLabel(ownerSubject) {
+        if (!ownerSubject) return "";
+        const user = state.users.find(item => dashboardUserMatchesOwner(item, ownerSubject));
+        return user ? dashboardUserLabel(user) : String(ownerSubject);
+      }
+
+      function populateOwnerSubjectSelect(select, currentValue = "", required = false) {
+        if (!select) return;
+        select.replaceChildren();
+        if (!required) {
+          select.append(new Option(t("notSet"), ""));
+        }
+        const activeUsers = state.users
+          .filter(user => user.is_active !== false)
+          .sort((a, b) => dashboardUserLabel(a).localeCompare(dashboardUserLabel(b)));
+        activeUsers.forEach(user => {
+          select.append(new Option(dashboardUserLabel(user), user.subject));
+        });
+        if (currentValue) {
+          const matched = state.users.find(user =>
+            dashboardUserMatchesOwner(user, currentValue)
+          );
+          const value = matched?.subject || String(currentValue);
+          if (!activeUsers.some(user => user.subject === value)) {
+            select.append(new Option(
+              `${ownerSubjectLabel(currentValue)} (${t("existingValue")})`,
+              value
+            ));
+          }
+          select.value = value;
+        } else if (!required) {
+          select.value = "";
+        }
+      }
+
+      async function openManagementActionModal(mode, kindOrAction = null) {
+        await ensureDashboardUsers();
         const modalElement = $("management-action-modal");
         const editFields = $("management-action-edit-fields");
         const resolutionFields = $("management-action-resolution-fields");
@@ -245,6 +310,7 @@
         responsibleTeamChoices.forEach(team => {
           ownerUnitInput.append(new Option(responsibleTeamLabel(team), team));
         });
+        populateOwnerSubjectSelect(ownerInput, "", true);
         const legacyOwnerUnit = action?.owner_unit || (
           mode === "create" ? "Executive Office" : ""
         );
@@ -262,6 +328,7 @@
         resolutionInput.required = mode === "resolved";
         editFields.classList.toggle("d-none", mode === "resolved" || mode === "cancelled");
         resolutionFields.classList.toggle("d-none", mode === "create" || mode === "edit");
+        ownerInput.required = mode === "create" || mode === "edit";
         sourceKindInput.value = action?.source_kind || (typeof kindOrAction === "string" ? kindOrAction : "executive-brief");
 
         if (mode === "create") {
@@ -274,7 +341,7 @@
               ? "Xử lý các quyết định cần đưa ra"
               : "Resolve decisions required by the executive brief");
           descriptionInput.value = isRisk ? t("keyRisks") : t("decisionsRequired");
-          ownerInput.value = state.userSubject;
+          populateOwnerSubjectSelect(ownerInput, state.userSubject, true);
           ownerUnitInput.value = "Executive Office";
           priorityInput.value = isRisk ? "high" : "medium";
           dueInput.value = "";
@@ -287,7 +354,7 @@
         } else if (mode === "edit" && action) {
           titleInput.value = action.title || "";
           descriptionInput.value = action.description || "";
-          ownerInput.value = action.owner_subject || "";
+          populateOwnerSubjectSelect(ownerInput, action.owner_subject || "", true);
           ownerUnitInput.value = action.owner_unit || "";
           priorityInput.value = action.priority || "medium";
           dueInput.value = localDateTimeValue(action.due_at);
@@ -2024,6 +2091,40 @@
             ? new Date().toISOString()
             : defaultValue;
         const label = t(labelKey);
+        if (key === "owner_subject" || type === "user-select") {
+            const options = state.users
+              .filter(user => user.is_active !== false)
+              .sort((a, b) => dashboardUserLabel(a).localeCompare(dashboardUserLabel(b)))
+              .map(user => ({
+                value: user.subject,
+                label: dashboardUserLabel(user),
+                selected: dashboardUserMatchesOwner(user, current),
+              }));
+            const matched = state.users.find(user =>
+              dashboardUserMatchesOwner(user, current)
+            );
+            const legacyValue = current && !matched ? String(current) : "";
+            control = render("form-select", {
+              id,
+              name: key,
+              required,
+              showEmpty: !required,
+              notSetLabel: t("notSet"),
+              legacy: Boolean(legacyValue),
+              legacyValue,
+              legacyLabel: legacyValue
+                ? `${ownerSubjectLabel(legacyValue)} (${t("existingValue")})`
+                : "",
+              options: render("select-options", {options}),
+              className: "owner-user-select",
+            });
+            return render("form-field", {
+              id,
+              label,
+              hint: "",
+              control,
+            });
+        }
         if (type === "boolean") {
           return render("form-boolean-field", {
             id,
@@ -3059,7 +3160,10 @@
         });
         bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
         try {
-          const relationOptions = await formRelationOptions(view, config.fields);
+          const [relationOptions] = await Promise.all([
+            formRelationOptions(view, config.fields),
+            ensureDashboardUsers(),
+          ]);
           if (view === "legal-entities" && relationOptions.parent_legal_entity_code && record) {
             relationOptions.parent_legal_entity_code =
               relationOptions.parent_legal_entity_code.filter(
@@ -4379,12 +4483,13 @@
           : (enLabels[value] || value);
       }
 
-      function detailItem(label, value, icon = "bi-info-circle", responsibleTeam = false) {
+      function detailItem(label, value, icon = "bi-info-circle", responsibleTeam = false, ownerSubject = false) {
         return render("detail-item", {
           icon,
           label,
           value: value ?? "—",
           responsibleTeam,
+          ownerSubject,
         });
       }
 
@@ -4546,7 +4651,7 @@
             ownerLabel: t("ownerUnit"),
             owner: action.owner_unit
               ? responsibleTeamLabel(action.owner_unit)
-              : action.owner_subject,
+              : ownerSubjectLabel(action.owner_subject),
             priorityLabel: t("priority"),
             priority: humanize(action.priority),
             dueLabel: t("due"),
@@ -5656,7 +5761,7 @@
               detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin"),
               detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"),
               detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
-              detailItem(t("owner"), record.owner_subject, "bi-person-badge"),
+              detailItem(t("owner"), ownerSubjectLabel(record.owner_subject), "bi-person-badge", false, true),
               detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
               detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg"),
             ].join("")})

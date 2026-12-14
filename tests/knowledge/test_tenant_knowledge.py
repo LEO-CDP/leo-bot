@@ -2259,6 +2259,16 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "Handlebars.templates" in dashboard_js
     assert "Handlebars.compile" not in dashboard_js
     assert "/resources/js/admin/templates.precompiled.js" in response.text
+    assert '["owner_subject", "owner", "user-select", true]' in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/config.js"
+    ).read_text()
+    assert '"/api/v1/dashboard-user-options"' in dashboard_js
+    assert "populateOwnerSubjectSelect" in dashboard_js
+    assert 'class="form-select owner-user-select"' in (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/modals/management-action.html"
+    ).read_text()
     assert 'render("overview-stats"' in dashboard_js
     assert "|| valueTexts[state.language]?.[key]" in dashboard_js
     i18n_js = (

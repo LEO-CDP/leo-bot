@@ -766,7 +766,13 @@
         <option selected>{{value}}</option>
       </select>
     {{else}}
+      {{#if ownerSubject}}
+      <select class="form-select owner-user-detail-select" aria-label="{{label}}" disabled>
+        <option selected>{{value}}</option>
+      </select>
+    {{else}}
       <div class="detail-item-value">{{value}}</div>
+    {{/if}}
     {{/if}}
   </div>
 </template>

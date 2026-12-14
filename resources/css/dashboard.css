@@ -6234,7 +6234,9 @@ button.lineage-node:hover,
 }
 
 .responsible-team-select,
-.responsible-team-detail-select {
+.responsible-team-detail-select,
+.owner-user-select,
+.owner-user-detail-select {
   min-height: 2.35rem;
   width: 100%;
   padding-right: 2.15rem;
@@ -6247,7 +6249,8 @@ button.lineage-node:hover,
   box-shadow: 0 2px 8px rgba(16, 24, 40, 0.035);
 }
 
-.responsible-team-detail-select:disabled {
+.responsible-team-detail-select:disabled,
+.owner-user-detail-select:disabled {
   opacity: 1;
   cursor: default;
   color: #344054;

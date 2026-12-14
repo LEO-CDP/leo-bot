@@ -30,8 +30,10 @@
             <div class="row g-3">
               <div class="col-md-6">
                 <label class="form-label fw-semibold" for="management-action-owner" data-i18n="actionOwner">Owner</label>
-                <input id="management-action-owner" class="form-control" type="text"
-                  maxlength="255" placeholder="Name or subject">
+                <select id="management-action-owner" class="form-select owner-user-select"
+                  name="owner_subject" aria-label="Owner">
+                  <option value="" data-i18n="notSet">Not set</option>
+                </select>
               </div>
               <div class="col-md-6">
                 <label class="form-label fw-semibold" for="management-action-owner-unit" data-i18n="actionOwnerUnit">Owner unit</label>

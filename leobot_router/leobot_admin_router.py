@@ -772,6 +772,34 @@ async def admin_login(payload: DashboardLoginRequest):
     return {"redirect": f"/admin?sid={session_id}&view={default_view}"}
 
 
+@router.get("/api/v1/dashboard-user-options")
+async def list_dashboard_user_options(
+    principal: dict = Depends(require_authenticated_admin),
+):
+    try:
+        users = await asyncio.to_thread(
+            dashboard_user_service.list_users,
+            principal["tenant_id"],
+        )
+        return [
+            {
+                "id": user["id"],
+                "subject": user["subject"],
+                "display_name": user["display_name"],
+                "email": user["email"],
+                "username": user["username"],
+                "role": user["role"],
+                "is_active": user["is_active"],
+            }
+            for user in users
+        ]
+    except PsycopgError:
+        logger.exception("Dashboard user option listing failed.")
+        raise HTTPException(
+            status_code=503, detail="User directory is temporarily unavailable."
+        ) from None
+
+
 @router.get("/api/v1/dashboard-users")
 async def list_dashboard_users(
     principal: dict = Depends(require_user_admin),
