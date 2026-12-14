@@ -16,9 +16,13 @@
       newChat:"Cuộc trò chuyện mới", welcome:"Xin chào! Tôi chỉ sử dụng nội dung của tài liệu này để trả lời.",
       welcomeTitle:"Mình đã sẵn sàng. Bạn muốn tìm hiểu điều gì?", welcomeKicker:"Tài liệu đã được xác minh",
       trust:"Chỉ sử dụng tài liệu đã được phê duyệt", toSend:"gửi", newLine:"xuống dòng",
-      suggestedSummarize:"Tóm tắt nội dung chính", suggestedImportant:"Điểm quan trọng", suggestedRelated:"Thông tin liên quan",
-      summarizeQuestion:"Tóm tắt nội dung chính của tài liệu này", importantQuestion:"Các điểm quan trọng và lưu ý là gì?",
-      relatedQuestion:"Tài liệu này có những thông tin nào liên quan đến tôi?", evidence:"Nguồn bằng chứng",
+      suggestedWhat:"Là gì?", whatQuestion:"Nội dung chính của tài liệu này là gì?",
+      suggestedWho:"Liên quan ai?", whoQuestion:"Thông tin trong tài liệu liên quan đến những đối tượng hoặc bên nào?",
+      suggestedWhen:"Khi nào?", whenQuestion:"Những mốc thời gian hoặc hạn quan trọng nào được đề cập?",
+      suggestedWhere:"Ở đâu?", whereQuestion:"Thông tin hoặc phạm vi của tài liệu áp dụng ở đâu?",
+      suggestedWhy:"Tại sao?", whyQuestion:"Mục đích, nguyên nhân hoặc lý do quan trọng đằng sau nội dung là gì?",
+      suggestedHow:"Bằng cách nào?", howQuestion:"Nội dung được áp dụng hoặc thực hiện như thế nào?",
+      evidence:"Nguồn bằng chứng",
       suggestedQuestions:"Câu hỏi gợi ý", placeholder:"Hỏi về tài liệu này…", send:"Gửi",
       disclaimer:"Phạm vi trả lời chỉ giới hạn trong tài liệu đã được phê duyệt.",
       scope:"Phạm vi trò chuyện: {name}", approved:"Đã phê duyệt", sections:"{count} phần nội dung",
@@ -31,9 +35,13 @@
       newChat:"New conversation", welcome:"Hello! I will only use the approved content in this document.",
       welcomeTitle:"I'm ready. What would you like to understand?", welcomeKicker:"Verified document source",
       trust:"Uses only the approved document", toSend:"send", newLine:"new line",
-      suggestedSummarize:"Summarize the main content", suggestedImportant:"Key points", suggestedRelated:"Related information",
-      summarizeQuestion:"Summarize the main content of this document", importantQuestion:"What are the key points and considerations?",
-      relatedQuestion:"What information in this document is relevant to me?", evidence:"Evidence sources",
+      suggestedWhat:"What?", whatQuestion:"What is the main content of this document?",
+      suggestedWho:"Who?", whoQuestion:"Who or which stakeholders are covered by this document?",
+      suggestedWhen:"When?", whenQuestion:"Which important dates or deadlines are mentioned?",
+      suggestedWhere:"Where?", whereQuestion:"Where does the information or scope apply?",
+      suggestedWhy:"Why?", whyQuestion:"What is the purpose, rationale, or reason behind the content?",
+      suggestedHow:"How?", howQuestion:"How is the content applied or carried out?",
+      evidence:"Evidence sources",
       suggestedQuestions:"Suggested questions", placeholder:"Ask about this document…", send:"Send",
       disclaimer:"Answers are limited to the approved document.",
       scope:"Conversation scope: {name}", approved:"Approved", sections:"{count} sections",
@@ -74,9 +82,12 @@
           </div>
         </div>
         <div id="public-knowledge-suggested-questions" class="public-knowledge-suggested-questions" aria-label="${t.suggestedQuestions}">
-          <button type="button" data-public-question="${t.summarizeQuestion}"><i class="bi bi-list-ul"></i><span>${t.suggestedSummarize}</span></button>
-          <button type="button" data-public-question="${t.importantQuestion}"><i class="bi bi-lightbulb"></i><span>${t.suggestedImportant}</span></button>
-          <button type="button" data-public-question="${t.relatedQuestion}"><i class="bi bi-search"></i><span>${t.suggestedRelated}</span></button>
+          <button type="button" data-public-question="${t.whatQuestion}"><i class="bi bi-info-circle"></i><span>${t.suggestedWhat}</span></button>
+          <button type="button" data-public-question="${t.whoQuestion}"><i class="bi bi-person"></i><span>${t.suggestedWho}</span></button>
+          <button type="button" data-public-question="${t.whenQuestion}"><i class="bi bi-calendar3"></i><span>${t.suggestedWhen}</span></button>
+          <button type="button" data-public-question="${t.whereQuestion}"><i class="bi bi-geo-alt"></i><span>${t.suggestedWhere}</span></button>
+          <button type="button" data-public-question="${t.whyQuestion}"><i class="bi bi-question-circle"></i><span>${t.suggestedWhy}</span></button>
+          <button type="button" data-public-question="${t.howQuestion}"><i class="bi bi-diagram-3"></i><span>${t.suggestedHow}</span></button>
         </div>
       </div>`);
     scrollMessagesToBottom(false);
@@ -132,7 +143,14 @@
     $("#public-knowledge-welcome-copy").text(t.welcome);
     $(".public-knowledge-composer-footer small").eq(0).html(`<i class="bi bi-shield-check"></i> ${t.trust}`);
     $(".public-knowledge-composer-footer small").eq(1).html(`<kbd>Enter</kbd> ${t.toSend} <span aria-hidden="true">·</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> ${t.newLine}`);
-    const suggested = [[t.summarizeQuestion,t.suggestedSummarize,"bi-list-ul"],[t.importantQuestion,t.suggestedImportant,"bi-lightbulb"],[t.relatedQuestion,t.suggestedRelated,"bi-search"]];
+    const suggested = [
+      [t.whatQuestion,t.suggestedWhat,"bi-info-circle"],
+      [t.whoQuestion,t.suggestedWho,"bi-person"],
+      [t.whenQuestion,t.suggestedWhen,"bi-calendar3"],
+      [t.whereQuestion,t.suggestedWhere,"bi-geo-alt"],
+      [t.whyQuestion,t.suggestedWhy,"bi-question-circle"],
+      [t.howQuestion,t.suggestedHow,"bi-diagram-3"],
+    ];
     $("[data-public-question]").each(function(index) {
       const [question,label,icon] = suggested[index] || suggested[0];
       $(this).data("publicQuestion", question).attr("data-public-question", question).html(`<i class="bi ${icon}"></i><span>${label}</span>`);

@@ -156,6 +156,15 @@ textarea {
   outline: none;
 }
 
+.public-knowledge-new-chat {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  justify-content: center;
+  border-color: #e5e3ef;
+  background: #faf9fd;
+  box-shadow: 0 2px 8px rgba(31, 35, 48, 0.04);
+}
+
 .public-knowledge-chat {
   display: flex;
   min-height: 0;
@@ -355,14 +364,16 @@ textarea {
 }
 
 .public-knowledge-suggested-questions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.45rem;
+  width: min(520px, calc(100% - 2.6rem));
   margin-left: 2.6rem;
 }
 
 .public-knowledge-suggested-questions button {
   display: inline-flex;
+  justify-content: center;
   align-items: center;
   gap: 0.35rem;
   min-height: 2rem;
@@ -583,9 +594,26 @@ textarea {
   }
 
   .public-knowledge-new-chat {
-    width: 2.4rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
     justify-content: center;
     padding: 0;
+    color: #5545e8;
+    border-color: #dad6f8;
+    border-radius: 0.75rem;
+    background: #f4f2ff;
+    box-shadow: 0 4px 12px rgba(99, 83, 242, 0.12);
+  }
+
+  .public-knowledge-new-chat i {
+    font-size: 1.05rem;
+  }
+
+  .public-knowledge-new-chat:active {
+    transform: scale(0.94);
+    background: #ebe7ff;
   }
 
   .public-knowledge-topbar select {
@@ -632,7 +660,15 @@ textarea {
   }
 
   .public-knowledge-suggested-questions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: calc(100% - 2.25rem);
     margin-left: 2.25rem;
+  }
+
+  .public-knowledge-suggested-questions button {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.45rem;
+    font-size: 0.68rem;
   }
 
   .public-knowledge-composer {

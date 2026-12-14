@@ -1053,7 +1053,15 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert 'public-knowledge-composer-shell' in template
     assert 'marked/lib/marked.umd.js' in template
     assert 'jquery@3.7.1/dist/jquery.min.js' in template
+    assert 'public-knowledge.css?v=20261214-5w1h' in template
+    assert 'public-knowledge.js?v=20261214-5w1h' in template
     assert 'public-knowledge-home' not in template
+    assert 'Nội dung chính của tài liệu này là gì?' in template
+    assert 'Liên quan ai?' in template
+    assert 'Khi nào?' in template
+    assert 'Ở đâu?' in template
+    assert 'Tại sao?' in template
+    assert 'Bằng cách nào?' in template
     assert 'id="public-knowledge-brand"' in template
     assert 'href=""' in template
     assert 'aria-label="Reload LEO knowledge page"' in template
@@ -1066,6 +1074,12 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert 'localStorage.setItem(storageKey, $language.val())' in script
     assert 'marked.parse' in script
     assert 'public-knowledge-evidence' in script
+    assert 'whatQuestion' in script
+    assert 'whoQuestion' in script
+    assert 'whenQuestion' in script
+    assert 'whereQuestion' in script
+    assert 'whyQuestion' in script
+    assert 'howQuestion' in script
     assert "public-knowledge-keyboard-open" in script
     assert "public-knowledge-conversation-active" in script
     assert 'window.addEventListener("orientationchange",fitMobileViewport)' in script
