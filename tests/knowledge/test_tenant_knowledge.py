@@ -1054,6 +1054,9 @@ def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
     assert 'marked/lib/marked.umd.js' in template
     assert 'jquery@3.7.1/dist/jquery.min.js' in template
     assert 'public-knowledge-home' not in template
+    assert 'id="public-knowledge-brand"' in template
+    assert 'href=""' in template
+    assert 'aria-label="Reload LEO knowledge page"' in template
 
     script = (
         Path(__file__).parents[2] / "resources/js/public-knowledge.js"

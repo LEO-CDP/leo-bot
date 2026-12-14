@@ -245,6 +245,10 @@
     $form.trigger("submit");
   });
   $language.on("change",applyLanguage);
+  $("#public-knowledge-brand").on("click", event => {
+    event.preventDefault();
+    window.location.reload();
+  });
   try { const savedLanguage=localStorage.getItem(storageKey); if (texts[savedLanguage]) $language.val(savedLanguage); } catch {}
   applyLanguage();
   void loadSource();
