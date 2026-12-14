@@ -971,9 +971,14 @@
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0 workspace-table investment-pipeline-table">
         <thead class="table-light"><tr>
-          <th>{{opportunityLabel}}</th><th>{{legalEntityLabel}}</th><th>{{lifecycleLabel}}</th>
-          <th>{{verificationLabel}}</th><th>{{askingPriceLabel}}</th><th>{{ownerUnitLabel}}</th>
-          <th>{{scenariosLabel}}/{{reportsLabel}}</th><th><span class="visually-hidden">{{openLabel}}</span></th>
+          <th class="pipeline-name-column">{{opportunityLabel}}</th>
+          <th class="pipeline-legal-column">{{legalEntityLabel}}</th>
+          <th class="pipeline-status-column">{{lifecycleLabel}}</th>
+          <th class="pipeline-verification-column">{{verificationLabel}}</th>
+          <th class="pipeline-price-column">{{askingPriceLabel}}</th>
+          <th class="pipeline-owner-column">{{ownerUnitLabel}}</th>
+          <th class="pipeline-count-column">{{scenariosLabel}}/{{reportsLabel}}</th>
+          <th class="pipeline-action-column"><span class="visually-hidden">{{openLabel}}</span></th>
         </tr></thead>
         <tbody>
           {{#each opportunities}}

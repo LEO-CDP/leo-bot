@@ -58,7 +58,7 @@ textarea {
 
 .public-knowledge-app {
   display: flex;
-  width: min(720px, calc(100% - 2rem));
+  width: min(820px, calc(100% - 2rem));
   height: 100dvh;
   margin: 0 auto;
   flex-direction: column;
@@ -623,7 +623,7 @@ textarea {
   }
 
   .public-knowledge-chat-context {
-    justify-content: flex-start;
+    display: none;
   }
 
   .public-knowledge-chat-context p {

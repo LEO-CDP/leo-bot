@@ -1075,6 +1075,26 @@ input {
   gap: 0.75rem;
 }
 
+@media (min-width: 1200px) {
+  .overview-stat-grid {
+    grid-template-columns: repeat(7, minmax(120px, 1fr));
+  }
+
+  .overview-stat-card {
+    min-height: 7.75rem;
+  }
+
+  .overview-stat-label {
+    min-height: 1.9rem;
+  }
+}
+
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .overview-stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .overview-stat-card {
   position: relative;
   display: grid;
@@ -1634,7 +1654,9 @@ input {
 }
 
 .investment-pipeline-table {
+  width: 100%;
   min-width: 980px;
+  table-layout: fixed;
 }
 
 .investment-pipeline-table th,
@@ -1643,12 +1665,65 @@ input {
   vertical-align: middle;
 }
 
+.investment-pipeline-table th {
+  font-size: 0.72rem;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.investment-pipeline-table td {
+  font-size: 0.78rem;
+}
+
 .investment-pipeline-table tbody tr {
   min-height: 4.25rem;
 }
 
 .investment-pipeline-table tbody tr:hover {
   background: #f8fafc;
+}
+
+.investment-pipeline-table .pipeline-name-column {
+  width: 28%;
+}
+
+.investment-pipeline-table .pipeline-legal-column {
+  width: 10%;
+}
+
+.investment-pipeline-table .pipeline-status-column,
+.investment-pipeline-table .pipeline-verification-column {
+  width: 13%;
+}
+
+.investment-pipeline-table .pipeline-price-column {
+  width: 13%;
+}
+
+.investment-pipeline-table .pipeline-owner-column {
+  width: 10%;
+}
+
+.investment-pipeline-table .pipeline-count-column {
+  width: 8%;
+}
+
+.investment-pipeline-table .pipeline-action-column {
+  width: 5%;
+}
+
+.investment-pipeline-table td,
+.investment-pipeline-table th {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.investment-pipeline-table .investment-opportunity-name-copy strong,
+.investment-pipeline-table .investment-opportunity-name-copy small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .investment-pipeline-count {

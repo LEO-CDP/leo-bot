@@ -1,204 +1,315 @@
-# Hướng dẫn sử dụng LEO Bot cho bất động sản
+# LEO Bot User Guide
 
-Tài liệu này hướng dẫn người dùng doanh nghiệp sử dụng LEO Bot để quản lý dữ liệu dự án,
-khách hàng, cơ hội đầu tư, KPI, tài liệu công khai và các hành động điều hành.
+> Audience: PropTech and real-estate business users
+>
+> Demo role: **CEO / Executive**
+>
+> Demo environment: `https://leobot.example.com`
 
-Tài liệu dùng cho dashboard nội bộ và trang tri thức công khai. Nội dung, menu và nút
-thao tác có thể thay đổi theo vai trò và quyền truy cập của từng người dùng.
+This guide explains how to use LEO Bot for real-estate portfolio management,
+project sales, customer relations, investment opportunities, KPIs, knowledge,
+executive decisions and public knowledge chat.
 
-## 1. Vai trò và phạm vi truy cập
+Screenshots are viewport captures taken with Playwright. They show the most
+important area of each screen and are not full-page screenshots.
 
-LEO Bot phân quyền theo vai trò, pháp nhân, phòng ban và dữ liệu được cấp quyền.
-Một vai trò có thể:
+## Contents
 
-- xem thông tin;
-- xử lý dữ liệu;
-- tạo hoặc cập nhật hồ sơ;
-- phê duyệt tài liệu;
-- quản lý người dùng;
-- hoặc chỉ truy cập một phần của Dashboard.
+1. [Sign in](#1-sign-in)
+2. [Sidebar navigation](#2-sidebar-navigation)
+3. [LEO AI Chatbot](#3-leo-ai-chatbot)
+4. [Dashboard](#4-dashboard)
+5. [Executive Overview](#5-executive-overview)
+6. [Investment Pipeline](#6-investment-pipeline)
+7. [Project & Sales Performance](#7-project--sales-performance)
+8. [Projects & Inventory](#8-projects--inventory)
+9. [Unit Inventory](#9-unit-inventory)
+10. [Land & Investment Deals](#10-land--investment-deals)
+11. [Customer Profile](#11-customer-profile)
+12. [Surveys](#12-surveys)
+13. [Business KPIs](#13-business-kpis)
+14. [Legal Entities](#14-legal-entities)
+15. [Knowledge Sources](#15-knowledge-sources)
+16. [Processing & Indexing Jobs](#16-processing--indexing-jobs)
+17. [Activity & Audit](#17-activity--audit)
+18. [Role Permissions](#18-role-permissions)
+19. [User Management](#19-user-management)
+20. [Public Knowledge Chat](#20-public-knowledge-chat)
+21. [Management actions](#21-management-actions)
+22. [Daily CEO workflow](#22-daily-ceo-workflow)
+23. [Troubleshooting](#23-troubleshooting)
 
-Các vai trò doanh nghiệp phổ biến gồm:
+---
 
-| Vai trò | Phạm vi sử dụng chính |
-|---|---|
-| Super Admin | Quản trị nền tảng, người dùng, vai trò và nhật ký hệ thống |
-| CEO / Executive | Dashboard điều hành, báo cáo, KPI, cơ hội đầu tư và hành động quản lý |
-| Business Director | Dự án, đơn vị căn hộ, KPI, pipeline bán hàng và hiệu suất đội ngũ |
-| Sales | Khách hàng, lead, dự án, tồn kho căn và cơ hội bán hàng |
-| Marketing / PR / Branding | Tài liệu, khảo sát, công bố thông tin và nội dung công khai |
-| Finance / Accounting | KPI tài chính, công nợ, ngân sách, kế toán và báo cáo |
-| Legal / Compliance | Pháp nhân, nghĩa vụ pháp lý, tài liệu và kiểm tra tuân thủ |
-| HR / Office / IT / Security | Nhân sự, vận hành văn phòng, công nghệ và kiểm soát truy cập |
+## 1. Sign in
 
-Người dùng chỉ thấy menu hoặc nút phù hợp với quyền của mình. Không có quyền
-không tự động tạo quyền truy cập dữ liệu nhạy cảm.
-
-## 2. Đăng nhập và đổi vai trò
-
-1. Mở trang Dashboard hoặc màn hình đăng nhập do tổ chức cung cấp.
-2. Nhập tên đăng nhập và mật khẩu; hoặc đăng nhập SSO nếu hệ thống được cấu hình.
-3. Sau đăng nhập, hệ thống hiển thị trang mặc định theo quyền.
-4. Nếu tài khoản được gán nhiều vai trò, chọn vai trò trong menu tài khoản.
-5. Thay đổi vai trò có thể làm thay đổi menu, dữ liệu và nút thao tác.
-
-Nếu tài khoản không truy cập được một nhóm dữ liệu:
-
-- không gửi mật khẩu hoặc quyền cho người khác;
-- liên hệ Super Admin, IT hoặc người phụ trách phân quyền;
-- kiểm tra vai trò hiện tại trước khi báo sự cố.
-
-## 3. Cấu trúc thanh menu
-
-Thanh menu được bố trí theo quy trình làm việc của doanh nghiệp bất động sản:
-
-### 3.1. PLATFORM
-
-**LEO AI Chatbot**
-
-Đặt câu hỏi bằng ngôn ngữ tự nhiên dựa trên dữ liệu được tổ chức cho phép.
-Có thể hỏi về dự án, quỹ căn, giao dịch, công nợ, khách hàng, KPI hoặc tài liệu.
-
-Trả lời cần được kiểm tra bằng trích dẫn bằng chứng nội bộ. Nếu thiếu dữ liệu,
-LEO Bot phải nêu rõ giới hạn thay vì tự suy đoán.
-
-### 3.2. EXECUTIVE WORKSPACE
-
-Nhóm dành cho tổng quan điều hành và quyết định kinh doanh:
-
-- **Bảng điều khiển:** tổng quan trạng thái hệ thống, tổ chức, dự án, KPI và hoạt động.
-- **Tổng quan điều hành:** bản tin mới nhất, thay đổi, rủi ro, quyết định và hành động.
-- **Danh sách cơ hội đầu tư:** theo dõi cơ hội đất/dự án theo giai đoạn và xác minh.
-- **Hiệu suất dự án & bán hàng:** theo dõi kết quả dự án, tồn kho và KPI bán hàng.
-
-### 3.3. PORTFOLIO & SALES
-
-Nhóm dành cho danh mục bất động sản và quan hệ khách hàng:
-
-- **Dự án & tồn kho:** quản lý dự án, trạng thái và thông tin bán hàng.
-- **Tồn kho căn:** quản lý từng căn hộ, diện tích, giá, trạng thái và lịch sử.
-- **Cơ hội đầu tư:** quản lý quỹ đất, giá chào, pháp nhân và responsible team.
-- **Hồ sơ khách hàng:** quản lý khách hàng, lead, đối tác, nhân viên và khách ẩn danh.
-- **Khảo sát:** tạo, xem và phân tích khảo sát nhu cầu, phản hồi hoặc dịch vụ.
-
-Thứ tự menu được tối ưu theo luồng:
+Open:
 
 ```text
-Xem dự án → Xem tồn kho căn → Tạo hoặc theo dõi cơ hội
-→ Quản lý khách hàng/lead → Thu thập thêm bằng khảo sát
+https://leobot.example.com/admin
 ```
 
-### 3.4. INSIGHTS & OPERATIONS
+Enter your username and password, then select **Sign in**.
 
-Nhóm dành cho phân tích, pháp lý và vận hành:
+Demo account:
 
-- **Business KPIs:** xem và quản lý định nghĩa, giá trị và trạng thái dữ liệu.
-- **Legal Entities:** quản lý pháp nhân, quan hệ sở hữu và vai trò trách nhiệm.
-- **Knowledge Sources:** quản lý tài liệu, nguồn công khai/nội bộ, phê duyệt và lập chỉ mục.
-- **Processing & Indexing Jobs:** theo dõi tác vụ nạp, xử lý và lập chỉ mục dữ liệu.
+```text
+Username: ceo
+Password: Leo@2026
+```
 
-### 3.5. ADMINISTRATION
+![Dashboard sign-in screen](./images/01-login.png)
 
-Nhóm dành cho quản trị:
+After sign-in, the top-right area shows the current organization, role and
+online status.
 
-- **Activity & Audit:** xem lịch sử hành động và dấu vết thay đổi.
-- **Role Permissions:** kiểm tra và cấu hình quyền theo vai trò.
-- **User Management:** quản lý người dùng, vai trò và trạng thái tài khoản.
+### 1.1. Switch role
 
-Menu được tự động ẩn những nhóm không phù hợp với quyền hiện tại.
+If a user has multiple executive roles, open the role/account menu and select
+the desired role.
 
-## 4. LEO AI Chatbot
+Changing role can change:
 
-### 4.1. Cách đặt câu hỏi
+- visible sidebar items;
+- available records;
+- edit or manage buttons;
+- approval and audit capabilities.
 
-Nên đặt câu hỏi rõ ràng theo ngữ cảnh:
+### 1.2. Change language
 
-- tên dự án;
-- thời gian;
-- khu vực;
-- chỉ tiêu;
-- loại nguồn dữ liệu;
-- dạng kết quả mong muốn.
+Use the language selector in the top bar to switch between English and
+Vietnamese. The preference is saved in the browser.
 
-Ví dụ:
+---
 
-- “Tổng hợp tình hình tồn kho dự án ENTERPRISE River Park.”
-- “Dự án nào có công nợ quá hạn vượt ngưỡng?”
-- “Căn hộ nào có 2 phòng ngủ trong ngân sách 3–4 tỷ?”
-- “Liệt kê hành động pháp lý cần xử lý trong 14 ngày.”
+## 2. Sidebar navigation
 
-### 4.2. Cách đọc câu trả lời
+The sidebar is organized for the real-estate business workflow.
 
-Câu trả lời tốt cần có:
+### PLATFORM
 
-- câu kết luận ngắn;
-- số liệu hoặc dữ liệu hỗ trợ;
-- nguồn hoặc trích dẫn;
-- hạn chế và điều kiện;
-- bước làm tiếp theo.
+- LEO AI Chatbot
 
-Không sử dụng câu trả lời AI làm căn cứ pháp lý, định giá hoặc quyết định đầu tư cuối
-cùng nếu hệ thống chưa được xác nhận bởi người có thẩm quyền.
+### EXECUTIVE WORKSPACE
 
-## 5. Bảng điều khiển
+- Dashboard
+- Executive Overview
+- Investment Pipeline
+- Project & Sales Performance
 
-Bảng điều khiển cho thấy tình trạng tổng thể của danh mục và tổ chức.
+### PORTFOLIO & SALES
 
-Người dùng nên kiểm tra:
+- Projects & Inventory
+- Unit Inventory
+- Land & Investment Deals
+- Customer Relations
+- Customer Profile
+- Surveys
 
-- số dự án đang hoạt động;
-- quỹ căn đang mở bán;
-- cơ hội đầu tư;
-- hồ sơ khách hàng;
-- KPI mới hoặc chưa xác minh;
-- rủi ro, công nợ và vấn đề pháp lý;
-- tác vụ xử lý dữ liệu gần đây.
+### INSIGHTS & OPERATIONS
 
-Nếu số liệu bất thường, chọn bộ lọc hoặc mở module liên quan để kiểm tra bản ghi gốc.
+- Business KPIs
+- Legal Entities
+- Knowledge Sources
+- Processing & Indexing Jobs
 
-## 6. Tổng quan điều hành
+### ADMINISTRATION
 
-### 6.1. Nội dung bản tin
+- Activity & Audit
+- Role Permissions
+- User Management
 
-**Bản tin điều hành** gồm:
+Menu items are hidden when the current role cannot view or manage that module.
+On desktop, use the collapse control in the sidebar to switch to icon-only mode.
 
-- **Key changes:** biến động đáng chú ý.
-- **Key risks:** rủi ro chính, mức độ và người phụ trách.
-- **Decisions needed:** quyết định cần lãnh đạo phê duyệt.
-- **Actions to take:** việc cần làm, owner, priority và due date.
+---
 
-### 6.2. Tạo hành động từ rủi ro hoặc quyết định
+## 3. LEO AI Chatbot
 
-Nếu vai trò có quyền quản lý:
+Open **LEO AI Chatbot**.
 
-1. Mở **Tổng quan điều hành**.
-2. Chọn **Create risk review** hoặc **Create decision action**.
-3. Modal hành động mở ra.
-4. Kiểm tra:
-   - tên hành động;
-   - mô tả;
-   - người phụ trách;
-   - đơn vị phụ trách;
-   - mức ưu tiên;
-   - hạn hoàn tất.
-5. Chọn **Create action**.
+![LEO AI Chatbot screen](./images/02-leo-ai-chatbot.png)
 
-Hành động sẽ được lưu và liên kết với bản tin điều hành hiện tại.
+The chat screen contains:
 
-### 6.3. Thay đổi hành động
+- an enterprise assistant status;
+- conversation history;
+- Knowledge Sources;
+- Executive Questions;
+- a source search field;
+- the message composer;
+- answer evidence references.
 
-Mỗi hành động có thể:
+### 3.1. Ask a question
 
-- **Edit:** thay đổi tên, mô tả, owner, đơn vị, priority hoặc due date.
-- **Assign:** chuyển từ Open sang Assigned.
-- **Start:** chuyển sang In progress.
-- **Block:** chuyển từ In progress sang Blocked.
-- **Resolve:** hoàn tất hành động và yêu cầu nhập resolution summary.
-- **Cancel:** hủy hành động sau xác nhận.
+Type a question in the composer and press Enter or select the send button.
 
-### 6.4. Bộ lọc trạng thái
+Examples:
 
-Bảng Actions to take hỗ trợ lọc:
+- “Summarize inventory and overdue receivables for ENTERPRISE River Park.”
+- “Which projects have a low sell-through rate?”
+- “Which investment opportunities are ready for review?”
+- “Which legal obligations are due in the next 14 days?”
+- “Which actions should improve project sales performance?”
+
+### 3.2. Select knowledge sources
+
+Use the Knowledge Sources control to limit the answer scope.
+
+Available source groups include:
+
+- All sources;
+- Projects;
+- Units;
+- Land and investments;
+- Business KPIs;
+- Other configured sources.
+
+Selecting a smaller, relevant scope generally produces a more focused answer.
+
+### 3.3. Use Executive Questions
+
+The Executive Questions panel provides ready-made questions for:
+
+- Executive Overview;
+- Business KPIs;
+- Sales & Project Performance;
+- Land & Investment;
+- Organization;
+- Legal & Compliance.
+
+Select a question to insert it into the composer.
+
+### 3.4. Review answers
+
+Always check:
+
+- the conclusion;
+- numeric values;
+- evidence references;
+- source name;
+- data timestamp;
+- assumptions;
+- uncertainty.
+
+Do not use an AI answer as a final legal opinion, property valuation or investment
+approval.
+
+---
+
+## 4. Dashboard
+
+Open **Dashboard**.
+
+![Dashboard overview](./images/03-dashboard-overview.png)
+
+The Dashboard provides summary cards for:
+
+- Legal Entities;
+- Projects;
+- Active Units;
+- Land & Investment Deals;
+- Knowledge Sources;
+- Total profiles;
+- Total surveys.
+
+### 4.1. Portfolio data shortcuts
+
+Each card links to the related module:
+
+- Legal Entities;
+- Projects & Inventory;
+- Unit Inventory;
+- Land & Investment Deals;
+- Business KPIs.
+
+### 4.2. Knowledge base health
+
+The Knowledge Base Health panel shows:
+
+- Search index health;
+- Ready for search;
+- Processing;
+- Pending;
+- Failed;
+- Searchable sections;
+- audience;
+- content approval;
+- version history;
+- effective dates.
+
+If processing or failure counts are not zero, open Processing & Indexing Jobs
+or Knowledge Sources.
+
+### 4.3. Use the live summary
+
+Check the “live portfolio summary” timestamp before relying on a decision.
+
+If a value looks unexpected:
+
+1. Open the related module.
+2. Check filters.
+3. Open the source record.
+4. Check freshness and quality status.
+
+---
+
+## 5. Executive Overview
+
+Open **Executive Overview**.
+
+![Executive Overview](./images/04-executive-overview.png)
+
+The latest executive brief includes:
+
+- brief title;
+- as-of date;
+- Published status;
+- headline;
+- Key changes;
+- Key risks;
+- Decisions needed;
+- Actions to take.
+
+### 5.1. Key changes
+
+Key changes show actual value, target value and variance.
+
+Examples:
+
+- cash collected above plan;
+- overdue receivables above threshold;
+- project cost above plan.
+
+### 5.2. Key risks
+
+Each risk shows:
+
+- description;
+- severity;
+- responsible team.
+
+Authorized users can select **Create risk review**.
+
+### 5.3. Decisions needed
+
+The decisions section lists items that require approval or owner confirmation.
+
+Authorized users can select **Create decision action**.
+
+### 5.4. Actions to take
+
+Each action shows:
+
+- title;
+- status;
+- description;
+- owner;
+- priority;
+- due date;
+- resolution summary when resolved.
+
+Status filter buttons are:
 
 - All;
 - Open;
@@ -207,323 +318,692 @@ Bảng Actions to take hỗ trợ lọc:
 - Resolved;
 - Cancelled.
 
-Bộ lọc hiển thị số lượng đang xem trên tổng số hành động.
+---
 
-### 6.5. Quy tắc trạng thái
+## 6. Investment Pipeline
 
-Luồng trạng thái chuẩn:
+Open **Investment Pipeline**.
 
-```text
-Open → Assigned → In progress → Resolved
-                         ↘
-                          Blocked → In progress
-                         ↘
-                          Cancelled
-```
+![Investment Pipeline](./images/05-investment-pipeline.png)
 
-Không thể chuyển trạng thái terminal trở lại bằng nút thông thường.
-Resolved và Cancelled yêu cầu hệ thống lưu dữ liệu kết thúc; Resolve bắt buộc nhập
-resolution summary.
+The table shows:
 
-### 6.6. Hạn chót
+- Opportunity;
+- Legal Entity;
+- Project Status;
+- Verification;
+- Asking Price;
+- Responsible Team;
+- scenario count;
+- report count.
 
-Hành động chưa resolved/cancelled và đã quá hạn được đánh dấu màu đỏ.
-Hạn chót nên được cập nhật tại modal Edit thay vì tạo hành động trùng lặp.
+Select an opportunity name or eye button to open detail.
 
-## 7. Danh sách cơ hội đầu tư
+### 6.1. Opportunity Analysis
 
-Trang **Investment Pipeline** hiển thị:
+![Opportunity Analysis modal](./images/19-opportunity-analysis-modal.png)
 
-- tên cơ hội;
-- mã cơ hội;
-- pháp nhân;
-- trạng thái lifecycle;
-- trạng thái xác minh;
-- giá chào;
-- đội phụ trách;
-- số kịch bản;
-- số báo cáo.
+The modal shows:
 
-Người dùng có thể:
+- opportunity name and code;
+- status and verification;
+- address;
+- asking price;
+- land area;
+- legal entity;
+- responsible team.
 
-1. Nhấn tên cơ hội hoặc nút xem.
-2. Mở modal **Opportunity Analysis**.
-3. Xem địa chỉ, giá, diện tích, pháp nhân và responsible team.
-4. Chuyển tab:
-   - Investment scenarios;
-   - Investment reports;
-   - Map.
+Tabs:
 
-### 7.1. Investment scenarios
+- Investment scenarios;
+- Investment reports;
+- Map.
 
-Các kịch bản được phân biệt bằng màu:
+### 6.2. Investment scenarios
 
-- **Base:** xanh dương, kịch bản tham chiếu.
-- **Downside:** đỏ, kịch bản rủi ro hoặc kịch bản bi quan.
-- **Upside:** xanh lá, kịch bản tăng trưởng hoặc lạc quan.
+Scenario colors:
 
-Mỗi kịch bản hiển thị:
+- **Base:** blue;
+- **Downside:** red;
+- **Upside:** green.
+
+A scenario can include:
 
 - assumptions;
-- results;
-- calculation version;
-- currency;
-- calculated at;
-- trạng thái.
+- Exit Value;
+- Asking Price;
+- Finance Rate;
+- Holding Years;
+- Development Cost;
+- Estimated Margin Pct;
+- Estimated Total Cost;
+- Estimated Nominal Margin;
+- Indicative Price Ceiling.
 
-Kết quả tài chính chỉ mang tính mô phỏng trong demo. Giá trần và margin không thay
-thế định giá chuyên nghiệp, thẩm định pháp lý hoặc quyết định hội đồng đầu tư.
+Scenario outputs are demonstrations and not professional valuation or final
+investment approval.
 
-### 7.2. Investment reports
+### 6.3. Investment reports
 
-Report có thể chứa:
+Reports can contain:
 
 - quality summary;
 - source snapshot;
 - citations;
-- người tạo và người duyệt;
-- trạng thái và phiên bản.
+- reviewer;
+- generated date;
+- status and version.
 
-Người dùng nên kiểm tra source snapshot và citation trước khi dùng kết quả.
+Check citations and source snapshots before using a report.
 
-## 8. Hiệu suất dự án và bán hàng
+### 6.4. Map
 
-Trang này hỗ trợ theo dõi:
+The Map tab uses coordinates or address information to display the opportunity
+location.
 
-- project inventory;
-- available/hold/sold units;
-- sales funnel;
-- profile khách hàng theo dự án;
-- transaction hoặc lead stage;
-- KPI theo thời gian;
-- trạng thái freshness và quality của dữ liệu.
+---
 
-Khi kiểm tra một dự án:
+## 7. Project & Sales Performance
 
-1. Chọn dự án trong bộ lọc.
-2. Xem bảng KPI và cảnh báo.
-3. Mở hồ sơ khách hàng theo dự án nếu được cấp quyền.
-4. Đối chiếu dữ liệu nguồn trước khi chuyển thành quyết định hoặc báo cáo.
+Open **Project & Sales Performance**.
 
-## 9. Dự án và tồn kho căn
+![Project & Sales Performance](./images/06-project-sales-performance.png)
 
-### 9.1. Dự án
+The page provides:
 
-Hồ sơ dự án có thể gồm:
+- active projects;
+- total units;
+- available units;
+- units in the sales pipeline;
+- sell-through rate;
+- unit sales funnel;
+- portfolio sales ranking;
+- priority actions.
 
-- mã dự án;
-- tên và địa điểm;
-- pháp nhân;
-- trạng thái dự án;
+### 7.1. Select a project
+
+Use the project selector to update the project view.
+
+The current snapshot shows:
+
+- project name;
+- project status;
+- location;
+- snapshot date;
+- unit sales position.
+
+### 7.2. Unit sales position
+
+Status categories include:
+
+- Available;
+- Reserved;
+- Contracted;
+- Sold;
+- On hold;
+- Failed.
+
+If totals do not match Unit Inventory, open Unit Inventory and verify each
+record.
+
+### 7.3. Sales actions
+
+Priority actions may include:
+
+- activate a focused sales campaign;
+- review units on hold;
+- follow up reserved units;
+- coordinate handover;
+- review sold units;
+- resolve KPI quality issues;
+- view customer profiles;
+- compare with investment opportunities.
+
+Use these actions only after assigning an owner and confirming the required
+follow-up.
+
+### 7.4. Portfolio sales ranking
+
+The ranking table compares:
+
+- total units;
+- available units;
+- units in sales pipeline;
+- sell-through rate;
+- inventory status.
+
+Do not evaluate a project using one KPI only. Check legal status, project
+progress and data quality.
+
+---
+
+## 8. Projects & Inventory
+
+Open **Projects & Inventory**.
+
+![Projects & Inventory](./images/07-projects-inventory.png)
+
+Use this module to manage project records and inventory context.
+
+Project records can include:
+
+- project code;
+- project name;
+- location;
+- project status;
 - sales approval status;
-- thông tin bàn giao;
-- nguồn và thời điểm dữ liệu.
+- legal entity;
+- unit summary;
+- metadata.
 
-### 9.2. Căn hộ
+Use search and filters before opening a project record.
 
-Hồ sơ căn có thể gồm:
+---
 
-- mã căn;
-- loại căn;
-- diện tích;
-- số phòng;
-- giá niêm yết;
+## 9. Unit Inventory
+
+Open **Unit Inventory**.
+
+![Unit Inventory](./images/08-unit-inventory.png)
+
+A unit record can include:
+
+- project;
+- unit code;
+- unit type;
+- bedrooms;
+- net/gross area;
+- list price;
 - inventory status;
-- dự án liên quan;
-- quyền xem và chỉnh sửa.
+- price version;
+- sales or hold history.
 
-Nên sử dụng tên và trạng thái nhất quán. Không nhập trạng thái Sell/VN hoặc dữ liệu
-không thống nhất giữa unit, project và sales lead.
+Before updating a unit:
 
-## 10. Hồ sơ khách hàng
+1. Verify the project.
+2. Verify the unit code.
+3. Verify type and bedroom count.
+4. Verify price and price version.
+5. Select a valid inventory status.
+6. Save and refresh.
 
-Hồ sơ có thể thuộc loại:
+Keep project, unit and sales lead data consistent.
 
-- customer;
-- lead;
-- partner;
-- employee;
-- anonymous.
+---
 
-Khi xem hồ sơ, người dùng có thể kiểm tra:
+## 10. Land & Investment Deals
 
-- thông tin liên hệ;
-- nguồn khách hàng;
-- sở thích căn hộ;
-- ngân sách;
-- dự án quan tâm;
-- lead stage;
-- giao dịch;
-- hoạt động gần nhất.
+Open **Land & Investment Deals**.
 
-Không chia sẻ PII ngoài phạm vi được cấp. Anonymous profile có thể được sử dụng cho
-nhóm hành vi mà không cần định danh.
+![Land & Investment Deals](./images/09-land-investment-deals.png)
 
-## 11. Khảo sát
+An opportunity record can include:
 
-Khảo sát hỗ trợ thu thập:
+- opportunity code;
+- name;
+- address;
+- land area;
+- asking price;
+- legal entity;
+- responsible team;
+- status;
+- verification;
+- scenarios;
+- reports.
 
-- nhu cầu nhà ở;
-- ngân sách;
-- thời gian mua;
-- loại căn;
-- mức quan tâm;
-- phản hồi sau tham quan;
-- đánh giá đối tác hoặc nhân viên.
+Select the opportunity name or eye button to open Opportunity Analysis.
 
-Quy trình sử dụng:
+---
 
-1. Chọn khảo sát.
-2. Kiểm tra Markdown/schema và phiên bản.
-3. Gửi khảo sát công khai hoặc QR nếu được phép.
-4. Theo dõi response status.
-5. Đối chiếu câu trả lời với profile hoặc lead liên quan.
+## 11. Customer Profile
 
-Không chỉnh sửa câu trả lời đã gửi; tạo phiên bản mới hoặc hủy bỏ theo quy trình kiểm toán.
+Open **Customer Profile**.
 
-## 12. Business KPIs
+![Customer Profile](./images/10-customer-profiles.png)
 
-KPI cần được đọc cùng ngữ cảnh:
+The directory summarizes:
 
-- actual;
+- All profiles;
+- Prospective customers;
+- Customers;
+- Other profiles.
+
+### 11.1. Filter profiles
+
+Search by:
+
+- name;
+- email;
+- phone;
+- profile ID.
+
+Filter by:
+
+- profile type;
+- profile status;
+- project.
+
+### 11.2. Profile types
+
+- Lead;
+- Customer;
+- Partner;
+- Employee;
+- Anonymous.
+
+### 11.3. Profile detail
+
+Open a profile to review:
+
+- contact information;
+- profile kind/status;
+- budget;
+- bedroom preference;
+- linked project;
+- transaction or lead stage;
+- recent activity.
+
+Do not disclose PII outside the authorized scope.
+
+---
+
+## 12. Surveys
+
+Open **Surveys**.
+
+![Surveys](./images/11-surveys.png)
+
+Surveys can collect:
+
+- housing needs;
+- budget;
+- preferred unit type;
+- viewing feedback;
+- partner feedback;
+- internal service feedback.
+
+Workflow:
+
+1. Select a survey.
+2. Check status and version.
+3. Review the Markdown/schema.
+4. Publish or generate a QR when authorized.
+5. Monitor responses.
+6. Link relevant responses to profiles or leads.
+
+Do not edit submitted answers. Create a new version or follow the audit process.
+
+---
+
+## 13. Business KPIs
+
+Open **Business KPIs**.
+
+![Business KPIs](./images/12-business-kpis.png)
+
+Each KPI can include:
+
+- metric code;
+- metric name;
+- actual value;
 - target;
 - variance;
 - unit;
 - currency;
 - as-of date;
 - snapshot version;
-- quality status;
-- data status.
+- data status;
+- quality status.
 
-Khi KPI có màu xanh lá hoặc đỏ:
+Status meanings:
 
-- xanh lá không tự động nghĩa là “đạt mục tiêu”, chỉ là theo quy tắc hiển thị;
-- đỏ cần kiểm tra dữ liệu gốc;
-- stale hoặc conflict phải được xác minh trước khi dùng để ra quyết định.
+- Fresh: recently updated;
+- Stale: outdated;
+- Partial: incomplete;
+- Conflict: source disagreement;
+- Failed: calculation or ingestion failed.
 
-## 13. Knowledge Sources
+Check source and snapshot details before using a KPI in a decision.
 
-Knowledge Sources là dữ liệu nền cho LEO AI và public knowledge.
+---
 
-Tài liệu nên có:
+## 14. Legal Entities
 
-- tên và mã tài liệu;
-- version;
-- effective date;
-- approved by;
+Open **Legal Entities**.
+
+![Legal Entities](./images/13-legal-entities.png)
+
+The module manages:
+
+- legal entity code;
+- legal name;
+- status;
+- parent/subsidiary relationship;
+- projects;
+- opportunities;
+- responsibility scope.
+
+Legal Entity data should match approved organizational records.
+
+Do not change ownership or relationship data without authorized verification.
+
+---
+
+## 15. Knowledge Sources
+
+Open **Knowledge Sources**.
+
+![Knowledge Sources](./images/14-knowledge-sources.png)
+
+Knowledge Sources provide documents and searchable content for LEO AI and
+public knowledge chat.
+
+Available controls can include:
+
+- Upload document;
+- Add a knowledge source;
+- Extract content;
+- Create search vectors;
+- Ready for search;
+- Ask LEO;
+- View processing jobs.
+
+### 15.1. Create or upload a source
+
+1. Select Add or Upload.
+2. Check name and source type.
+3. Check audience and approval status.
+4. Submit for review if required.
+5. Wait for extraction/indexing.
+6. Verify Ready for search.
+7. Test with a real question.
+
+Do not publish PII, confidential commercial information or unapproved documents.
+
+---
+
+## 16. Processing & Indexing Jobs
+
+Open **Processing & Indexing Jobs**.
+
+![Processing & Indexing Jobs](./images/15-processing-indexing-jobs.png)
+
+The screen shows:
+
+- work type;
+- resource type;
+- resource ID;
+- external run ID;
+- status;
+- progress;
+- start/completion time.
+
+If a job remains pending or processing:
+
+1. Refresh.
+2. Check the external run ID.
+3. Check Dagster or system logs.
+4. Avoid duplicate uploads while the original job is running.
+
+---
+
+## 17. Activity & Audit
+
+Open **Activity & Audit**.
+
+![Activity & Audit](./images/16-activity-audit.png)
+
+Audit records show:
+
+- actor;
+- action;
+- entity type;
+- entity ID;
+- request ID;
+- work run;
+- before/after hashes;
+- detail;
+- occurred-at time.
+
+Use Activity & Audit to verify:
+
+- governance transitions;
+- management action changes;
+- knowledge source updates;
+- user or permission changes;
+- work run associations.
+
+---
+
+## 18. Role Permissions
+
+Open **Role Permissions** if authorized.
+
+![Role Permissions](./images/17-role-permissions.png)
+
+Review:
+
+- role;
+- view permission;
+- manage permission;
+- tenant scope;
+- scoped role access.
+
+Permission changes should follow duty separation and approval policy.
+
+---
+
+## 19. User Management
+
+Open **User Management** if authorized.
+
+![User Management](./images/18-user-management.png)
+
+Manage:
+
+- username;
+- display name;
+- role;
+- status;
+- tenant;
+- custom permissions.
+
+Create a user:
+
+1. Select Add user.
+2. Enter tenant and username.
+3. Enter display name and password.
+4. Select role.
+5. Save.
+6. Sign in with the new account and verify menu visibility.
+
+Do not send production passwords through insecure channels.
+
+---
+
+## 20. Public Knowledge Chat
+
+Public Knowledge Chat does not require an internal Dashboard account.
+
+Example URL:
+
+```text
+https://leobot.example.com/knowledge/public-project-01?tenant=enterprise_demo
+```
+
+### 20.1. Desktop view
+
+![Public Knowledge desktop](./images/21-public-knowledge-desktop.png)
+
+The public page includes:
+
+- LEO branding;
+- verified-document status;
+- 5W1H prompt chips;
+- chat history;
+- Evidence Sources;
+- message composer;
+- language selector;
+- new conversation button.
+
+### 20.2. Chat and evidence
+
+![Public Knowledge chat and evidence](./images/22-public-knowledge-chat.png)
+
+To chat:
+
+1. Enter a question.
+2. Press Enter or select Send.
+3. Read the answer.
+4. Open Evidence Sources if shown.
+5. Continue with a 5W1H prompt or custom question.
+
+The screenshot example asks for the bedrooms, area and reference price of
+A-0601 and shows the evidence reference.
+
+### 20.3. 5W1H prompts
+
+- **What:** main content;
+- **Who:** stakeholders or users;
+- **When:** dates and deadlines;
+- **Where:** location or scope;
+- **Why:** purpose or rationale;
+- **How:** process or method.
+
+### 20.4. Mobile view
+
+![Public Knowledge mobile view](./images/23-public-knowledge-mobile.png)
+
+On mobile:
+
+- chat is the primary content;
+- only the message area scrolls;
+- the composer stays near the bottom;
+- 5W1H prompts remain easy to tap;
+- the refresh button is prominent;
+- the LEO logo reloads the current public page.
+
+Public chat answers use approved and effective public documents.
+
+---
+
+## 21. Management actions
+
+Management actions connect executive brief risks or decisions to assigned work.
+
+![Create management action modal](./images/20-management-action-modal.png)
+
+### 21.1. Create an action
+
+In Executive Overview:
+
+1. Select **Create risk review** or **Create decision action**.
+2. Enter title and description.
+3. Set owner and owner unit.
+4. Set priority.
+5. Set due date.
+6. Select **Create management action**.
+
+### 21.2. Action status
+
+Status values:
+
+- Open;
+- Assigned;
+- In progress;
+- Blocked;
+- Resolved;
+- Cancelled.
+
+Available transitions:
+
+- Open → Assigned → In progress → Resolved;
+- In progress → Blocked → In progress;
+- Open/Assigned/In progress/Blocked → Cancelled.
+
+Terminal states:
+
+- Resolved;
+- Cancelled.
+
+### 21.3. Edit
+
+Select **Edit** to change:
+
+- title;
+- description;
+- owner;
 - owner unit;
-- visibility scope;
-- public_slug nếu công khai;
-- nguồn gốc;
-- trạng thái duyệt.
+- priority;
+- due date.
 
-Quy trình khuyến nghị:
+An action title cannot be empty.
 
-1. Tải hoặc tạo knowledge source.
-2. Kiểm tra nội dung và quyền công khai.
-3. Submit for review nếu được yêu cầu.
-4. Người có thẩm quyền approve.
-5. Chờ ingestion/indexing hoàn tất.
-6. Kiểm tra bằng câu hỏi thực tế.
+### 21.4. Resolve
 
-Không công khai tài liệu có PII, bí mật thương mại hoặc chưa được phê duyệt.
+Select **Resolve**, enter a resolution summary and confirm.
 
-## 14. Trang tri thức công khai
+The system stores:
 
-Trang tri thức công khai là giao diện chat không cần tài khoản.
+- resolved_at;
+- resolution;
+- actor;
+- audit event.
 
-### 14.1. Cách sử dụng
+### 21.5. Cancel
 
-- Mở URL dạng `/knowledge/{public_slug}?tenant={tenant}`.
-- Trang tải thông tin tài liệu công khai.
-- Nhập câu hỏi trong ô ở cuối trang.
-- Nhấn nút gửi hoặc Enter.
-- Xem câu trả lời và evidence sources.
-- Chọn câu hỏi 5W1H để hỏi nhanh.
+Select **Cancel** only after confirming the action is no longer required.
+Cancelled actions remain visible for audit.
 
-### 14.2. Nhóm câu hỏi 5W1H
+### 21.6. Filter actions
 
-- **What? / Là gì?** nội dung chính.
-- **Who? / Liên quan ai?** đối tượng hoặc stakeholder.
-- **When? / Khi nào?** ngày, mốc hoặc hạn.
-- **Where? / Ở đâu?** phạm vi địa lý hoặc áp dụng.
-- **Why? / Tại sao?** mục đích, lý do hoặc căn cứ.
-- **How? / Bằng cách nào?** quy trình hoặc cách thực hiện.
+Use:
 
-### 14.3. Thao tác trên mobile
+- All;
+- Open;
+- In progress;
+- Blocked;
+- Resolved;
+- Cancelled.
 
-- Chat chỉ cuộn trong vùng tin nhắn.
-- Thanh composer nằm cố định dưới.
-- Nút làm mới ở góc trên có kích thước lớn để dễ chạm.
-- Nhấn logo LEO để reload trang công khai hiện tại.
-- Ngôn ngữ có thể đổi bằng menu Tiếng Việt/English.
-- Khi bàn phím mở, header có thể thu gọn để tăng vùng chat.
+The count shows visible actions over total actions.
 
-Trang công khai chỉ trả lời trong phạm vi tài liệu đã được duyệt.
+---
 
-## 15. Xử lý bảng, modal và thanh công cụ
+## 22. Daily CEO workflow
 
-### 15.1. Bảng dữ liệu
+Before an executive meeting:
 
-- Mô tả theo cột: tên, trạng thái, giá trị, responsible team.
-- Nhấn tên hoặc nút mở để xem chi tiết.
-- Trạng thái có màu:
-  - xanh lá: hoàn tất hoặc xác minh;
-  - xanh dương: đang xem xét hoặc chuyển tiếp;
-  - vàng: chờ xử lý hoặc chưa đầy đủ;
-  - đỏ: từ chối, thất bại hoặc rủi ro.
-- Trên màn hình nhỏ, bảng có thể cuộn ngang thay vì cắt chữ.
+- [ ] Open Dashboard and verify portfolio totals.
+- [ ] Open Executive Overview.
+- [ ] Review Key changes.
+- [ ] Review Key risks.
+- [ ] Review Decisions needed.
+- [ ] Assign owners and due dates.
+- [ ] Open Investment Pipeline.
+- [ ] Compare Base, Downside and Upside scenarios.
+- [ ] Open Project & Sales Performance.
+- [ ] Review unit inventory and sell-through.
+- [ ] Review customer and lead information.
+- [ ] Review Knowledge Sources and processing status.
+- [ ] Review Activity & Audit.
 
-### 15.2. Modal
+---
 
-Modal nên được đóng sau khi hoàn tất hoặc khi người dùng nhấn Close/Esc.
-Khối dữ liệu dài nằm trong vùng cuộn; footer hành động luôn được giữ rõ.
+## 23. Troubleshooting
 
-Trên PC, Opportunity Analysis dùng modal rộng để so sánh:
-
-- metadata;
-- assumptions;
-- results;
-- reports;
-- map.
-
-Trên mobile, modal chuyển sang gần toàn màn hình để bảo toàn khả năng cuộn.
-
-## 16. Quy tắc tốt khi thao tác
-
-1. Luôn kiểm tra tenant, vai trò và ngữ cảnh trước khi xử lý.
-2. Không dựa duy nhất vào output AI.
-3. Kiểm tra giá trị actual, target, effective date và source.
-4. Không chỉnh dữ liệu cũ; tạo bản cập nhật hoặc action theo quy trình.
-5. Gắn owner và due date cho hành động.
-6. Viết resolution summary khi Resolve.
-7. Không hủy hành động khi chưa xác nhận tác động.
-8. Không công khai tài liệu PII hoặc chưa duyệt.
-9. Dùng filters trước khi bulk action hoặc export.
-10. Dùng Audit Log để truy vết thay đổi quan trọng.
-
-## 17. Xử lý sự cố thường gặp
-
-| Tình huống | Cách xử lý |
+| Symptom | Recommended action |
 |---|---|
-| Không thấy menu | Kiểm tra vai trò, quyền view/manage và refresh trang |
-| Không mở được modal | Đóng modal đang mở, refresh hoặc đăng nhập lại |
-| Không tạo được action | Kiểm tra quyền executive-brief/manage và tiêu đề bắt buộc |
-| Resolve bị từ chối | Nhập resolution summary không để trống |
-| Không chuyển trạng thái | Kiểm tra luồng trạng thái hợp lệ |
-| Không tìm thấy tài liệu công khai | Kiểm tra public slug, tenant, trạng thái approved và effective date |
-| KPI hoặc báo cáo sai | Kiểm tra source snapshot, quality status và snapshot version |
-| Phiên đăng nhập hết hạn | Đăng nhập lại; không chia sẻ session_id |
-
-## 18. Checklist trước quyết định điều hành
-
-Trước khi phê duyệt hoặc gửi quyết định:
-
-- [ ] Kiểm tra người sở hữu dữ liệu.
-- [ ] Kiểm tra effective date và last update.
-- [ ] Kiểm tra dữ liệu nguồn hoặc citation.
-- [ ] Kiểm tra role/permission của người thao tác.
-- [ ] Kiểm tra risk và decision cần đưa ra.
-- [ ] Gán owner và due date.
-- [ ] Ghi resolution hoặc lý do hủy.
-- [ ] Kiểm tra Audit Log sau thay đổi quan trọng.
+| Menu item is missing | Check role, view/manage permission and sign-in session |
+| Modal does not open | Close the current modal, refresh or sign in again |
+| Action cannot be created | Check title and executive-brief manage permission |
+| Resolve is rejected | Enter a resolution summary |
+| Status cannot change | Check allowed status transition |
+| Public source is missing | Check slug, tenant, approval and effective date |
+| KPI looks wrong | Check source snapshot, quality status and snapshot version |
+| Job does not finish | Check work run, external run ID and Dagster logs |
+| Profile list is empty | Clear filters and check profile type/status |
+| Session expired | Sign in again; never share session IDs |
+| AI answer lacks evidence | Narrow source scope and provide project/time context |
+| Map does not load | Check address, coordinates and network access |
+| Scenario price looks unreliable | Use the scenario only as a simulation and verify valuation |
