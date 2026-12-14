@@ -21,6 +21,7 @@ SCHEMA_FILE="$PROJECT_ROOT/sql_scripts/leo360_schema.sql"
 CLEAR_DATA_FILE="$PROJECT_ROOT/sql_scripts/clear_all_data.sql"
 SEED_FILE="$PROJECT_ROOT/sql_scripts/sample_places.sql"
 REAL_ESTATE_SEED_FILE="$PROJECT_ROOT/data_seeding/real_estate_seed_all_tables.sql"
+APP_ROLE_SQL_FILE="$PROJECT_ROOT/sql_scripts/leo360_app_role.sql"
 PG_CONTAINER_NAME="${PG_CONTAINER_NAME:-pgsql18_vector}"
 
 usage() {
@@ -116,6 +117,46 @@ if [[ "$CLEAR_ALL" == true && ! -f "$CLEAR_DATA_FILE" ]]; then
   exit 1
 fi
 
+database_name_from_url() {
+  python - "$DATABASE_URL" <<'PY'
+from urllib.parse import parse_qs, unquote, urlsplit
+import sys
+
+url = urlsplit(sys.argv[1])
+if url.scheme not in {"postgres", "postgresql"}:
+    raise SystemExit("PGSQL_DB_URL must be a PostgreSQL URI.")
+
+database_name = unquote(url.path.lstrip("/"))
+if not database_name:
+    database_name = parse_qs(url.query).get("dbname", [""])[0]
+print(database_name)
+PY
+}
+
+URL_DATABASE_NAME=""
+if ! URL_DATABASE_NAME="$(database_name_from_url)"; then
+  echo "❌ Could not determine the database name from PGSQL_DB_URL." >&2
+  exit 1
+fi
+if [[ -n "$URL_DATABASE_NAME" && "$URL_DATABASE_NAME" != "$DATABASE_NAME" ]]; then
+  echo "❌ PGSQL_DB_NAME='$DATABASE_NAME' does not match the database in PGSQL_DB_URL ('$URL_DATABASE_NAME')." >&2
+  exit 1
+fi
+
+APP_ROLE_ENABLED=false
+if [[ "${LEOBOT_DEV_MODE:-false}" != "true" \
+      || -n "${LEOBOT_DB_APP_ROLE:-}" || -n "${LEOBOT_DB_APP_PASSWORD:-}" ]]; then
+  APP_ROLE_ENABLED=true
+  if [[ -z "${LEOBOT_DB_APP_ROLE:-}" || -z "${LEOBOT_DB_APP_PASSWORD:-}" ]]; then
+    echo "❌ LEOBOT_DB_APP_ROLE and LEOBOT_DB_APP_PASSWORD must both be configured." >&2
+    exit 1
+  fi
+  if [[ ! -f "$APP_ROLE_SQL_FILE" ]]; then
+    echo "❌ Application-role SQL file not found: $APP_ROLE_SQL_FILE" >&2
+    exit 1
+  fi
+fi
+
 admin_database_url() {
   python - "$DATABASE_URL" <<'PY'
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -139,22 +180,18 @@ if command -v docker >/dev/null 2>&1 \
 fi
 
 if [[ "$DROP_DB_AND_START_NEW" == true ]]; then
-  if command -v psql >/dev/null 2>&1; then
-    if ! command -v dropdb >/dev/null 2>&1 || ! command -v createdb >/dev/null 2>&1; then
-      echo "❌ dropdb and createdb are required for a host PostgreSQL reset." >&2
-      exit 1
-    fi
-    if ! ADMIN_DATABASE_URL="$(admin_database_url)"; then
-      echo "❌ Could not create an administrative PostgreSQL connection URL." >&2
-      exit 1
-    fi
-    if ! psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT 1" >/dev/null 2>&1; then
+  if command -v psql >/dev/null 2>&1 \
+    && command -v dropdb >/dev/null 2>&1 \
+    && command -v createdb >/dev/null 2>&1; then
+    if ADMIN_DATABASE_URL="$(admin_database_url)" \
+      && psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT 1" >/dev/null 2>&1; then
+      USE_HOST_PSQL=true
+    elif [[ "$DOCKER_AVAILABLE" != true ]]; then
       echo "❌ Cannot connect to the PostgreSQL maintenance database; refusing to reset another server." >&2
       exit 1
     fi
-    USE_HOST_PSQL=true
   elif [[ "$DOCKER_AVAILABLE" != true ]]; then
-    echo "❌ No host PostgreSQL tools or running Docker container found for the reset." >&2
+    echo "❌ dropdb and createdb, or a running PostgreSQL Docker container, are required for the reset." >&2
     exit 1
   fi
 elif [[ "$CLEAR_ALL" == true ]]; then
@@ -226,6 +263,19 @@ fi
 if [[ "$(run_query -Atc "SELECT to_regclass('public.legal_entities');")" != "legal_entities" ]]; then
   echo "❌ Canonical schema did not create public.legal_entities." >&2
   exit 1
+fi
+
+if [[ "$APP_ROLE_ENABLED" == true ]]; then
+  echo "🔐 Configuring application database role..."
+  if [[ "$USE_HOST_PSQL" == true ]]; then
+    psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v DBNAME="$DATABASE_NAME" -f "$APP_ROLE_SQL_FILE"
+  else
+    docker exec -i \
+      -e LEOBOT_DB_APP_ROLE \
+      -e LEOBOT_DB_APP_PASSWORD \
+      -u postgres "$PG_CONTAINER_NAME" \
+      psql -X -v ON_ERROR_STOP=1 -v DBNAME="$DATABASE_NAME" -d "$DATABASE_NAME" < "$APP_ROLE_SQL_FILE"
+  fi
 fi
 
 if [[ "$CLEAR_ALL" == true ]]; then

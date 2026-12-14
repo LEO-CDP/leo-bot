@@ -70,6 +70,7 @@
       const i18n = window.LeoDashboardI18n;
       const texts = i18n.texts;
       const valueTexts = i18n.valueTexts;
+      const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
 
       function storedLanguage() {
         try {
@@ -82,7 +83,11 @@
       }
 
       function t(key, params = {}) {
-        let text = texts[state.language]?.[key] || texts.en[key] || key;
+        let text = texts[state.language]?.[key]
+          || texts.en[key]
+          || valueTexts[state.language]?.[key]
+          || valueTexts.en[key]
+          || key;
         Object.entries(params).forEach(([name, value]) => {
           text = text.replace(`{${name}}`, String(value));
         });
@@ -90,6 +95,17 @@
       }
 
       const sessionId = document.body.dataset.sessionId;
+      window.LeoPublicShare = new window.LeoPublicShareController({
+        translate: t,
+        notify: (message, tone) => toast(message, tone),
+      });
+      const logoutCsrf = $("admin-logout-csrf");
+      const csrfMatch = document.cookie.match(
+        /(?:^|;\s*)leobot_admin_csrf=([^;]+)/
+      );
+      if (logoutCsrf) {
+        logoutCsrf.value = csrfMatch ? decodeURIComponent(csrfMatch[1]) : "";
+      }
       const apiBase = "/api/v1/tenant-knowledge";
       const initialView = new URLSearchParams(location.search).get("view") || "overview";
       const userRoles = (document.body.dataset.userRoles || "")
@@ -114,12 +130,16 @@
         }
       })();
       const state = {
+        userSubject: document.body.dataset.userSubject || "",
         view: initialView,
         page: 1,
         pageSize: 20,
         result: null,
         overview: null,
         knowledgeOverviewPromise: null,
+        executiveActions: [],
+        executiveBriefData: null,
+        managementActionFilter: "all",
         filters: {},
         quickFilters: {},
         users: [],
@@ -176,6 +196,209 @@
           userRoles.length ? document.body.dataset.activeRole : "CEO / Executive"
         )
       };
+      function localDateTimeValue(value) {
+        if (!value) return "";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "";
+        const pad = number => String(number).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      }
+
+      function openManagementActionModal(mode, kindOrAction = null) {
+        const modalElement = $("management-action-modal");
+        const editFields = $("management-action-edit-fields");
+        const resolutionFields = $("management-action-resolution-fields");
+        const submit = $("management-action-submit");
+        const actionId = $("management-action-id");
+        const titleInput = $("management-action-title");
+        const descriptionInput = $("management-action-description");
+        const ownerInput = $("management-action-owner");
+        const ownerUnitInput = $("management-action-owner-unit");
+        const priorityInput = $("management-action-priority");
+        const dueInput = $("management-action-due");
+        const resolutionInput = $("management-action-resolution");
+        const sourceKindInput = $("management-action-source-kind");
+        const action = typeof kindOrAction === "string"
+          ? null
+          : kindOrAction;
+
+        $("management-action-mode").value = mode;
+        actionId.value = action?.id || "";
+        resolutionInput.value = action?.resolution || "";
+        resolutionInput.required = mode === "resolved";
+        editFields.classList.toggle("d-none", mode === "resolved" || mode === "cancelled");
+        resolutionFields.classList.toggle("d-none", mode === "create" || mode === "edit");
+        sourceKindInput.value = action?.source_kind || (typeof kindOrAction === "string" ? kindOrAction : "executive-brief");
+
+        if (mode === "create") {
+          const isRisk = kindOrAction === "risk";
+          titleInput.value = isRisk
+            ? (state.language === "vi"
+              ? "Rà soát rủi ro chính từ bản tin điều hành"
+              : "Review key executive-brief risks")
+            : (state.language === "vi"
+              ? "Xử lý các quyết định cần đưa ra"
+              : "Resolve decisions required by the executive brief");
+          descriptionInput.value = isRisk ? t("keyRisks") : t("decisionsRequired");
+          ownerInput.value = state.userSubject;
+          ownerUnitInput.value = "Executive Office";
+          priorityInput.value = isRisk ? "high" : "medium";
+          dueInput.value = "";
+          $("management-action-modal-eyebrow").textContent = t("executiveBrief");
+          $("management-action-modal-title").textContent = t("createManagementAction");
+          submit.innerHTML = render("button-content", {
+            icon: "bi-plus-lg",
+            label: t("createManagementAction"),
+          });
+        } else if (mode === "edit" && action) {
+          titleInput.value = action.title || "";
+          descriptionInput.value = action.description || "";
+          ownerInput.value = action.owner_subject || "";
+          ownerUnitInput.value = action.owner_unit || "";
+          priorityInput.value = action.priority || "medium";
+          dueInput.value = localDateTimeValue(action.due_at);
+          $("management-action-modal-eyebrow").textContent = t("actions");
+          $("management-action-modal-title").textContent = t("editManagementAction");
+          submit.innerHTML = render("button-content", {
+            icon: "bi-check2",
+            label: t("managementActionSaved"),
+          });
+        } else if (mode === "resolved" || mode === "cancelled") {
+          $("management-action-modal-eyebrow").textContent = mode === "resolved"
+            ? t("resolveAction")
+            : t("cancelAction");
+          $("management-action-modal-title").textContent = mode === "resolved"
+            ? t("resolveManagementAction")
+            : t("cancelManagementAction");
+          $("management-action-resolution-title").textContent = action?.title || "";
+          $("management-action-resolution-copy").textContent = mode === "resolved"
+            ? t("resolutionSummary")
+            : t("cancelManagementAction");
+          submit.className = mode === "resolved"
+            ? "btn btn-success"
+            : "btn btn-outline-danger";
+          submit.innerHTML = render("button-content", {
+            icon: mode === "resolved" ? "bi-check2" : "bi-x-lg",
+            label: mode === "resolved" ? t("resolveAction") : t("cancelAction"),
+          });
+        }
+
+        if (mode === "create" || mode === "edit") {
+          submit.className = "btn btn-primary";
+        }
+        bootstrap.Modal.getOrCreateInstance(modalElement).show();
+        window.requestAnimationFrame(() => {
+          if (mode === "resolved" || mode === "cancelled") resolutionInput.focus();
+          else titleInput.focus();
+        });
+      }
+
+      async function submitManagementAction(event) {
+        event.preventDefault();
+        const mode = $("management-action-mode").value;
+        const actionId = $("management-action-id").value;
+        const resolutionInput = $("management-action-resolution");
+        const submit = $("management-action-submit");
+        submit.disabled = true;
+        try {
+          if (mode === "create") {
+            const dueValue = $("management-action-due").value;
+            await api(`${apiBase}/executive/management-actions`, {
+              method: "POST",
+              body: JSON.stringify({
+                title: $("management-action-title").value.trim(),
+                description: $("management-action-description").value.trim() || null,
+                owner_subject: $("management-action-owner").value.trim() || null,
+                owner_unit: $("management-action-owner-unit").value.trim() || null,
+                priority: $("management-action-priority").value,
+                due_at: dueValue ? new Date(dueValue).toISOString() : null,
+                source_ref: {
+                  kind: $("management-action-source-kind").value,
+                  source: "executive-brief",
+                },
+              }),
+            });
+            toast(t("actionCreated"));
+          } else if (mode === "edit") {
+            const dueValue = $("management-action-due").value;
+            const action = state.executiveActions.find(item => item.id === actionId);
+            await api(
+              `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
+              {
+                method: "PATCH",
+                body: JSON.stringify({
+                  status: action?.status || "open",
+                  title: $("management-action-title").value.trim(),
+                  description: $("management-action-description").value.trim() || null,
+                  owner_subject: $("management-action-owner").value.trim() || null,
+                  owner_unit: $("management-action-owner-unit").value.trim() || null,
+                  priority: $("management-action-priority").value,
+                  due_at: dueValue ? new Date(dueValue).toISOString() : null,
+                }),
+              }
+            );
+            toast(t("managementActionSaved"));
+          } else {
+            const resolution = resolutionInput.value.trim();
+            if (mode === "resolved" && !resolution) {
+              resolutionInput.focus();
+              return;
+            }
+            await api(
+              `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
+              {
+                method: "PATCH",
+                body: JSON.stringify({
+                  status: mode,
+                  resolution: resolution || null,
+                }),
+              }
+            );
+            toast(
+              mode === "resolved"
+                ? t("actionResolved")
+                : t("actionCancelled")
+            );
+          }
+          bootstrap.Modal.getOrCreateInstance($("management-action-modal")).hide();
+          await loadExecutiveWorkspace();
+        } catch (error) {
+          toast(error.message, "danger");
+        } finally {
+          submit.disabled = false;
+        }
+      }
+
+      async function changeManagementActionStatus(actionId, status) {
+        if (status === "resolved" || status === "cancelled") {
+          const action = state.executiveActions.find(item => item.id === actionId);
+          openManagementActionModal(status, action);
+          return;
+        }
+        try {
+          await api(
+            `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({status}),
+            }
+          );
+          toast(status === "in_progress" ? t("actionStarted") : t("managementActionSaved"));
+          await loadExecutiveWorkspace();
+        } catch (error) {
+          toast(error.message, "danger");
+        }
+      }
+
+      function setManagementActionFilter(filter) {
+        state.managementActionFilter = filter;
+        if (state.executiveBriefData) {
+          const content = $("executive-content");
+          content.innerHTML = renderExecutiveBrief(state.executiveBriefData);
+          bindExecutiveBriefActions(content);
+        }
+      }
+
       let listController;
       let customerProfilesController;
       let importContext = null;
@@ -204,7 +427,9 @@
       const privilegedRole = role =>
         ["Super Admin", "CEO / Executive"].includes(role);
       const canAccessView = (view) =>
-        effectivePermissions()[view]?.view ?? false;
+        view === "role-permissions"
+          ? ["Super Admin", "CEO / Executive"].includes(state.role)
+          : (effectivePermissions()[view]?.view ?? false);
       const canUseAgent = (agent) =>
         ({
           executive_overview: "overview",
@@ -235,9 +460,10 @@
           .includes(state.role);
       const canManageCustomerProfiles = () =>
         effectivePermissions()["customer-profiles"]?.manage === true;
+      const canManageScopedGrants = () =>
+        ["Super Admin", "CEO / Executive"].includes(state.role);
       const canManageCurrentView = () =>
         effectivePermissions()[state.view]?.manage === true;
-      const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom);
       const dashboardTemplates = new Map();
       const dashboardTemplate = (name) => {
         if (dashboardTemplates.has(name)) return dashboardTemplates.get(name);
@@ -292,6 +518,9 @@
         LeoAdminDom.all("[data-i18n]").forEach(element => {
           element.textContent = t(element.dataset.i18n);
         });
+        LeoAdminDom.all("[data-i18n-label]").forEach(element => {
+          element.label = t(element.dataset.i18nLabel);
+        });
         [
           ["data-i18n-aria-label", "aria-label"],
           ["data-i18n-placeholder", "placeholder"],
@@ -324,10 +553,37 @@
             !canAccessView(view)
           );
         });
+        LeoAdminDom.all("[data-sidebar-nav-group]").forEach(group => {
+          const menuItems = LeoAdminDom.all(
+            "[data-view-link], [data-view], [data-go-view]",
+            group
+          );
+          const hasVisibleItem = menuItems.some(
+            item => !item.classList.contains("d-none")
+          );
+          group.classList.toggle("d-none", !hasVisibleItem);
+          const label = group.previousElementSibling;
+          if (label?.hasAttribute("data-sidebar-label")) {
+            label.classList.toggle("d-none", !hasVisibleItem);
+          }
+        });
+        LeoAdminDom.all("[data-nav-toggle][aria-controls]").forEach(toggle => {
+          const children = LeoAdminDom.byId(toggle.getAttribute("aria-controls"));
+          if (!children) return;
+          const visibleItems = LeoAdminDom.all(
+            "[data-view-link], [data-view], [data-go-view]",
+            children
+          ).filter(item => !item.classList.contains("d-none"));
+          toggle.classList.toggle("d-none", visibleItems.length === 0);
+          if (visibleItems.length === 0) {
+            children.classList.add("is-collapsed");
+            toggle.setAttribute("aria-expanded", "false");
+          }
+        });
         LeoAdminDom.all("[data-current-user-role]").forEach(element => {
           element.textContent = state.role;
         });
-        const knowledgeChatAccess = canAccessView("knowledge-sources");
+        const knowledgeChatAccess = canAccessView("enterprise-chat");
         $("enterprise-source-toolbar").classList.toggle("d-none", !knowledgeChatAccess);
         $("enterprise-knowledge-summary-panel").classList.toggle("d-none", !knowledgeChatAccess);
         syncManagementControls();
@@ -336,6 +592,57 @@
           option.classList.toggle("is-active", active);
           option.setAttribute("aria-pressed", active ? "true" : "false");
         });
+        renderIdentityAccess();
+      }
+      function renderIdentityAccess() {
+        const identityRoleName = $("identity-role-name");
+        if (!identityRoleName && !$("identity-role-select")) return;
+        const preset = rolePermissionPreset(state.role);
+        const viewModules = permissionEntities.filter(
+          ([entity]) => preset[entity]?.view
+        );
+        const manageModules = permissionEntities.filter(
+          ([entity]) => preset[entity]?.manage
+        );
+        if (identityRoleName) identityRoleName.textContent = state.role;
+        replaceSelectOptions(
+          $("identity-role-select"),
+          userRoles.map(role => ({value: role, label: role}))
+        );
+        $("identity-role-select").value = state.role;
+        $("identity-role-description").textContent =
+          dashboardConfig.roleDescriptions[state.role] || "";
+        $("identity-view-count").textContent = viewModules.length;
+        $("identity-manage-count").textContent = manageModules.length;
+        const renderChips = (target, modules, emptyMessage = null) => {
+          target.replaceChildren();
+          if (!modules.length && emptyMessage) {
+            const empty = document.createElement("span");
+            empty.className = "identity-capability-empty";
+            empty.textContent = emptyMessage;
+            target.append(empty);
+            return;
+          }
+          modules.forEach(([, labelKey, icon]) => {
+            const chip = document.createElement("span");
+            chip.className = "identity-capability-chip";
+            const symbol = document.createElement("i");
+            symbol.className = `bi ${icon}`;
+            symbol.setAttribute("aria-hidden", "true");
+            chip.append(symbol, document.createTextNode(t(labelKey)));
+            target.append(chip);
+          });
+        };
+        renderChips($("identity-view-capabilities"), viewModules);
+        renderChips(
+          $("identity-manage-capabilities"),
+          manageModules,
+          t("noManageCapabilities")
+        );
+        $("identity-open-role-permissions").classList.toggle(
+          "d-none",
+          !canAccessView("role-permissions")
+        );
       }
       function setRole(role) {
         if (!userRoles.includes(role)) return;
@@ -390,8 +697,15 @@
       }
       const appendSession = (url) => {
         const parsed = new URL(url, location.origin);
-        if (sessionId && sessionId !== "development") parsed.searchParams.set("sid", sessionId);
+        if (document.body.dataset.development === "true" && sessionId
+            && sessionId !== "development") parsed.searchParams.set("sid", sessionId);
         return parsed.pathname + parsed.search;
+      };
+      const csrfToken = () => {
+        const match = document.cookie.match(
+          /(?:^|;\s*)leobot_admin_csrf=([^;]+)/
+        );
+        return match ? decodeURIComponent(match[1]) : "";
       };
       async function api(path, options = {}) {
         const response = await fetch(appendSession(path), {
@@ -400,6 +714,9 @@
           headers: {
             "Accept": "application/json",
             "X-Dashboard-Role": state.role,
+            ...(["POST", "PUT", "PATCH", "DELETE"].includes(
+              String(options.method || "GET").toUpperCase()
+            ) ? {"X-CSRF-Token": csrfToken()} : {}),
             ...(options.body && !(options.body instanceof FormData)
               ? {"Content-Type":"application/json"} : {}),
             ...(options.headers || {})
@@ -435,7 +752,8 @@
         translate: t,
         escapeHtml,
         humanize,
-        canAccess: () => canAccessView("knowledge-sources"),
+        canAccess: () => canAccessView("enterprise-chat"),
+        canManage: () => canAccessView("knowledge-sources"),
       });
       const enterpriseSourceSubtitle = source => enterpriseSources.subtitle(source);
       const renderEnterpriseSourceSelection = () => enterpriseSources.renderSelection();
@@ -506,6 +824,24 @@
               ...group,
               title: state.language === "vi" ? group.title_vi : group.title,
               questions,
+              questionCount: questions.length,
+              questionCountLabel: t("executiveQuestionCount", {
+                count: questions.length,
+              }),
+              permissionLabel: group.permission?.scope === "tenant"
+                ? t("organizationScope")
+                : t("scopedPermission"),
+              permissionIcon: group.permission?.scope === "tenant"
+                ? "bi-buildings"
+                : "bi-shield-check",
+              permissionClass: group.permission?.scope === "tenant"
+                ? "is-tenant"
+                : "is-scoped",
+              permissionTitle: t(
+                group.permission?.scope === "tenant"
+                  ? "organizationScopeHint"
+                  : "scopedPermissionHint"
+              ),
               pinned: questions.some(question => question.pinned),
               open: expanded.has(group.domain)
                 || group.priority === 1
@@ -522,7 +858,12 @@
         );
         $("enterprise-question-role-order").textContent = t(
           "questionsPrioritizedFor",
-          {role: state.role}
+          {
+            role: state.role,
+            count: groups.reduce(
+              (total, group) => total + group.questions.length, 0
+            ),
+          }
         );
         bindExecutiveQuestionActions();
       }
@@ -619,6 +960,332 @@
         } catch (error) {
           status.textContent = t("userManagementFailed", {message: error.message});
           showError(status.textContent);
+        }
+      }
+      function userInitials(user) {
+        return (user?.display_name || "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(-2)
+          .map(part => part[0])
+          .join("")
+          .toUpperCase() || "—";
+      }
+      function replaceSelectOptions(select, options) {
+        select.replaceChildren();
+        options.forEach(option => {
+          const element = document.createElement("option");
+          element.value = option.value;
+          element.textContent = option.label;
+          if (option.disabled) element.disabled = true;
+          select.append(element);
+        });
+      }
+      function roleGroupIcon(role) {
+        return {
+          "Super Admin": "bi-stars",
+          "CEO / Executive": "bi-person-workspace",
+          "Business Director": "bi-briefcase",
+          Sales: "bi-graph-up-arrow",
+          "PR, Branding & Marketing": "bi-megaphone",
+          HR: "bi-people",
+          "IT & Security": "bi-shield-lock",
+          Finance: "bi-cash-stack",
+          Accounting: "bi-calculator",
+          "Legal & Compliance": "bi-balance-scale",
+          "Office Administration": "bi-building",
+          "Business Partner": "bi-diagram-2",
+        }[role] || "bi-people";
+      }
+      function selectedRoleGroups() {
+        return dashboardConfig.roleOrder.filter(role =>
+          !privilegedRole(role) || canManageScopedGrants()
+        );
+      }
+      async function loadRolePermissions() {
+        clearError();
+        try {
+          const [users, grants] = await Promise.all([
+            api("/api/v1/dashboard-users"),
+            api(`${apiBase}/access-grants`),
+          ]);
+          state.users = users;
+          state.accessGrants = grants;
+          state.rolePermissionRole ||= selectedRoleGroups().includes(state.role)
+            ? state.role
+            : selectedRoleGroups()[0];
+          renderRolePermissions();
+          await loadAccessScopeOptions();
+        } catch (error) {
+          showError(error.message);
+        }
+      }
+      function renderRolePermissions() {
+        const roles = selectedRoleGroups();
+        const activeRole = state.rolePermissionRole;
+        const roleUsers = state.users.filter(user => user.role === activeRole);
+        $("role-permissions-role-count").textContent = roles.length;
+        $("role-permissions-user-count").textContent = state.users.length;
+        $("role-permissions-grant-count").textContent = state.accessGrants
+          .filter(grant => !grant.revoked_at)
+          .length;
+        $("role-groups-list").innerHTML = render("role-group-card", {
+          groups: roles.map((role, index) => ({
+            role,
+            description: dashboardConfig.roleDescriptions[role] || "",
+            memberCount: state.users.filter(user => user.role === role).length,
+            icon: roleGroupIcon(role),
+            toneClass: `role-group-tone-${index % 4}`,
+            active: role === activeRole,
+            activeClass: role === activeRole ? "is-active" : "",
+          })),
+        });
+        LeoAdminDom.all("[data-role-group]", $("role-groups-list"))
+          .forEach(button => button.addEventListener("click", () => {
+            state.rolePermissionRole = button.dataset.roleGroup;
+            renderRolePermissions();
+            $("access-grant-role").value = state.rolePermissionRole;
+          }));
+        $("selected-role-title").textContent = activeRole || "";
+        $("selected-role-description").textContent =
+          dashboardConfig.roleDescriptions[activeRole] || "";
+        $("selected-role-member-count").textContent = t("groupMemberCount", {
+          count: roleUsers.length,
+        });
+        $("selected-role-members").innerHTML = render("role-member-chips", {
+          members: roleUsers.map(user => ({
+            initials: userInitials(user),
+            displayName: user.display_name,
+            username: user.username,
+          })),
+          emptyLabel: t("noRoleMembers"),
+        });
+        const preset = rolePermissionPreset(activeRole);
+        $("selected-role-permissions").innerHTML = render(
+          "role-permission-rows",
+          {
+            permissions: permissionEntities.map(([entity, labelKey, icon]) => {
+              const permission = preset[entity];
+              return {
+                label: t(labelKey),
+                icon,
+                summary: permission.view
+                  ? (permission.manage
+                    ? t("viewAndManageInherited")
+                    : t("viewInherited"))
+                  : t("noInheritedAccess"),
+                view: permission.view,
+                manage: permission.manage,
+                viewLabel: t(permission.view ? "viewGranted" : "viewDenied"),
+                manageLabel: t(permission.manage ? "manageGranted" : "manageDenied"),
+                viewIcon: permission.view ? "bi-check-circle-fill" : "bi-dash-circle",
+                manageIcon: permission.manage ? "bi-check-circle-fill" : "bi-dash-circle",
+              };
+            }),
+          }
+        );
+        replaceSelectOptions(
+          $("access-grant-role"),
+          roles.map(role => ({value: role, label: role}))
+        );
+        $("access-grant-role").value = activeRole;
+        replaceSelectOptions(
+          $("access-grant-user"),
+          state.users.map(user => ({
+            value: user.subject,
+            label: `${user.display_name} · ${user.role}`,
+          }))
+        );
+        renderAccessGrantRows();
+      }
+      function renderAccessGrantRows() {
+        const grantOptions = state.accessScopeLabels || {};
+        $("access-grants-body").innerHTML = render("access-grant-rows", {
+          grants: state.accessGrants.map(grant => {
+            const isRole = grant.principal_type === "role"
+              || grant.principal_subject.startsWith("role:");
+            const role = grant.role || grant.principal_subject.replace(/^role:/, "");
+            const user = state.users.find(item =>
+              item.subject === grant.principal_subject
+            );
+            const resourceKey = grant.resource_id
+              || grant.resource_key
+              || grant.project_id
+              || grant.legal_entity_code;
+            const scopeLabel = grantOptions[
+              `${grant.resource_type}:${resourceKey}`
+            ];
+            return {
+              id: grant.id,
+              principal: isRole ? role : (user?.display_name || grant.principal_subject),
+              principalHint: isRole ? t("roleGroupAllMembers") : (user?.role || t("specificUser")),
+              principalIcon: isRole ? "bi-people-fill" : "bi-person-fill",
+              principalTone: isRole ? "is-role" : "is-user",
+              scope: scopeLabel || [
+                humanize(grant.resource_type),
+                resourceKey ? String(resourceKey) : t("entireOrganization"),
+              ].filter(Boolean).join(" · "),
+              permissions: (grant.permissions || []).map(humanize).join(", "),
+              expiry: grant.revoked_at
+                ? `${t("revoked")} ${formatDate(grant.revoked_at)}`
+                : grant.valid_until
+                  ? formatDate(grant.valid_until)
+                  : t("noExpiry"),
+              revoked: Boolean(grant.revoked_at),
+            };
+          }),
+        });
+        LeoAdminDom.all("[data-revoke-grant]", $("access-grants-body"))
+          .forEach(button => button.addEventListener("click", () =>
+            revokeAccessGrant(button.dataset.revokeGrant)
+          ));
+      }
+      async function loadAccessScopeOptions() {
+        const type = $("access-grant-resource-type").value;
+        const select = $("access-grant-scope");
+        const manual = $("access-grant-scope-manual");
+        state.accessScopeLabels ||= {};
+        if (type === "tenant") {
+          select.disabled = true;
+          manual.classList.add("d-none");
+          replaceSelectOptions(select, [{
+            value: "",
+            label: t("entireOrganization"),
+          }]);
+          return;
+        }
+        const config = {
+          project: ["projects", item => item.id, item => item.name || item.project_code],
+          legal_entity: ["legal-entities", item => item.legal_entity_code, item => item.legal_name],
+          unit: ["units", item => item.id, item => item.unit_code],
+          opportunity: ["opportunities", item => item.id, item => item.name || item.opportunity_code],
+          business_metric: ["metrics", item => item.id, item => item.name || item.metric_code],
+          knowledge_source: ["knowledge-sources", item => item.id, item => item.name],
+          customer_profile: ["customer-profiles", item => item.cdp_profile_id, item => item.full_name || item.cdp_profile_id],
+          survey: ["surveys", item => item.id, item => item.name || item.code],
+        }[type];
+        select.disabled = false;
+        replaceSelectOptions(select, [{
+          value: "",
+          label: t("loadingOptions"),
+        }]);
+        manual.classList.add("d-none");
+        if (!config) return;
+        try {
+          const [resource, valueOf, labelOf] = config;
+          const endpoint = ["customer-profiles", "surveys"].includes(resource)
+            ? `${apiBase}/${resource}?page_size=100`
+            : `${apiBase}/resources/${resource}?page_size=100`;
+          const result = await api(endpoint);
+          const items = result.items || [];
+          replaceSelectOptions(select, [
+            {value: "", label: t("selectResource")},
+            ...items.map(item => {
+              const value = String(valueOf(item) || "");
+              const label = String(labelOf(item) || value);
+              state.accessScopeLabels[`${type}:${value}`] = label;
+              return {value, label};
+            }),
+          ]);
+          select.classList.remove("d-none");
+          manual.classList.add("d-none");
+          renderAccessGrantRows();
+        } catch (error) {
+          select.classList.add("d-none");
+          manual.classList.remove("d-none");
+          manual.placeholder = t("manualResourceIdHint", {message: error.message});
+        }
+      }
+      function syncAccessGrantTarget() {
+        const type = LeoAdminDom.one(
+          'input[name="access-grant-principal-type"]:checked'
+        )?.value || "role";
+        $("access-grant-role-wrap").classList.toggle("d-none", type !== "role");
+        $("access-grant-user-wrap").classList.toggle("d-none", type !== "user");
+      }
+      function setAccessGrantForm(open) {
+        $("role-permission-grant-form-wrap").classList.toggle("d-none", !open);
+        $("role-permission-new-grant").setAttribute(
+          "aria-expanded", open ? "true" : "false"
+        );
+        if (open) $("access-grant-role").value = state.rolePermissionRole;
+      }
+      async function saveAccessGrant(event) {
+        event.preventDefault();
+        const permissions = LeoAdminDom.all(
+          "[data-access-grant-permission]",
+          $("access-grant-form")
+        ).filter(input => input.checked).map(input =>
+          input.dataset.accessGrantPermission
+        );
+        const principalType = LeoAdminDom.one(
+          'input[name="access-grant-principal-type"]:checked'
+        )?.value || "role";
+        const selectedUser = state.users.find(user =>
+          user.subject === $("access-grant-user").value
+        );
+        const resourceType = $("access-grant-resource-type").value;
+        const scope = resourceType === "tenant"
+          ? null
+          : ($("access-grant-scope").classList.contains("d-none")
+            ? $("access-grant-scope-manual").value.trim()
+            : $("access-grant-scope").value);
+        if (resourceType !== "tenant" && !scope) {
+          showError(t("resourceScopeRequired"));
+          return;
+        }
+        const expiresValue = $("access-grant-valid-until").value;
+        $("access-grant-save").disabled = true;
+        try {
+          const payload = {
+            principal_type: principalType,
+            principal_subject: principalType === "user"
+              ? selectedUser?.subject
+              : null,
+            resource_type: resourceType,
+            role: principalType === "role"
+              ? $("access-grant-role").value
+              : (selectedUser?.role || state.rolePermissionRole),
+            permissions,
+            valid_until: expiresValue
+              ? new Date(expiresValue).toISOString()
+              : null,
+          };
+          if (resourceType === "project") {
+            payload.project_id = scope;
+            payload.resource_id = scope;
+          } else if (resourceType === "legal_entity") {
+            payload.legal_entity_code = scope;
+          } else if (resourceType === "customer_profile") {
+            payload.resource_key = scope;
+          } else if (resourceType !== "tenant") {
+            payload.resource_id = scope;
+          }
+          await api(`${apiBase}/access-grants`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          $("access-grant-form").reset();
+          syncAccessGrantTarget();
+          setAccessGrantForm(false);
+          await loadRolePermissions();
+          toast(t("resourceAccessGranted"));
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          $("access-grant-save").disabled = false;
+        }
+      }
+      async function revokeAccessGrant(grantId) {
+        try {
+          await api(
+            `${apiBase}/access-grants/${encodeURIComponent(grantId)}`,
+            {method: "DELETE"}
+          );
+          await loadRolePermissions();
+          toast(t("resourceAccessRevoked"));
+        } catch (error) {
+          showError(error.message);
         }
       }
       function collectDashboardPermissions() {
@@ -752,21 +1419,24 @@
       function chip(value, tone) {
         const icon = statusIcon(value);
         return render("status-chip", {
-          tone: tone || "text-bg-light",
+          tone: tone || statusTone(value),
           icon,
           label: humanize(value),
         });
       }
       function statusIcon(value) {
         if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "bi-check-circle-fill";
-        if (["pending","pending_review","processing","queued","screening","under_review","hold"].includes(value)) return "bi-hourglass-split";
-        if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "bi-exclamation-circle-fill";
+        if (["pending","pending_review","processing","queued","screening","under_review","hold","needs_input","partially_verified","stale"].includes(value)) return "bi-hourglass-split";
+        if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "bi-x-circle-fill";
+        if (["ready_for_review","review","new"].includes(value)) return "bi-eye";
+        if (["converted","won"].includes(value)) return "bi-trophy-fill";
         return "bi-circle";
       }
       function statusTone(value) {
         if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "green";
-        if (["pending","pending_review","processing","queued","screening","under_review","hold"].includes(value)) return "amber";
+        if (["pending","pending_review","processing","queued","screening","under_review","hold","needs_input","partially_verified","stale"].includes(value)) return "amber";
         if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "red";
+        if (["ready_for_review","review","converted","won"].includes(value)) return "blue";
         return "blue";
       }
 
@@ -1355,10 +2025,11 @@
           });
           const options = key === "unit_type"
             ? render("select-optgroups", {groups: [
-                ["residentialUnits", ["apartment", "studio", "serviced_apartment", "duplex", "penthouse", "condotel", "townhouse", "semi_detached_house", "villa", "shophouse"]],
-                ["commercialUnits", ["office", "retail_space", "restaurant"]],
-                ["hospitalityIndustrialUnits", ["hotel_room", "warehouse", "factory"]],
-                ["landUnits", ["land_plot"]],
+                ["residentialUnits", ["house", "single_family_home", "apartment", "condominium", "studio", "loft", "co_living", "serviced_apartment", "duplex", "penthouse", "condotel", "townhouse", "semi_detached_house", "villa", "bungalow", "cottage", "cabin", "mobile_home", "shophouse"]],
+                ["commercialUnits", ["mixed_use_building", "office", "coworking_space", "retail_space", "shopping_center", "restaurant", "medical_office", "clinic"]],
+                ["hospitalityUnits", ["hotel_room", "resort_villa"]],
+                ["industrialUnits", ["warehouse", "factory", "logistics_center", "flex_space", "data_center"]],
+                ["landUnits", ["land_plot", "residential_land", "commercial_land", "agricultural_land", "farm", "development_site", "parking_space"]],
               ].map(([groupKey, groupChoices]) => ({
                 label: t(groupKey),
                 options: renderChoice(groupChoices.filter(choice => choices.includes(choice))),
@@ -1452,6 +2123,7 @@
         return render("form-field", {
           columnClass: fullWidth ? "col-12" : "col-md-6",
           id,
+          name: key,
           label,
           required,
           control,
@@ -1461,7 +2133,7 @@
               ? t("orientationHint")
               : ["latitude", "longitude"].includes(key)
                 ? t("coordinatesHint")
-                : key === "address" && view === "opportunities"
+                : key === "address" && ["opportunities", "projects", "units"].includes(view)
                   ? t("mapAddressHint")
                   : "",
         });
@@ -1567,7 +2239,275 @@
           return {titleKey, icon, fields: sectionFields, collapsible: Boolean(collapsible)};
         }).filter(section => section.fields.length);
       }
-      function renderRecordEditorSections(view, fields, record, relationOptions) {
+      function bindUnitTypeLayout(form) {
+        if (state.view !== "units" || !form) return;
+        const unitType = form.elements?.namedItem("unit_type");
+        if (!unitType) return;
+        const standaloneTypes = new Set([
+          "house",
+          "single_family_home",
+          "townhouse",
+          "semi_detached_house",
+          "villa",
+          "bungalow",
+          "cottage",
+          "cabin",
+          "mobile_home",
+          "shophouse",
+          "resort_villa",
+        ]);
+        const residentialTypes = new Set([
+          "house",
+          "single_family_home",
+          "apartment",
+          "condominium",
+          "studio",
+          "loft",
+          "co_living",
+          "serviced_apartment",
+          "duplex",
+          "penthouse",
+          "condotel",
+          "townhouse",
+          "semi_detached_house",
+          "villa",
+          "bungalow",
+          "cottage",
+          "cabin",
+          "mobile_home",
+          "shophouse",
+          "resort_villa",
+        ]);
+        const hospitalityTypes = new Set(["hotel_room"]);
+        const landTypes = new Set([
+          "land_plot",
+          "residential_land",
+          "commercial_land",
+          "agricultural_land",
+          "farm",
+          "development_site",
+        ]);
+        const fieldWrapper = key => LeoAdminDom.one(
+          `[data-record-field-name="${key}"]`,
+          form
+        );
+        const setFieldActive = (key, active) => {
+          const control = form.elements?.namedItem(key);
+          const wrapper = fieldWrapper(key);
+          if (control) {
+            control.disabled = !active;
+            control.dataset.unitTypeInactive = active ? "false" : "true";
+          }
+          if (wrapper) {
+            wrapper.classList.toggle("d-none", !active);
+          }
+        };
+        const sync = () => {
+          const hasType = Boolean(unitType.value);
+          const land = landTypes.has(unitType.value);
+          const standalone = standaloneTypes.has(unitType.value) || land;
+          const residential = residentialTypes.has(unitType.value);
+          const hospitality = hospitalityTypes.has(unitType.value);
+          setFieldActive("block_code", !hasType || !standalone);
+          setFieldActive("floor_number", !hasType || !standalone);
+          setFieldActive("bedroom_count", !hasType || residential);
+          setFieldActive(
+            "bathroom_count",
+            !hasType || residential || hospitality
+          );
+          setFieldActive("orientation", !hasType || !land);
+          setFieldActive("view_description", !hasType || !land);
+          fieldWrapper("project_id")?.classList.toggle(
+            "col-12",
+            standalone
+          );
+          fieldWrapper("project_id")?.classList.toggle(
+            "col-md-6",
+            !standalone
+          );
+          fieldWrapper("unit_type")?.classList.add("record-unit-type-field");
+          const hint = LeoAdminDom.one(
+            '[data-record-field-name="unit_type"] .form-text',
+            form
+          );
+          if (hint) {
+            hint.textContent = !hasType
+              ? t("unitTypeHint")
+              : land
+              ? t("unitTypeLandHint")
+              : standalone
+                ? t("unitTypeStandaloneHint")
+                : residential
+                  ? t("unitTypeResidentialHint")
+                  : hospitality
+                    ? t("unitTypeHospitalityHint")
+                    : t("unitTypeCommercialHint");
+          }
+        };
+        unitType.addEventListener("change", sync);
+        sync();
+      }
+      function realEstateEditorTab(titleKey, introKey, icon, body) {
+        return render("record-editor-tab-card", {
+          title: t(titleKey),
+          intro: t(introKey),
+          icon,
+          body,
+        });
+      }
+      function renderRecordEditorSections(view, fields, record, relationOptions, imageUploader = "") {
+        if (view === "projects") {
+          const renderFields = names => render("record-field-row", {
+            fields: names.map(name => fields.find(field => field[0] === name))
+              .filter(Boolean)
+              .map(field => {
+                const value = field[0] === "attributes"
+                  ? attributesWithoutImage(record?.attributes)
+                  : record?.[field[0]];
+                return renderRecordFormField(view, field, value, relationOptions);
+              })
+              .join(""),
+          });
+          return detailTabs([
+            {
+              label: t("projectBasics"),
+              icon: "bi-building",
+              content: realEstateEditorTab(
+                "projectBasics",
+                "projectBasicsIntro",
+                "bi-building",
+                renderFields(["project_code", "name", "legal_entity_code", "project_type"])
+              ),
+            },
+            {
+              label: t("projectLifecycle"),
+              icon: "bi-signpost-split",
+              content: realEstateEditorTab(
+                "projectLifecycle",
+                "projectLifecycleIntro",
+                "bi-signpost-split",
+                renderFields(["status", "sales_approval_status", "published_at"])
+              ),
+            },
+            {
+              label: t("locationMap"),
+              icon: "bi-geo-alt",
+              content: realEstateEditorTab(
+                "locationMap",
+                "locationMapIntro",
+                "bi-geo-alt",
+                renderFields(["address", "district", "city", "region_id", "latitude", "longitude"])
+                  + renderOpportunityMap(record, true)
+              ),
+            },
+            {
+              label: t("projectStory"),
+              icon: "bi-card-text",
+              content: realEstateEditorTab(
+                "projectStory",
+                "projectStoryIntro",
+                "bi-card-text",
+                renderFields(["description"])
+              ),
+            },
+            {
+              label: t("optionalMedia"),
+              icon: "bi-images",
+              content: realEstateEditorTab(
+                "optionalMedia",
+                "optionalMediaIntro",
+                "bi-images",
+                imageUploader
+              ),
+            },
+            {
+              label: t("dataLineage"),
+              icon: "bi-diagram-3",
+              content: realEstateEditorTab(
+                "dataLineage",
+                "dataLineageIntro",
+                "bi-diagram-3",
+                renderFields(["source_system", "source_record_id", "source_updated_at", "attributes"])
+              ),
+            },
+          ]);
+        }
+        if (view === "units") {
+          const renderFields = names => render("record-field-row", {
+            fields: names.map(name => fields.find(field => field[0] === name))
+              .filter(Boolean)
+              .map(field => {
+                const value = field[0] === "attributes"
+                  ? attributesWithoutImage(record?.attributes)
+                  : record?.[field[0]];
+                return renderRecordFormField(view, field, value, relationOptions);
+              })
+              .join(""),
+          });
+          return detailTabs([
+            {
+              label: t("unitBasics"),
+              icon: "bi-box-seam",
+              content: realEstateEditorTab(
+                "unitBasics",
+                "unitBasicsIntro",
+                "bi-box-seam",
+                renderFields(["unit_code", "unit_type", "project_id", "block_code", "floor_number"])
+              ),
+            },
+            {
+              label: t("propertyDetails"),
+              icon: "bi-house-check",
+              content: realEstateEditorTab(
+                "propertyDetails",
+                "propertyDetailsIntro",
+                "bi-house-check",
+                renderFields(["bedroom_count", "bathroom_count", "net_area_m2", "gross_area_m2", "orientation", "view_description"])
+              ),
+            },
+            {
+              label: t("locationMap"),
+              icon: "bi-geo-alt",
+              content: realEstateEditorTab(
+                "locationMap",
+                "locationMapIntro",
+                "bi-geo-alt",
+                renderFields(["address", "district", "city", "latitude", "longitude"])
+                  + renderOpportunityMap(record, true)
+              ),
+            },
+            {
+              label: t("pricingAvailability"),
+              icon: "bi-cash-coin",
+              content: realEstateEditorTab(
+                "pricingAvailability",
+                "pricingAvailabilityIntro",
+                "bi-cash-coin",
+                renderFields(["list_price", "currency", "price_version", "inventory_status", "status_as_of", "is_public"])
+              ),
+            },
+            {
+              label: t("optionalMedia"),
+              icon: "bi-images",
+              content: realEstateEditorTab(
+                "optionalMedia",
+                "optionalMediaIntro",
+                "bi-images",
+                imageUploader
+              ),
+            },
+            {
+              label: t("dataLineage"),
+              icon: "bi-diagram-3",
+              content: realEstateEditorTab(
+                "dataLineage",
+                "dataLineageIntro",
+                "bi-diagram-3",
+                renderFields(["source_system", "source_record_id", "source_updated_at", "attributes"])
+              ),
+            },
+          ]);
+        }
         if (view === "metrics") {
           const renderFields = names => render("record-field-row", {
             fields: names
@@ -1771,7 +2711,7 @@
         });
       }
       function bindOpportunityMapPreview(form) {
-        if (state.view !== "opportunities" || !form) return;
+        if (!["opportunities", "projects", "units"].includes(state.view) || !form) return;
         const latitude = form.elements?.namedItem("latitude");
         const longitude = form.elements?.namedItem("longitude");
         const address = form.elements?.namedItem("address");
@@ -1982,7 +2922,12 @@
         const payload = {};
         fields.forEach(([key, , type]) => {
           const control = form.elements.namedItem(key);
-          if (!control || control.disabled) return;
+          if (!control) return;
+          if (control.dataset.unitTypeInactive === "true") {
+            payload[key] = null;
+            return;
+          }
+          if (control.disabled) return;
           if (type === "boolean") {
             payload[key] = Boolean(control.checked);
             return;
@@ -2027,7 +2972,11 @@
         const view = state.view;
         const config = managementConfig[view];
         if (!config || !canManageCurrentView()) return;
-        $("record-modal").classList.toggle("unit-inventory-modal", view === "units");
+        $("record-modal").classList.remove("opportunity-analysis-modal");
+        $("record-modal").classList.toggle(
+          "real-estate-record-modal",
+          ["projects", "units"].includes(view)
+        );
         state.recordDetail = record;
         state.recordEditorMode = record ? "edit" : "create";
         const title = record
@@ -2055,8 +3004,16 @@
             icon: moduleConfig[view].icon,
             title,
             hint: t("requiredFieldsHint"),
-            imageUploader: renderRecordImageUploader(view, record),
-            sections: renderRecordEditorSections(view, config.fields, record, relationOptions),
+            imageUploader: ["projects", "units"].includes(view)
+              ? ""
+              : renderRecordImageUploader(view, record),
+            sections: renderRecordEditorSections(
+              view,
+              config.fields,
+              record,
+              relationOptions,
+              renderRecordImageUploader(view, record)
+            ),
             version: ["units", "metrics"].includes(view) && record ? record.version ?? 1 : "",
           });
           $("record-modal-actions").innerHTML = render("record-editor-actions", {
@@ -2066,6 +3023,7 @@
           $("record-editor-form").addEventListener("submit", saveRecordEditor);
           bindMetricAggregationBuilder($("record-editor-form"));
           bindOpportunityMapPreview($("record-editor-form"));
+          bindUnitTypeLayout($("record-editor-form"));
           await bindRecordImageUploader(view);
           $("record-editor-cancel").addEventListener("click", () => {
             if (record) openRecord(record);
@@ -2215,8 +3173,31 @@
           })),
         });
       }
+      let knowledgeUploadMaxProgress = 0;
+      const knowledgeUploadDisabledState = new Map();
+      function freezeKnowledgeUploadForm() {
+        const form = $("knowledge-source-upload-form");
+        knowledgeUploadDisabledState.clear();
+        Array.from(form.elements).forEach(element => {
+          knowledgeUploadDisabledState.set(element, element.disabled);
+          element.disabled = true;
+        });
+        form.classList.add("is-processing");
+        form.setAttribute("aria-busy", "true");
+      }
+      function restoreKnowledgeUploadForm() {
+        const form = $("knowledge-source-upload-form");
+        knowledgeUploadDisabledState.forEach((wasDisabled, element) => {
+          element.disabled = wasDisabled;
+        });
+        knowledgeUploadDisabledState.clear();
+        form.classList.remove("is-processing");
+        form.removeAttribute("aria-busy");
+      }
       async function openKnowledgeSourceUpload() {
         if (!canManageKnowledge()) return;
+        knowledgeUploadMaxProgress = 0;
+        restoreKnowledgeUploadForm();
         $("knowledge-source-upload-form").reset();
         $("knowledge-source-upload-name").value = "";
         $("knowledge-source-upload-metadata").value = "{}";
@@ -2271,13 +3252,19 @@
         $("knowledge-source-upload-name").focus();
       }
       function updateKnowledgeUploadProgress(percent, step, title) {
-        const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+        const requestedPercent = Math.max(0, Math.min(100, Math.round(percent)));
+        if (requestedPercent < knowledgeUploadMaxProgress) {
+          return knowledgeUploadMaxProgress;
+        }
+        const safePercent = requestedPercent;
+        knowledgeUploadMaxProgress = safePercent;
         $("knowledge-upload-progress-panel").classList.remove("d-none");
         $("knowledge-upload-progress-title").textContent = title;
         $("knowledge-upload-progress-percent").textContent = `${safePercent}%`;
         const bar = $("knowledge-upload-progress-bar");
         const progressClass = `knowledge-upload-progress-${Math.floor(safePercent / 10) * 10}`;
         bar.className = `progress-bar progress-bar-striped progress-bar-animated ${progressClass}`;
+        bar.style.width = `${safePercent}%`;
         bar.parentElement.setAttribute("aria-valuenow", String(safePercent));
         const steps = ["upload", "extract", "embed", "index"];
         const activeIndex = Math.max(0, steps.indexOf(step));
@@ -2286,6 +3273,7 @@
           element.classList.toggle("is-active", safePercent < 100 && index === activeIndex);
           element.classList.toggle("is-complete", safePercent >= 100 || index < activeIndex);
         });
+        return safePercent;
       }
       function resetKnowledgeUploadAction() {
         const button = $("knowledge-source-upload-submit");
@@ -2302,6 +3290,8 @@
         $("knowledge-source-upload-close").disabled = false;
       }
       function setKnowledgeUploadProcessing() {
+        knowledgeUploadMaxProgress = 0;
+        freezeKnowledgeUploadForm();
         const button = $("knowledge-source-upload-submit");
         button.disabled = true;
         button.type = "submit";
@@ -2309,7 +3299,8 @@
         $("knowledge-source-upload-cancel").hidden = true;
         $("knowledge-source-upload-close").disabled = true;
       }
-      function setKnowledgeUploadComplete(succeeded) {
+      function setKnowledgeUploadComplete(succeeded, restoreControls = true) {
+        if (restoreControls) restoreKnowledgeUploadForm();
         const button = $("knowledge-source-upload-submit");
         button.disabled = false;
         button.type = "button";
@@ -2401,6 +3392,7 @@
       async function submitKnowledgeSourceUpload(event) {
         event.preventDefault();
         const form = event.currentTarget;
+        if (form.getAttribute("aria-busy") === "true") return;
         if (!form.reportValidity()) return;
         const file = $("knowledge-source-upload-file").files[0];
         let metadata;
@@ -2413,6 +3405,7 @@
           return;
         }
         const fields = Object.fromEntries(new FormData(form).entries());
+        fields.qr_enabled = $("knowledge-source-upload-qr-enabled").checked;
         delete fields.file;
         delete fields.metadata;
         fields.metadata = metadata;
@@ -2443,14 +3436,14 @@
         try {
           const source = await uploadKnowledgeSource(request, percent => {
             updateKnowledgeUploadProgress(
-              Math.min(percent, 100),
+              Math.round(Math.min(percent, 100) * 0.25),
               "upload",
               t("uploadTransferring")
             );
           });
           updateKnowledgeUploadProgress(
-            100,
-            "upload",
+            30,
+            "extract",
             t("uploadCompleteQueued")
           );
           const uploadedSource = source.source || source;
@@ -2472,13 +3465,42 @@
           resultBox.className = "knowledge-upload-result is-error mt-3 mb-0";
           resultBox.textContent = error.message;
           $("knowledge-upload-progress-panel").classList.add("d-none");
-          setKnowledgeUploadComplete(false);
+          setKnowledgeUploadComplete(false, false);
         }
       }
       async function watchKnowledgeIngestion(sourceId, name, resultBox) {
         const eventUrl = appendSession(
           `${apiBase}/knowledge-sources/${encodeURIComponent(sourceId)}/ingestion-events`
         );
+        function ingestionProgress(status) {
+          if (status.status === "active") {
+            return {percent: 100, step: "index", titleKey: "indexingComplete"};
+          }
+          if (status.status === "failed") {
+            return {percent: 90, step: "index", titleKey: "ingestionFailed"};
+          }
+          const phase = String(status.phase || "").toLowerCase();
+          if (phase === "extract") {
+            return {percent: 45, step: "extract", titleKey: "extractingKnowledgeSource"};
+          }
+          if (phase === "embed") {
+            return {percent: 70, step: "embed", titleKey: "embeddingKnowledgeSource"};
+          }
+          if (phase === "index") {
+            return {percent: 90, step: "index", titleKey: "indexingKnowledgeSource"};
+          }
+          const reported = Number(status.progress || 0);
+          if (reported >= 90) {
+            return {percent: 90, step: "index", titleKey: "indexingKnowledgeSource"};
+          }
+          if (reported >= 70) {
+            return {percent: 70, step: "embed", titleKey: "embeddingKnowledgeSource"};
+          }
+          if (reported >= 10) {
+            return {percent: 45, step: "extract", titleKey: "extractingKnowledgeSource"};
+          }
+          return {percent: 30, step: "extract", titleKey: "uploadCompleteQueued"};
+        }
         if ("EventSource" in window) {
           const eventResult = await new Promise(resolve => {
             const events = new EventSource(eventUrl);
@@ -2489,18 +3511,17 @@
             events.onmessage = event => {
               try {
                 const status = JSON.parse(event.data);
-                if (status.status === "processing") {
-                  updateKnowledgeUploadProgress(
-                    70,
-                    "embed",
-                    t("embeddingKnowledgeSource")
+                if (status.status === "processing" || status.status === "pending") {
+                  const stage = ingestionProgress(status);
+                  const displayedPercent = updateKnowledgeUploadProgress(
+                    stage.percent,
+                    stage.step,
+                    t(stage.titleKey)
                   );
                   resultBox.textContent = t("knowledgeSourceProgress", {
                     name,
                     status: humanize(status.status),
-                    progress: status.progress
-                      ? compactNumber(status.progress)
-                      : "10",
+                    progress: compactNumber(displayedPercent),
                   });
                 }
                 if (["active", "failed"].includes(status.status)) {
@@ -2523,10 +3544,11 @@
           });
           if (eventResult) {
             const succeeded = eventResult.status === "active";
+            const stage = ingestionProgress(eventResult);
             updateKnowledgeUploadProgress(
-              100,
-              "index",
-              t(succeeded ? "indexingComplete" : "ingestionFailed")
+              stage.percent,
+              stage.step,
+              t(stage.titleKey)
             );
             resultBox.className =
               `knowledge-upload-result ${succeeded ? "is-success" : "is-error"} mt-3 mb-0`;
@@ -2554,10 +3576,11 @@
             );
             if (terminal.has(status.status)) {
               const succeeded = status.status === "active";
+              const stage = ingestionProgress(status);
               updateKnowledgeUploadProgress(
-                100,
-                "index",
-                t(succeeded ? "indexingComplete" : "ingestionFailed")
+                stage.percent,
+                stage.step,
+                t(stage.titleKey)
               );
               resultBox.className =
                 `knowledge-upload-result ${succeeded ? "is-success" : "is-error"} mt-3 mb-0`;
@@ -2575,19 +3598,20 @@
               state.overview = null;
               return;
             }
+            const stage = ingestionProgress({
+              status: status.status,
+              progress: status.work_run?.progress,
+            });
+            const displayedPercent = updateKnowledgeUploadProgress(
+              stage.percent,
+              stage.step,
+              t(stage.titleKey)
+            );
             resultBox.textContent = t("knowledgeSourceProgress", {
               name,
               status: humanize(status.status),
-              progress: compactNumber(status.work_run?.progress || 0),
+              progress: compactNumber(displayedPercent),
             });
-            updateKnowledgeUploadProgress(
-              Math.max(
-                35,
-                Number(status.work_run?.progress || 0)
-              ),
-              "embed",
-              t("embeddingKnowledgeSource")
-            );
           } catch (error) {
             resultBox.className =
               "knowledge-upload-result is-warning mt-3 mb-0";
@@ -3364,18 +4388,67 @@
         }
         const brief = data.brief;
         const content = brief.content || {};
+        state.executiveBriefData = data;
+        state.executiveActions = data.actions || [];
+        const canManageActions =
+          effectivePermissions()["executive-brief"]?.manage === true;
+        const filteredActions = state.executiveActions.filter(action => {
+          if (state.managementActionFilter === "all") return true;
+          if (state.managementActionFilter === "open") {
+            return ["open", "assigned"].includes(action.status);
+          }
+          return action.status === state.managementActionFilter;
+        });
+        const filterLabels = {
+          all: t("actionFilterAll"),
+          open: t("actionFilterOpen"),
+          in_progress: t("actionFilterInProgress"),
+          resolved: t("actionFilterResolved"),
+          cancelled: t("actionFilterCancelled"),
+          blocked: t("actionFilterBlocked"),
+        };
+        const filterStatuses = ["all", "open", "in_progress", "blocked", "resolved", "cancelled"];
+        const actionToolbar = render("executive-action-toolbar", {
+          label: t("managementActions"),
+          filteredCount: compactNumber(filteredActions.length),
+          totalCount: compactNumber(state.executiveActions.length),
+          filters: filterStatuses.map(filter => ({
+            value: filter,
+            label: filterLabels[filter],
+            active: state.managementActionFilter === filter,
+          })),
+        });
         const actionRows = render("executive-actions", {
           noActionsLabel: t("noManagementActions"),
-          actions: data.actions.map(action => ({
+          actions: filteredActions.map(action => ({
+            id: action.id,
+            status: action.status,
+            statusOpen: ["open", "assigned"].includes(action.status),
+            statusAssigned: action.status === "assigned",
+            statusInProgress: action.status === "in_progress",
+            statusBlocked: action.status === "blocked",
+            statusResolved: ["resolved", "cancelled"].includes(action.status),
+            canManage: canManageActions,
             title: action.title,
             statusChip: chip(action.status, null),
             description: action.description || "—",
+            resolution: action.resolution || "",
             ownerLabel: t("ownerUnit"),
             owner: action.owner_unit || action.owner_subject,
             priorityLabel: t("priority"),
             priority: humanize(action.priority),
             dueLabel: t("due"),
             due: formatDate(action.due_at),
+            overdue: action.status !== "resolved"
+              && action.status !== "cancelled"
+              && action.due_at
+              && new Date(action.due_at).getTime() < Date.now(),
+            startLabel: t("startAction"),
+            assignLabel: t("assignAction"),
+            blockLabel: t("blockAction"),
+            resolveLabel: t("resolveAction"),
+            cancelLabel: t("cancelAction"),
+            editLabel: t("editAction"),
           })),
         });
         return render("executive-brief", {
@@ -3386,6 +4459,7 @@
           statusChip: chip(brief.status, null),
           headline: content.headline,
           actionsLabel: t("managementActions"),
+          actionToolbar,
           actions: actionRows,
           insightSections: [
             ["materialChanges", "bi-graph-up-arrow", "material"],
@@ -3394,6 +4468,10 @@
           ].map(([titleKey, icon, kind]) => ({
             title: t(titleKey),
             icon,
+            kind,
+            actionable: kind !== "material",
+            actionLabel: kind === "risk" ? t("createRiskAction") : t("createDecisionAction"),
+            canManage: canManageActions,
             content: renderExecutiveInsights(
               titleKey === "materialChanges" ? content.material_changes
                 : titleKey === "keyRisks" ? content.risks
@@ -3478,6 +4556,8 @@
 
       async function openOpportunityAnalysis(opportunityId) {
         try {
+          $("record-modal").classList.remove("real-estate-record-modal");
+          $("record-modal").classList.add("opportunity-analysis-modal");
           const detail = await api(`${apiBase}/executive/investment-pipeline/${opportunityId}`);
           const opportunity = detail.opportunity;
           $("record-modal-title").textContent = opportunity.name;
@@ -3502,6 +4582,16 @@
             scenarios: detail.scenarios.map(scenario => ({
               code: scenario.scenario_code,
               version: compactNumber(scenario.version),
+              tone: scenario.scenario_code === "downside"
+                ? "danger"
+                : scenario.scenario_code === "upside"
+                  ? "success"
+                  : "primary",
+              scenarioIcon: scenario.scenario_code === "downside"
+                ? "bi-arrow-down-circle"
+                : scenario.scenario_code === "upside"
+                  ? "bi-arrow-up-circle"
+                  : "bi-bullseye",
               statusChip: chip(scenario.status),
               calculationLabel: t("calculationVersion"),
               calculationVersion: scenario.calculation_version,
@@ -3617,22 +4707,105 @@
         const qualityIssueCount = selected.metrics.filter(
           metric => !["fresh", "final"].includes(metric.quality_status || metric.data_status)
         ).length;
-        const actions = [
+        const actionCandidates = [
           selectedStats.available > 0 && selectedStats.sellThrough < 25
-            ? t("performanceActionAvailability", {
-                count: compactNumber(selectedStats.available)
-              })
+            ? {
+                text: t("performanceActionAvailability", {
+                  count: compactNumber(selectedStats.available)
+                }),
+                action: "units",
+                status: "available",
+                buttonLabel: t("actionReviewUnits"),
+                icon: "bi-megaphone",
+              }
             : null,
           selectedStats.hold > 0
-            ? t("performanceActionHold", {count: compactNumber(selectedStats.hold)})
+            ? {
+                text: t("performanceActionHold", {
+                  count: compactNumber(selectedStats.hold)
+                }),
+                action: "units",
+                status: "hold",
+                buttonLabel: t("actionReviewUnits"),
+                icon: "bi-pause-circle",
+              }
             : null,
           selectedStats.reserved > 0
-            ? t("performanceActionReserved", {count: compactNumber(selectedStats.reserved)})
+            ? {
+                text: t("performanceActionReserved", {
+                  count: compactNumber(selectedStats.reserved)
+                }),
+                action: "units",
+                status: "reserved",
+                buttonLabel: t("actionFollowUp"),
+                icon: "bi-bookmark-check",
+              }
+            : null,
+          selectedStats.contracted > 0
+            ? {
+                text: t("performanceActionContracted", {
+                  count: compactNumber(selectedStats.contracted)
+                }),
+                action: "units",
+                status: "contracted",
+                buttonLabel: t("actionReviewContracts"),
+                icon: "bi-file-earmark-check",
+              }
+            : null,
+          selectedStats.sold > 0
+            ? {
+                text: t("performanceActionSold", {
+                  count: compactNumber(selectedStats.sold)
+                }),
+                action: "units",
+                status: "sold",
+                buttonLabel: t("actionViewSold"),
+                icon: "bi-key",
+              }
             : null,
           qualityIssueCount > 0
-            ? t("performanceActionQuality", {count: compactNumber(qualityIssueCount)})
+            ? {
+                text: t("performanceActionQuality", {
+                  count: compactNumber(qualityIssueCount)
+                }),
+                action: "metrics",
+                buttonLabel: t("actionOpenKpis"),
+                icon: "bi-clipboard-data",
+              }
             : null,
-        ].filter(Boolean);
+          selectedStats.sellThrough < 50
+            ? {
+                text: t("performanceActionSellThrough", {
+                  rate: formatDecimal(selectedStats.sellThrough, 1)
+                }),
+                action: "project-profiles",
+                buttonLabel: t("actionViewProfiles"),
+                icon: "bi-people",
+              }
+            : null,
+          (selected.customer_profile_count || 0) > 0
+            ? {
+                text: t("performanceActionProfiles", {
+                  count: compactNumber(selected.customer_profile_count)
+                }),
+                action: "project-profiles",
+                buttonLabel: t("actionViewProfiles"),
+                icon: "bi-person-lines-fill",
+              }
+            : null,
+          {
+            text: t("performanceActionProject"),
+            action: "projects",
+            buttonLabel: t("actionOpenRecords"),
+            icon: "bi-buildings",
+          },
+          {
+            text: t("performanceActionOpportunities"),
+            action: "opportunities",
+            buttonLabel: t("actionOpen"),
+            icon: "bi-bullseye",
+          },
+        ].filter(Boolean).slice(0, 10);
         return render("project-performance", {
           summary: [
             ["bi-buildings", compactNumber(portfolio.projects), t("activeProjects")],
@@ -3701,21 +4874,37 @@
           }),
           salesFocusLabel: t("salesFocus"),
           priorityActionsLabel: t("priorityActions"),
-          actions: actions.map(text => ({text})),
+          actions: actionCandidates,
           noActionsLabel: t("performanceNoActions"),
           salesFunnelLabel: t("projectSalesFunnel"),
+          funnelTotal: `${compactNumber(selectedStats.total)} ${t("units")}`,
+          funnelTotalValue: selectedStats.total,
+          funnelUnit: t("units"),
+          funnelChartAria: `${selected.name}: ${t("projectSalesFunnel")}`,
+          classifiedLabel: t("classifiedUnitsLabel"),
+          classifiedUnits: t("classifiedUnits", {
+            classified: compactNumber(
+              selectedStats.available
+              + selectedStats.reserved
+              + selectedStats.contracted
+              + selectedStats.sold
+            ),
+            total: compactNumber(selectedStats.total),
+            units: t("units"),
+          }),
           funnel: [
-            ["available", selectedStats.available, "bi-house-door"],
-            ["reserved", selectedStats.reserved, "bi-bookmark-check"],
-            ["contracted", selectedStats.contracted, "bi-file-earmark-check"],
-            ["sold", selectedStats.sold, "bi-key"],
-          ].map(([status,count,icon],index) => ({
+            ["available", selectedStats.available, "bi-house-door", "#3478e5"],
+            ["reserved", selectedStats.reserved, "bi-bookmark-check", "#7185e8"],
+            ["contracted", selectedStats.contracted, "bi-file-earmark-check", "#9675e8"],
+            ["sold", selectedStats.sold, "bi-key", "#12a995"],
+          ].map(([status,count,icon,color]) => ({
             status,
             icon,
+            color,
             label: t(status),
+            value: count,
             count: compactNumber(count),
             percentage: selectedStats.total ? formatDecimal(count / selectedStats.total * 100, 1) : "0",
-            last: index === 3,
           })),
           rankingLabel: t("portfolioSalesRanking"),
           rankingHint: t("portfolioSalesRankingHint"),
@@ -3745,6 +4934,7 @@
       }
 
       function bindProjectPerformanceActions() {
+        window.LeoChartUtils?.renderSalesFunnel($("executive-content"));
         LeoAdminDom.all("[data-ring-progress]", $("executive-content")).forEach(element => {
           element.style.setProperty("--sell-through", `${element.dataset.ringProgress}%`);
         });
@@ -3764,6 +4954,19 @@
           button.addEventListener("click", () => {
             state.performanceProjectId = button.dataset.performanceProjectProfiles;
             openProjectProfiles(button.dataset.performanceProjectProfiles);
+          });
+        });
+        LeoAdminDom.all("[data-performance-action]").forEach(button => {
+          button.addEventListener("click", () => {
+            const action = button.dataset.performanceAction;
+            if (action === "project-profiles") {
+              openProjectProfiles(button.dataset.performanceProject);
+              return;
+            }
+            const quickFilters = button.dataset.performanceStatus
+              ? {inventory_status: button.dataset.performanceStatus}
+              : {};
+            showView(action, {quickFilters});
           });
         });
       }
@@ -3887,6 +5090,32 @@
         return `${formatDecimal(value)}${metric.unit && metric.unit !== "count" ? ` ${metric.unit}` : ""}`;
       }
 
+      function bindExecutiveBriefActions(content) {
+        LeoAdminDom.all("[data-create-management-action]", content).forEach(button => {
+          button.addEventListener("click", () => openManagementActionModal(
+            "create",
+            button.dataset.createManagementAction
+          ));
+        });
+        LeoAdminDom.all("[data-management-action-edit]", content).forEach(button => {
+          button.addEventListener("click", () => {
+            const action = state.executiveActions.find(item => item.id === button.dataset.managementActionEdit);
+            if (action) openManagementActionModal("edit", action);
+          });
+        });
+        LeoAdminDom.all("[data-management-action-status]", content).forEach(button => {
+          button.addEventListener("click", () => changeManagementActionStatus(
+            button.dataset.actionId,
+            button.dataset.managementActionStatus
+          ));
+        });
+        LeoAdminDom.all("[data-management-action-filter]", content).forEach(button => {
+          button.addEventListener("click", () => setManagementActionFilter(
+            button.dataset.managementActionFilter
+          ));
+        });
+      }
+
       async function loadExecutiveWorkspace() {
         const config = executiveConfig[state.view];
         if (!config) return;
@@ -3897,7 +5126,10 @@
           const data = await api(`${apiBase}${config.endpoint}`);
           if (state.view === "project-performance") state.projectPerformance = data;
           const content = $("executive-content");
-          if (state.view === "executive-brief") content.innerHTML = renderExecutiveBrief(data);
+          if (state.view === "executive-brief") {
+            content.innerHTML = renderExecutiveBrief(data);
+            bindExecutiveBriefActions(content);
+          }
           if (state.view === "investment-pipeline") {
             content.innerHTML = renderInvestmentPipeline(data);
             LeoAdminDom.all("[data-opportunity-id]", content).forEach(button => {
@@ -3924,7 +5156,7 @@
         const requestedView = (
           moduleConfig[view]
           || executiveConfig[view]
-          || ["overview", "enterprise-chat", "user-management", "customer-profiles", "surveys"].includes(view)
+          || ["overview", "enterprise-chat", "user-management", "role-permissions", "customer-profiles", "surveys"].includes(view)
         )
           ? view
           : "overview";
@@ -3932,7 +5164,7 @@
         const accessAllowed = canAccessView(state.view);
         state.page = 1;
         state.filters = {};
-        state.quickFilters = {};
+        state.quickFilters = {...(options.quickFilters || {})};
         LeoAdminDom.all("[data-view]").forEach(button => {
           const active = button.dataset.view === state.view;
           button.classList.toggle("active", active);
@@ -3940,7 +5172,7 @@
           button.tabIndex = active ? 0 : -1;
         });
         LeoAdminDom.all("[data-view-link]").forEach(link => {
-          const active = !link.dataset.navExclude && link.dataset.viewLink === state.view;
+          const active = link.dataset.viewLink === state.view;
           link.classList.toggle("active", active);
           if (active) link.setAttribute("aria-current", "page");
           else link.removeAttribute("aria-current");
@@ -3960,9 +5192,13 @@
           "d-none",
           !accessAllowed || state.view !== "user-management"
         );
+        $("role-permissions-view").classList.toggle(
+          "d-none",
+          !accessAllowed || state.view !== "role-permissions"
+        );
         $("access-restricted-view").classList.toggle("d-none", accessAllowed);
         $("access-restricted-role").textContent = t("accessRestrictedRole", {role: state.role});
-        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isCustomerProfiles || isSurvey || state.view === "user-management");
+        $("linked-view").classList.toggle("d-none", !accessAllowed || state.view === "overview" || isList || isExecutive || isEnterpriseChat || isCustomerProfiles || isSurvey || ["user-management", "role-permissions"].includes(state.view));
         $("overview-view").classList.toggle("d-none", !accessAllowed || state.view !== "overview");
         $("list-view").classList.toggle("d-none", !isList);
         $("executive-view").classList.toggle("d-none", !isExecutive);
@@ -3975,6 +5211,8 @@
             ? t("aiAgents")
           : state.view === "user-management"
             ? t("userManagement")
+          : state.view === "role-permissions"
+            ? t("rolePermissions")
           : isCustomerProfiles
             ? t("customerProfile")
           : isSurvey
@@ -3996,6 +5234,8 @@
             ? t("enterpriseChatDescription")
           : state.view === "user-management"
             ? t("userManagementDescription")
+          : state.view === "role-permissions"
+            ? t("rolePermissionsDescription")
           : isCustomerProfiles
             ? t("customerProfilesDescription")
           : isSurvey
@@ -4024,6 +5264,8 @@
           loadExecutiveWorkspace();
         } else if (state.view === "user-management") {
           loadDashboardUsers();
+        } else if (state.view === "role-permissions") {
+          loadRolePermissions();
         } else if (isCustomerProfiles) {
           loadCustomerProfiles();
         } else if (isSurvey) {
@@ -4443,21 +5685,43 @@
               : record.source_type === "web_page"
                 ? "bi-globe2"
                 : "bi-file-earmark-richtext";
-        return detailHero(
-          record,
-          sourceIcon,
-          record.name,
-          record.code_name || record.uri || "",
-          [record.status, record.approval_status, record.visibility_scope]
-        ) + render("knowledge-source-summary", {
-          label: t("sourceSummary"),
-          cards: [
-            [approvalIcon, t("approval"), humanize(record.approval_status)],
-            [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
-            ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
-            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
-          ].map(([icon,label,value]) => ({icon,label,value})),
-        }) + detailTabs([
+        const publicQr = (
+          record.approval_status === "approved"
+          && record.visibility_scope === "public"
+          && record.status === "active"
+          && record.qr_enabled !== false
+          && record.public_slug
+        ) ? (() => {
+          const qrUrl = new URL(
+            `/api/v1/public/knowledge/${encodeURIComponent(record.public_slug)}/qr.png`,
+            window.location.origin
+          );
+          qrUrl.searchParams.set("tenant", document.body.dataset.tenantId);
+          const publicUrl = new URL(
+            `/knowledge/${encodeURIComponent(record.public_slug)}`,
+            window.location.origin
+          );
+          publicUrl.searchParams.set("tenant", document.body.dataset.tenantId);
+          return {
+            qrUrl: qrUrl.toString(),
+            url: publicUrl.toString(),
+          };
+        })() : null;
+        const tabs = [
+          {
+            label: t("summary"),
+            icon: "bi-card-text",
+            content: render("knowledge-content-summary", {
+              heading: t("knowledgeSummary"),
+              summary: record.summary || t("knowledgeSummaryUnavailable"),
+              emptyClass: record.summary ? "" : "is-empty",
+              characterCount: record.summary
+                ? t("summaryCharacterCount", {count: record.summary.length})
+                : "",
+              updated: formatDate(record.updated_at),
+              updatedLabel: t("updated"),
+            })
+          },
           {
             label: t("governance"),
             icon: "bi-shield-check",
@@ -4498,7 +5762,40 @@
               detailItem(t("linkedOpportunity"), record.opportunity_id ? t("linked") : "—", "bi-bullseye"),
             ].join("")})
           }
-        ]);
+        ];
+        if (publicQr) {
+          tabs.push({
+            label: t("qrCode"),
+            icon: "bi-qr-code",
+            content: render("knowledge-public-qr", {
+              kicker: t("publicQrShare"),
+              title: record.qr_label || record.name,
+              hint: t("qrScanHint"),
+              url: publicQr.url,
+              qrUrl: publicQr.qrUrl,
+              urlLabel: t("publicLink"),
+              openLabel: t("openLink"),
+              downloadLabel: t("downloadQr"),
+              filename: `${record.public_slug}-qr.png`,
+              qrAlt: t("publicQrFor", {title: record.name}),
+            }),
+          });
+        }
+        return detailHero(
+          record,
+          sourceIcon,
+          record.name,
+          record.code_name || record.uri || "",
+          [record.status, record.approval_status, record.visibility_scope]
+        ) + render("knowledge-source-summary", {
+          label: t("sourceSummary"),
+          cards: [
+            [approvalIcon, t("approval"), humanize(record.approval_status)],
+            [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
+            ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
+            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
+          ].map(([icon,label,value]) => ({icon,label,value})),
+        }) + detailTabs(tabs);
       }
 
       function renderUnitDetail(record) {
@@ -4554,6 +5851,17 @@
               detailItem(t("currency"), record.currency || "VND", "bi-globe"),
               detailItem(t("statusAsOf"), formatDate(record.status_as_of), "bi-calendar-check"),
             ].join("")})
+          },
+          {
+            label: t("location"),
+            icon: "bi-geo-alt",
+            content: render("detail-grid", {items: [
+              detailItem(t("address"), record.address, "bi-signpost"),
+              detailItem(t("district"), record.district, "bi-geo"),
+              detailItem(t("city"), record.city, "bi-buildings"),
+              detailItem(t("latitude"), record.latitude, "bi-crosshair"),
+              detailItem(t("longitude"), record.longitude, "bi-crosshair2"),
+            ].join("")}) + renderOpportunityMap(record)
           },
           {
             label: t("technicalDetails"),
@@ -4645,7 +5953,11 @@
 
       async function openRecord(record) {
         const config = moduleConfig[state.view];
-        $("record-modal").classList.toggle("unit-inventory-modal", state.view === "units");
+        $("record-modal").classList.remove("opportunity-analysis-modal");
+        $("record-modal").classList.toggle(
+          "real-estate-record-modal",
+          ["projects", "units"].includes(state.view)
+        );
         state.recordEditorMode = "view";
         const renderers = {
           "legal-entities": renderLegalEntityDetail,
@@ -4730,7 +6042,9 @@
           const governanceButtons = [
             ["withdraw","withdraw","btn-outline-secondary","bi-arrow-counterclockwise",["draft","pending_review","approved"].includes(approval)],
             ["reject","reject","btn-outline-danger","bi-x-circle",approval === "pending_review"],
-            ["approve","approve","btn-success","bi-check2-circle",approval === "pending_review"],
+            ["approve","approve","btn-success","bi-check2-circle",
+              approval === "pending_review"
+              && (record.user_id !== state.userSubject || privilegedRole(state.role))],
             ["submit_review","submitReview","btn-outline-primary","bi-send",["draft","rejected"].includes(approval)],
             ["expire","expire","btn-outline-warning","bi-calendar-x",approval === "approved"],
           ].filter(([, , , , enabled]) => enabled);
@@ -4788,6 +6102,7 @@
                   })
                 });
                 toast(t("visibilityUpdated"));
+                await enterpriseSources.refresh();
                 bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
                 loadList();
                 state.overview = null;
@@ -4886,6 +6201,7 @@
           toast(t("transitionCompleted", {
             action: humanize(action).toLocaleLowerCase(locale())
           }));
+          await enterpriseSources.refresh();
           bootstrap.Modal.getOrCreateInstance($("record-modal")).hide();
           loadList();
           state.overview = null;
@@ -4982,6 +6298,7 @@
       }
 
       const on = (selector, eventName, handler) => jQuery(selector).on(eventName, handler);
+      on("#management-action-form", "submit", submitManagementAction);
       const resizeEnterpriseChatInput = () => {
         const input = $("enterprise-chat-input");
         if (!input) return;
@@ -5071,17 +6388,27 @@
           : openDataImport(state.view)
       );
       on("#knowledge-source-upload-form", "submit", submitKnowledgeSourceUpload);
+      $("knowledge-source-upload-modal").addEventListener("hide.bs.modal", event => {
+        if (
+          $("knowledge-source-upload-form").getAttribute("aria-busy") === "true"
+        ) {
+          event.preventDefault();
+        }
+      });
       on("#knowledge-source-upload-file", "change", event => {
+        if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") return;
         const file = event.target.files[0];
         updateKnowledgeUploadFileDisplay(file || null);
       });
       on("#knowledge-upload-clear-file", "click", () => {
+        if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") return;
         updateKnowledgeUploadFileDisplay(null);
         $("knowledge-source-upload-file").focus();
       });
       ["dragenter", "dragover"].forEach(type =>
         on("#knowledge-upload-dropzone", type, event => {
           event.preventDefault();
+          if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") return;
           $("knowledge-upload-dropzone").classList.add("is-dragging");
         })
       );
@@ -5092,6 +6419,10 @@
         })
       );
       on("#knowledge-upload-dropzone", "drop", event => {
+        if ($("knowledge-source-upload-form").getAttribute("aria-busy") === "true") {
+          event.preventDefault();
+          return;
+        }
         const file = (
           event.dataTransfer || event.originalEvent?.dataTransfer
         )?.files?.[0];
@@ -5140,11 +6471,7 @@
         $("enterprise-source-toggle").focus();
       });
       on("#enterprise-source-apply", "click", () => {
-        state.enterpriseKnowledge.selectedIds = new Set(
-          state.enterpriseKnowledge.draftIds
-        );
-        setEnterpriseSourcePicker(false);
-        renderEnterpriseSourceSelection();
+        enterpriseSources.apply();
         $("enterprise-chat-input").focus();
       });
       on("#enterprise-source-search", "input", renderEnterpriseSourcePicker);
@@ -5218,6 +6545,18 @@
       });
       on("#new-dashboard-user", "click", () => openDashboardUserModal());
       on("#dashboard-user-form", "submit", saveDashboardUser);
+      on("#access-grant-form", "submit", saveAccessGrant);
+      on("#role-permission-new-grant", "click", () =>
+        setAccessGrantForm(
+          $("role-permission-grant-form-wrap").classList.contains("d-none")
+        )
+      );
+      on("#access-grant-cancel", "click", () => setAccessGrantForm(false));
+      on("#open-role-user-management", "click", () =>
+        showView("user-management")
+      );
+      on('input[name="access-grant-principal-type"]', "change", syncAccessGrantTarget);
+      on("#access-grant-resource-type", "change", loadAccessScopeOptions);
       on("#dashboard-user-role", "change", () => {
         $("dashboard-user-role-hint").textContent =
           dashboardConfig.roleDescriptions[$("dashboard-user-role").value] || "";
@@ -5238,7 +6577,16 @@
       );
       on("#sidebar-backdrop", "click", () => setSidebarOpen(false));
       jQuery("#identity-modal").on("shown.bs.modal", function () {
+        renderIdentityAccess();
         jQuery(this).find(".btn-close").trigger("focus");
+      });
+      on("#identity-role-select", "change", event => {
+        setRole(event.target.value);
+        renderIdentityAccess();
+      });
+      on("#identity-open-role-permissions", "click", () => {
+        bootstrap.Modal.getInstance($("identity-modal"))?.hide();
+        showView("role-permissions");
       });
       jQuery(document).on("click", "[data-nav-toggle]", function () {
         const collapsed = this.getAttribute("aria-expanded") === "true";

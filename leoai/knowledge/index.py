@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 from typing import Dict, Any, List
 
 from psycopg.rows import dict_row
@@ -10,8 +9,6 @@ from leoai.ai.client import GeminiClient, get_embedding_model
 from leoai.infrastructure.database import get_pg_conn
 
 logger = logging.getLogger("ai_index")
-
-DATABASE_URL = os.getenv( "PGSQL_DB_URL", "postgresql://postgres:password@localhost:5433/leo360")
 
 embedding_model = get_embedding_model()
 

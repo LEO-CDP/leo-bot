@@ -8,11 +8,11 @@ import psycopg
 import asyncpg
 import json
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 DEFAULT_EMBED_DIM = 768
-DEFAULT_DATABASE_URL = '"postgresql://postgres:password@localhost:5433/leo360"'
-DATABASE_URL = os.getenv("PGSQL_DB_URL", DEFAULT_DATABASE_URL )
+DEFAULT_DATABASE_URL = "postgresql://localhost:5432/leo360"
+DATABASE_URL = os.getenv("PGSQL_DB_URL", DEFAULT_DATABASE_URL).strip()
 DEFAULT_TENANT_ID = os.getenv("LEO_DEFAULT_TENANT_ID", "default")
 
 
@@ -23,7 +23,7 @@ def get_pg_conn(tenant_id: str = DEFAULT_TENANT_ID):
     conn = psycopg.connect(DATABASE_URL)
     try:
         conn.execute(
-            "SELECT set_config('app.tenant_id', %s, false)",
+            "SELECT set_config('app.tenant_id', %s, true)",
             (tenant_id,),
         )
     except Exception:

@@ -5,7 +5,7 @@ set -euo pipefail
 APP_USER="leocdp"
 APP_DIR="/build/leo-bot"
 RESTART_SCRIPT="$APP_DIR/restart_app.sh"
-CHECK_URL="http://127.0.0.1:8888/ping"
+CHECK_URL="${LEOBOT_HEALTH_URL:-http://127.0.0.1:8888/_leoai/ready}"
 LOG_DIR="$APP_DIR/cron-jobs"
 LOG_FILE="$LOG_DIR/healthcheck.log"
 TIMEOUT=5

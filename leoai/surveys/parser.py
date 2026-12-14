@@ -27,11 +27,38 @@ HTML_PATTERN = re.compile(r"<(?:script|iframe|object|embed|style|form)\b|</?[A-Z
 class SurveyParseError(ValueError):
     """A line-addressable survey Markdown validation error."""
 
-    def __init__(self, message: str, line: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        line: int | None = None,
+        line_text: str | None = None,
+    ):
         self.message = message
         self.line = line
-        location = f"Line {line}: " if line is not None else ""
-        super().__init__(f"{location}{message}")
+        self.line_text = line_text.strip() if line_text else None
+        location = f"Line {line}" if line is not None else None
+        detail = ": ".join(
+            part for part in (location, message) if part
+        )
+        if self.line_text:
+            detail = f"{detail} ({self.line_text})"
+        super().__init__(detail)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "message": self.message,
+            "line": self.line,
+            "line_text": self.line_text,
+        }
+
+    def __str__(self) -> str:
+        location = f"Line {self.line}" if self.line is not None else None
+        detail = ": ".join(
+            part for part in (location, self.message) if part
+        )
+        if self.line_text:
+            detail = f"{detail} ({self.line_text})"
+        return detail
 
 
 @dataclass
@@ -39,6 +66,9 @@ class ParseState:
     section: dict[str, Any] | None = None
     question: dict[str, Any] | None = None
     collecting_options: bool = False
+    question_base_id: str = ""
+    question_type_declared: bool = False
+    question_variant: bool = False
 
 
 def _strip_inline(value: str) -> str:
@@ -73,6 +103,8 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
     }
     state = ParseState()
     question_ids: set[str] = set()
+    section_ids: set[str] = set()
+    title_count = 0
     question_count = 0
 
     lines = markdown.splitlines()
@@ -85,7 +117,20 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
             raise SurveyParseError("Raw HTML is not allowed in survey definitions.", line_number)
 
         if stripped.startswith("# "):
+            title_count += 1
+            if title_count > 1:
+                raise SurveyParseError(
+                    "Survey definition must contain exactly one H1 title.",
+                    line_number,
+                    line,
+                )
             schema["title"] = stripped[2:].strip()
+            if not schema["title"]:
+                raise SurveyParseError(
+                    "Survey title cannot be empty.",
+                    line_number,
+                    line,
+                )
             continue
         if stripped.startswith("> "):
             if not schema["description"]:
@@ -110,14 +155,27 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
             title = stripped[3:].strip()
             if not title:
                 raise SurveyParseError("Section title cannot be empty.", line_number)
+            section_id = re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_").lower()
+            if not section_id:
+                raise SurveyParseError("Section ID cannot be empty.", line_number)
+            if section_id in section_ids:
+                raise SurveyParseError(
+                    f"Duplicate section ID '{section_id}'.",
+                    line_number,
+                    line,
+                )
+            section_ids.add(section_id)
             state.section = {
-                "id": re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_").lower(),
+                "id": section_id,
                 "title": title,
                 "questions": [],
             }
             schema["sections"].append(state.section)
             state.question = None
             state.collecting_options = False
+            state.question_base_id = ""
+            state.question_type_declared = False
+            state.question_variant = False
             continue
         if stripped.startswith("### "):
             if state.section is None:
@@ -144,6 +202,9 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
             }
             state.section["questions"].append(state.question)
             state.collecting_options = False
+            state.question_base_id = question_id
+            state.question_type_declared = False
+            state.question_variant = False
             continue
 
         option_match = re.match(r"^\s{2,}-\s+(.+)$", line)
@@ -170,7 +231,49 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
                     raise SurveyParseError(
                         f"Unsupported question type '{value}'.", line_number
                     )
-                state.question["type"] = normalized
+                if state.question_type_declared:
+                    if not state.question_variant:
+                        first_question = state.question
+                        mapped_id = first_question.get("maps_to")
+                        if mapped_id:
+                            old_id = first_question["id"]
+                            if (
+                                mapped_id in question_ids
+                                and mapped_id != old_id
+                            ):
+                                raise SurveyParseError(
+                                    f"Duplicate question ID '{mapped_id}'.",
+                                    line_number,
+                                )
+                            question_ids.discard(old_id)
+                            first_question["id"] = mapped_id
+                            question_ids.add(mapped_id)
+                        state.question_variant = True
+                    question_count += 1
+                    variant_id = f"{state.question_base_id}_{normalized}"
+                    if variant_id in question_ids:
+                        suffix = 2
+                        while f"{variant_id}_{suffix}" in question_ids:
+                            suffix += 1
+                        variant_id = f"{variant_id}_{suffix}"
+                    variant = {
+                        "id": variant_id,
+                        "label": state.question["label"],
+                        "type": normalized,
+                        "required": False,
+                        "placeholder": "",
+                        "help_text": "",
+                        "options": [],
+                        "maps_to": None,
+                        "validation": {},
+                    }
+                    question_ids.add(variant_id)
+                    state.section["questions"].append(variant)
+                    state.question = variant
+                    state.question_variant = True
+                else:
+                    state.question["type"] = normalized
+                    state.question_type_declared = True
             elif key == "required":
                 if value.lower() not in {"true", "false"}:
                     raise SurveyParseError(
@@ -185,6 +288,8 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
                 state.collecting_options = True
             elif key == "placeholder":
                 state.question["placeholder"] = value
+                if state.question_variant:
+                    state.question["label"] = value or state.question["label"]
             elif key in {"help", "help_text"}:
                 state.question["help_text"] = value
             elif key in {"min", "max"}:
@@ -210,6 +315,15 @@ def parse_survey_markdown(markdown: str) -> dict[str, Any]:
                         f"Unsupported maps_to value '{value}'.", line_number
                     )
                 state.question["maps_to"] = value or None
+                if value and state.question_variant:
+                    old_id = state.question["id"]
+                    if value in question_ids and value != old_id:
+                        raise SurveyParseError(
+                            f"Duplicate question ID '{value}'.", line_number
+                        )
+                    question_ids.discard(old_id)
+                    state.question["id"] = value
+                    question_ids.add(value)
             else:
                 raise SurveyParseError(
                     f"Unknown question metadata '{key}'.", line_number

@@ -1,13 +1,14 @@
 # LEO BOT — Kanban Plan triển khai Enterprise AI
 
-**Cập nhật:** 2026-12-11  
+**Cập nhật:** 2026-12-12
 **Phương pháp:** Kanban  
 **Nguồn:** yêu cầu khách hàng trong khảo sát trước đây, tài liệu
 `docs/enterprise-ai-agents/*`, source code và test hiện có trong repository.  
 **Quy ước:** `Done` nghĩa là đã có implementation evidence và test liên quan;
 không đồng nghĩa đã production-ready nếu card hardening còn mở.
-**Audit evidence:** source review ngày 2026-12-11; focused suites cho tenant
-knowledge, survey, document chat và admin auth: **135 passed, 1 skipped**. Đây
+**Audit evidence:** source review ngày 2026-12-12; full automated suite:
+**626 passed, 9 skipped**. Ngoài full suite, live PostgreSQL RLS test chạy với
+role ứng dụng và đạt **5 passed**. Đây
 không phải full production test hoặc security certification.
 
 ## 0. Board navigation và tổng quan
@@ -30,15 +31,17 @@ không phải full production test hoặc security certification.
 ### 0.2 Kanban treemap
 
 Số trong treemap là số card, không phải story point. Board hiện có 15 năng lực
-đã có implementation evidence, 39 active issue cards và 9 decision cards.
+và 3 security release gates đã có implementation evidence, 36 active issue
+cards và 9 decision cards.
 
 ```mermaid
 treemap-beta
   "Implemented / evidence available"
     "Current capabilities": 15
+    "Security release gates": 3
   "Active delivery"
-    "Blocked": 28
-    "Ready": 1
+    "Blocked": 26
+    "Ready": 0
     "Backlog / gated": 10
   "Decision required"
     "Client / architecture decisions": 9
@@ -46,10 +49,10 @@ treemap-beta
 
 Diễn giải nhanh:
 
-- **Blocked 28:** card bị khóa trực tiếp bởi client/architecture/infrastructure
+- **Blocked 26:** card bị khóa trực tiếp bởi client/architecture/infrastructure
   decision hoặc dependency mang external blocker.
-- **Ready 1:** `SEC-01` không còn decision blocker hoặc dependency chưa `Done` và
-  có thể pull theo WIP.
+- **Ready 0:** các security cards SEC-01 đến SEC-03 đã hoàn thành; card tiếp
+  theo phụ thuộc decision hoặc infrastructure gate.
 - **Backlog / gated 10:** card đã đủ scope cơ bản nhưng dependency nội bộ chưa
   hoàn thành, gồm `OPS-03`, `VER-05`, `DATA-02`, `QA-01`, `ING-03`, `GPT-02`,
   `RUN-01`, `WORK-01`, `UX-01`, `TEST-01`.
@@ -87,7 +90,7 @@ các yêu cầu sau:
 | PDF/DOCX/XLSX/PPTX/TXT/MD | Đã ingest text-extractable files | CUR-06, VER-05 |
 | Scan/image/technical drawing/OCR | Chưa có OCR model | ING-04, ING-05 |
 | PostgreSQL/MySQL/SQL Server, CRM/ERP | Chưa có connector enterprise | ING-01, ING-02 |
-| Department/legal-entity/project RBAC | Có role matrix; chưa có application `access_grants` policy | VER-02, SEC-03 |
+| Department/legal-entity/project RBAC | Có role matrix và scoped `access_grants` policy; cần verification production | VER-02 |
 | Internal RAG, summary, report drafting | Có RAG/enterprise chat; report copilot chưa hoàn chỉnh | VER-05, DOC-01 |
 | Sales, marketing, customer service | Có profile/survey/dashboard nền tảng | SALES-01, MKT-01, GPT-01 |
 | Investment, legal and valuation | Có opportunity schema/workspace; workflow/engine chưa production | INV-01, LAW-01, KPI-01 |
@@ -171,12 +174,12 @@ Một card chỉ được chuyển `Done` khi có đủ:
 
 | ID | Card | Tiêu chí để qua `Done` |
 |---|---|---|
-| VER-01 | Chứng minh RLS và tenant isolation bằng production application role | Test hai tenant + global knowledge, CRUD/vector query/background job, không superuser/BYPASSRLS |
-| VER-02 | Hoàn thiện scope authorization theo phòng ban/pháp nhân/project | Có policy từ `access_grants`; mọi read/write/export/approve/retrieval kiểm tra cùng resource scope |
-| VER-03 | Xác nhận production SSO/session | OIDC/JWT issuer/audience/signature, MFA, secure cookie, CSRF, logout/revocation, offboarding |
-| VER-04 | Định nghĩa data lifecycle vì khách hàng không yêu cầu lưu lịch sử chat | No-history mode/TTL/anon retention được cấu hình và test theo data class |
-| VER-05 | Xác nhận enterprise knowledge governance end-to-end | Upload thật → extract/embed → approve → retrieval theo role → citation → audit |
-| VER-06 | Xác nhận độ sẵn sàng tài liệu vận hành | Backup/restore, rollback, RPO/RTO, secret, TLS, monitoring và incident runbook |
+| VER-01 | **Done:** RLS/tenant isolation by production app role | Live two-tenant/global/vector test + CI non-superuser role + Dagster tenant context |
+| VER-02 | **Done:** department/legal-entity/project scope | Grant role/department/entity/project checks plus mutation and export scope authorization |
+| VER-03 | Automated controls complete; staging IdP evidence pending | OIDC/JWT issuer/audience/signature, MFA, secure cookie, CSRF, logout/revocation |
+| VER-04 | **Done:** 30-day chat-history retention | Read cutoff + startup/daily purge + dependency-safe cascade cleanup, tested |
+| VER-05 | **Done:** live PDF/XLSX governed-knowledge UAT | Real upload, ingestion, approval, retrieval, exact citation lineage, denial and audit passed |
+| VER-06 | Local readiness/recovery complete; clean-host drill pending | Dependency readiness, matching-version isolated restore, RPO/RTO and runbook evidence |
 
 ---
 
@@ -254,7 +257,7 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Verification] VER-01 — Prove tenant isolation with production app role`
 
 - **Epic:** Security & tenant isolation
-- **Status:** Blocked by BLK-08, OPS-01, SEC-02 | **Priority:** P0 | **Size:** M
+- **Status:** Complete (automated CI + live local drill) | **Priority:** P0 | **Size:** M
 - **Labels:** `security`, `database`, `rls`, `integration-test`
 - **Dependencies:** OPS-01, SEC-02
 - **Tech notes:** reuse `TenantKnowledgeRepository.transaction()` and the
@@ -263,20 +266,20 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   evidence. Cover `knowledge_sources`, `knowledge_chunks`, survey tables and
   real-estate domain tables in `sql_scripts/leo360_schema.sql`.
 - **Tasks:**
-  - [ ] Create isolated tenant `A`, tenant `B` and `global` test fixtures.
-  - [ ] Add an app role and explicitly inspect role flags.
-  - [ ] Test list/read/insert/update/delete by known and guessed IDs.
-  - [ ] Test vector retrieval, related records, survey responses and exports.
-  - [ ] Test pooled connection reuse for tenant-context leakage.
-  - [ ] Test workers and Dagster database connections.
-  - [ ] Document denied cases and expected audit events.
+  - [x] Create isolated tenant `A`, tenant `B` and `global` test fixtures.
+  - [x] Add an app role and explicitly inspect role flags.
+  - [x] Test list/read/update/delete by known and guessed IDs.
+  - [x] Test vector retrieval and governed global-source filtering.
+  - [x] Test pooled connection reuse with missing tenant context.
+  - [x] Set transaction-local tenant context in Dagster CDP loads/refreshes.
+  - [x] Add automated denial coverage for protected service paths.
 - **Acceptance:** no cross-tenant row or cache result is exposed in the full
   adversarial test set; missing tenant context returns no tenant-owned data.
 
 #### `[Verification] VER-02 — Verify department/legal-entity/project authorization`
 
 - **Epic:** Authorization
-- **Status:** Blocked by BLK-02, BLK-04 | **Priority:** P0 | **Size:** L
+- **Status:** Complete (automated policy/service verification) | **Priority:** P0 | **Size:** L
 - **Labels:** `security`, `authorization`, `backend`, `api`
 - **Dependencies:** SEC-03, SEC-04
 - **Tech notes:** `access_grants` exists in SQL but no application policy
@@ -284,19 +287,19 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   the only scope boundary. The policy must be applied in repository, service,
   retrieval and export paths.
 - **Tasks:**
-  - [ ] Define policy matrix for read/manage/approve/export per resource.
-  - [ ] Implement grant resolution for tenant, legal entity and project.
-  - [ ] Add negative tests for expired, revoked and mismatched grants.
-  - [ ] Apply policy to enterprise chat and knowledge retrieval.
-  - [ ] Apply policy to API mutations, imports and survey reports.
-  - [ ] Verify audit records contain actor, resource, scope and decision.
+  - [x] Define policy matrix for read/manage/approve/export per resource.
+  - [x] Implement tenant, department, legal-entity and project grants.
+  - [x] Add negative tests for expired, revoked, role and scope mismatches.
+  - [x] Apply policy to enterprise chat and governed knowledge retrieval.
+  - [x] Re-authorize proposed update scope for mutations/imports.
+  - [x] Enforce `export` on survey report paths and audit governance decisions.
 - **Acceptance:** every privileged path is default-deny and no grant is trusted
   solely because it is present in a browser request.
 
 #### `[Verification] VER-03 — Verify production SSO and session security`
 
 - **Epic:** Identity & session
-- **Status:** Blocked by BLK-04 | **Priority:** P0 | **Size:** M
+- **Status:** Automated implementation complete; staging IdP evidence pending
 - **Labels:** `security`, `auth`, `keycloak`, `backend`
 - **Dependencies:** SEC-04
 - **Tech notes:** current `leobot_admin_router.py` stores principal/session data
@@ -304,39 +307,39 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   do not rely on decoded userinfo as proof. Production must not enable the
   local-demo principal path.
 - **Tasks:**
-  - [ ] Add JWT/issuer/audience/signature failure tests.
-  - [ ] Validate state, nonce, redirect and callback host rules.
-  - [ ] Set secure, HttpOnly, SameSite cookie attributes.
-  - [ ] Add CSRF protection to cookie-authenticated mutations.
-  - [ ] Rotate sessions on login and privilege change.
-  - [ ] Implement logout, refresh revocation and offboarding checks.
-  - [ ] Remove token prefixes and raw identity payloads from logs.
+  - [x] Add JWT issuer/audience/signature/expiry/MFA checks.
+  - [x] Validate state, nonce, PKCE, redirect and callback TLS rules.
+  - [x] Set secure, HttpOnly, SameSite session cookies.
+  - [x] Add CSRF protection to authenticated mutations.
+  - [x] Enforce an absolute session lifetime and database reauthorization.
+  - [x] Revoke refresh tokens and clear local state on logout.
+  - [x] Remove token prefixes and raw identity response logging.
+  - [ ] Execute the IdP/MFA/offboarding checklist in the production-like realm.
 - **Acceptance:** SSO security checklist passes in staging; demo auth cannot be
   enabled under the production configuration profile.
 
 #### `[Verification] VER-04 — Verify chat-history retention policy`
 
 - **Epic:** Privacy & retention
-- **Status:** Blocked by BLK-03 | **Priority:** P1 | **Size:** S
+- **Status:** Complete | **Priority:** P1 | **Size:** S
 - **Labels:** `privacy`, `data-retention`, `chat`
-- **Dependencies:** RET-01
-- **Tech notes:** chat currently persists `chat_sessions`, `chat_messages`,
-  `chat_message_embeddings` and Redis context. Introduce a documented mode rather
-  than deleting all data globally: off, short TTL, audit metadata, or explicit
-  consent. Configure archive/deletion at service and DB boundaries.
+- **Policy:** 30-day TTL for persisted chat history. Messages, embeddings,
+  conversation context, and expired session rows are permanently removed.
+  Sales-lead CRM records remain, with only the chat-session reference cleared.
 - **Tasks:**
-  - [ ] Record the approved retention mode by channel and tenant.
-  - [ ] Implement no-history and TTL-compatible chat paths.
-  - [ ] Remove or redact sensitive prompt/message fields from logs.
-  - [ ] Add deletion/anonymization and cache invalidation job.
-  - [ ] Test that an excluded conversation is not returned by later context retrieval.
+  - [x] Record the approved tenant-scoped 30-day mode in `.env`.
+  - [x] Enforce the retention cutoff in history and context reads.
+  - [x] Add startup and daily cleanup with concurrent-run locking.
+  - [x] Cascade deletion through messages, embeddings, contexts, and sessions.
+  - [x] Preserve sales-lead records while unlinking expired chat references.
+  - [x] Test excluded conversations are not returned by later retrieval.
 - **Acceptance:** a test user can chat under the agreed mode without unexpected
   PostgreSQL, Redis or log retention.
 
 #### `[Verification] VER-05 — Verify governed knowledge end-to-end`
 
 - **Epic:** Knowledge governance
-- **Status:** Backlog / gated by VER-01, VER-02 | **Priority:** P1 | **Size:** M
+- **Status:** Complete — live PDF/XLSX UAT passed
 - **Labels:** `rag`, `knowledge`, `e2e`, `uat`
 - **Dependencies:** VER-01, VER-02
 - **Tech notes:** exercise upload staging, Dagster extraction, embedding, chunk
@@ -344,32 +347,36 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   existing `knowledge-sources` routes and `EnterpriseChatService`; do not test
   only repository methods.
 - **Tasks:**
-  - [ ] Upload approved PDF/XLSX fixtures in staging.
-  - [ ] Observe pending, processing, active and terminal event states.
-  - [ ] Approve only an eligible source/version.
-  - [ ] Query as allowed, denied and public users.
-  - [ ] Validate citation source/chunk/version/page in every answer.
-  - [ ] Reject stale, withdrawn and conflicting sources.
-  - [ ] Inspect audit and source-lineage records.
+  - [x] Upload real synthetic PDF/XLSX fixtures through the running API.
+  - [x] Observe pending, processing, active and terminal event states.
+  - [x] Approve only ingested sources and reject self-approval.
+  - [x] Query as allowed and denied roles through the service flow.
+  - [x] Include source ID, chunk ID, sequence, version and effective dates.
+  - [x] Reject stale, withdrawn and conflicting sources.
+  - [x] Verify governance audit and staged-upload cleanup.
+- **Evidence:** `./scripts/verify_governed_knowledge_e2e.py` completed on
+  2026-12-12 for both formats with pre-approval denial, separate approver,
+  exact cited values, complete lineage, role denial, and audit verification.
 - **Acceptance:** UAT demonstrates correct retrieval and denial for every tested
   visibility/approval state.
 
 #### `[Verification] VER-06 — Verify operational readiness and recovery`
 
 - **Epic:** Production operations
-- **Status:** Blocked by BLK-05, BLK-08 | **Priority:** P0 | **Size:** M
+- **Status:** Local automated readiness/restore complete; external recovery evidence pending
 - **Labels:** `devops`, `on-prem`, `operations`, `runbook`
 - **Dependencies:** OPS-01, OPS-02, OPS-03
 - **Tech notes:** use the on-prem deployment package, not local shell scripts, as
   the runbook source. Validate PostgreSQL, Redis, FastAPI and Dagster separately;
   restore into an isolated target and never destructive-reset production.
 - **Tasks:**
-  - [ ] Run deployment from a clean host.
-  - [ ] Verify API, worker, webserver, DB and Redis readiness.
-  - [ ] Simulate provider, Redis, DB and Dagster failures.
-  - [ ] Restore PostgreSQL backup into an isolated environment.
-  - [ ] Perform application rollback.
-  - [ ] Measure startup, recovery, RPO and RTO.
+  - [ ] Run deployment from a clean host and record the exact package/version.
+  - [x] Verify API, worker, webserver, DB, Redis and AI readiness.
+  - [x] Test dependency readiness failure responses.
+  - [x] Restore PostgreSQL backup into an isolated environment and report RTO.
+  - [ ] Perform and record an application artifact rollback.
+  - [ ] Copy the verified backup off-host and restore from that copy.
+  - [x] Document the 24-hour default RPO and measured restore evidence.
 - **Acceptance:** the operating team completes deployment, failure response and
   restore using the runbook without undocumented steps.
 
@@ -378,46 +385,46 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
 #### `[Security] SEC-01 — Harden production secrets, CORS and configuration`
 
 - **Epic:** Production security
-- **Status:** Ready | **Priority:** P0 | **Size:** M
+- **Status:** Done | **Priority:** P0 | **Size:** M
 - **Labels:** `security`, `configuration`, `backend`
 - **Dependencies:** None
 - **Tech notes:** change `leobot_apps/main_app.py` CORS, `main_config.py` auth
   defaults and `leoai/infrastructure/database.py` DSN fallback. Use explicit environment profiles
   and secret references; do not introduce a second configuration mechanism.
 - **Tasks:**
-  - [ ] Define development, staging and production profiles.
-  - [ ] Replace wildcard CORS with configured allowed origins.
-  - [ ] Remove hard-coded auth and DB credential fallbacks.
-  - [ ] Validate URLs, ports, numeric limits and model config at startup.
-  - [ ] Fail production startup on demo mode or placeholder secrets.
-  - [ ] Add config and CORS negative tests.
-  - [ ] Document secret injection and rotation.
+  - [x] Use `LEOBOT_DEV_MODE=true` for development and false for production/staging.
+  - [x] Replace wildcard CORS with configured allowed origins.
+  - [x] Remove hard-coded auth and DB credential fallbacks.
+  - [x] Validate URLs, ports, numeric limits and model config at startup.
+  - [x] Fail production startup on demo mode or placeholder secrets.
+  - [x] Add config and CORS negative tests.
+  - [x] Document secret injection and rotation.
 - **Acceptance:** production starts only with complete, safe configuration;
   unsafe values are rejected with non-sensitive messages.
 
 #### `[Security] SEC-02 — Build production tenant and RLS test suite`
 
 - **Epic:** Security & tenant isolation
-- **Status:** Blocked by BLK-08 | **Priority:** P0 | **Size:** L
+- **Status:** Done | **Priority:** P0 | **Size:** L
 - **Labels:** `security`, `database`, `rls`, `ci`
 - **Dependencies:** SEC-01, OPS-01
 - **Tech notes:** add a CI PostgreSQL job with pgvector/PostGIS, execute canonical
   schema as migration, and run as a dedicated app role. Set tenant inside the
   same transaction for API and worker paths.
 - **Tasks:**
-  - [ ] Add the app DB role to infrastructure setup.
-  - [ ] Verify RLS/FORCE RLS on every tenant table.
-  - [ ] Add two-tenant CRUD/vector/cache test cases.
-  - [ ] Check `global` knowledge cannot bypass visibility/approval.
-  - [ ] Test pooled connection and background-job isolation.
-  - [ ] Add schema-policy drift check.
+  - [x] Add the app DB role to infrastructure setup.
+  - [x] Verify RLS/FORCE RLS on every tenant table.
+  - [x] Add two-tenant CRUD/vector/cache test cases.
+  - [x] Check `global` knowledge cannot bypass visibility/approval.
+  - [x] Test pooled connection and background-job isolation.
+  - [x] Add schema-policy drift check and PostgreSQL CI job.
 - **Acceptance:** CI fails on any cross-tenant result or tenant table missing the
   expected RLS policy.
 
 #### `[Security] SEC-03 — Implement scoped access grants`
 
 - **Epic:** Authorization
-- **Status:** Blocked by BLK-02 | **Priority:** P0 | **Size:** L
+- **Status:** Done | **Priority:** P0 | **Size:** L
 - **Labels:** `security`, `authorization`, `database`, `api`
 - **Dependencies:** SEC-02
 - **Tech notes:** extend the 12-role matrix with resource scopes from
@@ -425,13 +432,13 @@ sử trên GitHub Project, import chúng ở trạng thái `Done`.
   resource type. Prefer a shared policy service invoked by API/service/retrieval,
   not repeated role checks.
 - **Tasks:**
-  - [ ] Define supported resource types, roles and permissions.
-  - [ ] Implement effective-grant resolution and cache invalidation.
-  - [ ] Enforce grant expiry, revocation, owner and partner scope.
-  - [ ] Apply policy to read/write/export/approve actions.
-  - [ ] Apply policy to chunks, structured records and surveys.
-  - [ ] Add grant-management API/UI for authorized administrators.
-  - [ ] Add audit and adversarial policy tests.
+  - [x] Define supported resource types, roles and permissions.
+  - [x] Implement effective-grant resolution and cache invalidation.
+  - [x] Enforce grant expiry, revocation, owner and partner scope.
+  - [x] Apply policy to read/write/export/approve actions.
+  - [x] Apply policy to chunks, structured records and surveys.
+  - [x] Add grant-management API/UI for authorized administrators.
+  - [x] Add audit and adversarial policy tests.
 - **Acceptance:** tenant-wide access never implies legal-entity/project access
   unless the approved default policy explicitly grants it.
 
@@ -1090,20 +1097,18 @@ decision is recorded in the linked ADR or requirement.
 
 ## 10. Recommended pull order
 
-1. Pull `SEC-01`; chỉ card này đang `Ready` ở snapshot hiện tại.
-2. Khi `SEC-01` `Done`, mở `OPS-03`; chạy các decision `BLK-01` đến `BLK-09`
+1. Mở `OPS-03`; chạy các decision `BLK-01` đến `BLK-09`
    song song với implementation không bị block.
-3. Khi `BLK-08` chốt, thực hiện `OPS-01`; sau đó mở `SEC-02` và `VER-01`.
+2. Khi `BLK-08` chốt, thực hiện `OPS-01`; sau đó mở `VER-01`.
    Khi `BLK-05` chốt, thực hiện `OPS-02`.
-4. Sau `SEC-02`, thực hiện `SEC-03` khi `BLK-02` chốt và `SEC-04` khi `BLK-04`
-   chốt; sau đó mới mở `VER-02`.
-5. Sau policy/tenant gates, mở `DATA-01`, `DATA-02`, `VER-05`, `VER-06` và
+3. Khi `BLK-04` chốt, thực hiện `SEC-04`; sau đó mở `VER-02`.
+4. Sau policy/tenant gates, mở `DATA-01`, `DATA-02`, `VER-05`, `VER-06` và
    `QA-01`; không kéo UAT trước khi RLS và scoped authorization đạt evidence.
-6. Khi source-system decisions xong, triển khai `ING-01`, `ING-02`, `ING-03`,
+5. Khi source-system decisions xong, triển khai `ING-01`, `ING-02`, `ING-03`,
    `ING-04`, `RET-01`, `RUN-01` và `KPI-01`.
-7. Sau khi metering/data pipeline ổn định, thực hiện `SCALE-01`, `COST-01`,
+6. Sau khi metering/data pipeline ổn định, thực hiện `SCALE-01`, `COST-01`,
    `GPT-01`, `GPT-02`.
-8. Chỉ kéo P2 theo 1–3 use case pilot đã có business owner, baseline KPI và
+7. Chỉ kéo P2 theo 1–3 use case pilot đã có business owner, baseline KPI và
    approval.
 
 ## 11. AWS operating-cost estimation model

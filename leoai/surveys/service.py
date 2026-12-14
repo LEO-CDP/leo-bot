@@ -28,9 +28,15 @@ from leoai.surveys.repository import SurveyRepository
 from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeNotFoundError,
+    TenantKnowledgePermissionError,
     TenantKnowledgeValidationError,
 )
 from leoai.enterprise.models import TenantIdentity
+from leoai.enterprise.authorization import (
+    ScopedAccessPolicy,
+    identity_has_tenant_wide_scope,
+)
+from leoai.enterprise.repository import TenantKnowledgeRepository
 
 
 def _tenant(identity: TenantIdentity) -> str:
@@ -114,8 +120,28 @@ def _profile_data(
 
 
 class SurveyService:
-    def __init__(self, repository: SurveyRepository | None = None):
+    def __init__(
+        self,
+        repository: SurveyRepository | None = None,
+        access_repository: TenantKnowledgeRepository | None = None,
+    ):
         self.repository = repository or SurveyRepository()
+        self.access_policy = ScopedAccessPolicy(
+            access_repository or TenantKnowledgeRepository()
+        )
+
+    async def _require_survey_access(
+        self,
+        identity: TenantIdentity,
+        action: str,
+        survey: Mapping[str, Any],
+    ) -> None:
+        if not await self.access_policy.allows(
+            identity, "surveys", action, survey
+        ):
+            raise TenantKnowledgePermissionError(
+                f"You do not have {action} access to this survey."
+            )
 
     async def list_surveys(
         self,
@@ -135,6 +161,15 @@ class SurveyService:
             status=status,
             survey_type=survey_type,
         )
+        scoped_rows = []
+        for row in rows:
+            if await self.access_policy.allows(
+                identity, "surveys", "view", row
+            ):
+                scoped_rows.append(row)
+        rows = scoped_rows
+        if not identity_has_tenant_wide_scope(identity):
+            total = len(rows)
         return SurveyListResponse(
             items=[
                 SurveyListItem.model_validate(
@@ -156,7 +191,12 @@ class SurveyService:
         )
 
     async def overview(self, identity: TenantIdentity) -> dict[str, Any]:
-        return await self.repository.survey_overview(_tenant(identity))
+        result = await self.repository.survey_overview(_tenant(identity))
+        if not await self.access_policy.allows(
+            identity, "surveys", "view", {}
+        ):
+            return {"survey_count": 0, "response_count": 0, "submitted_count": 0}
+        return result
 
     async def get_survey(
         self, identity: TenantIdentity, survey_id: UUID
@@ -164,12 +204,14 @@ class SurveyService:
         row = await self.repository.get_survey(_tenant(identity), survey_id)
         if row is None:
             raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "view", row)
         return SurveyDetail.model_validate(row)
 
     async def create_survey(
         self, identity: TenantIdentity, payload: Any
     ) -> SurveyDetail:
         values = payload.model_dump()
+        await self._require_survey_access(identity, "manage", values)
         schema = _survey_schema(values["markdown_content"])
         if schema["title"] and not values["name"]:
             values["name"] = schema["title"]
@@ -196,6 +238,7 @@ class SurveyService:
         )
         if current is None:
             raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "manage", current)
         if current["status"] == "archived":
             raise TenantKnowledgeConflictError(
                 "Archived surveys cannot be edited."
@@ -221,6 +264,12 @@ class SurveyService:
         survey_id: UUID,
         payload: SurveyMarkdownRequest,
     ) -> SurveyDetail:
+        current = await self.repository.get_survey(
+            _tenant(identity), survey_id
+        )
+        if current is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "manage", current)
         schema = _survey_schema(payload.markdown_content)
         row = await self.repository.save_draft(
             _tenant(identity),
@@ -242,6 +291,7 @@ class SurveyService:
         )
         if current is None:
             raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "manage", current)
         if current["status"] == "archived":
             raise TenantKnowledgeConflictError(
                 "Archived surveys cannot be published."
@@ -259,6 +309,12 @@ class SurveyService:
     async def archive_survey(
         self, identity: TenantIdentity, survey_id: UUID
     ) -> SurveyDetail:
+        current = await self.repository.get_survey(
+            _tenant(identity), survey_id
+        )
+        if current is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "manage", current)
         row = await self.repository.archive_survey(
             _tenant(identity), survey_id, identity.subject
         )
@@ -269,6 +325,12 @@ class SurveyService:
     async def delete_survey(
         self, identity: TenantIdentity, survey_id: UUID
     ) -> None:
+        current = await self.repository.get_survey(
+            _tenant(identity), survey_id
+        )
+        if current is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "manage", current)
         deleted = await self.repository.delete_draft(
             _tenant(identity), survey_id, identity.subject
         )
@@ -285,6 +347,7 @@ class SurveyService:
         )
         if source is None:
             raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "manage", source)
         schema = _survey_schema(source["markdown_content"])
         suffix = 1
         while True:
@@ -319,6 +382,7 @@ class SurveyService:
         survey_id: UUID,
         version: int | None = None,
     ) -> str:
+        await self.get_survey(identity, survey_id)
         row = await self.repository.get_markdown_version(
             _tenant(identity), survey_id, version
         )
@@ -447,6 +511,7 @@ class SurveyService:
         survey_id: UUID,
         response_id: UUID,
     ) -> dict[str, Any]:
+        await self.get_survey(identity, survey_id)
         row = await self.repository.get_response(
             _tenant(identity), survey_id, response_id
         )
@@ -509,7 +574,11 @@ class SurveyService:
         submitted_from: datetime | None = None,
         submitted_to: datetime | None = None,
     ) -> SurveyReport:
-        survey = await self.get_survey(identity, survey_id)
+        survey_row = await self.repository.get_survey(_tenant(identity), survey_id)
+        if survey_row is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "export", survey_row)
+        survey = SurveyDetail.model_validate(survey_row)
         rows = await self.repository.report_rows(
             _tenant(identity),
             survey_id,
@@ -552,6 +621,10 @@ class SurveyService:
         submitted_from: datetime | None = None,
         submitted_to: datetime | None = None,
     ) -> dict[str, Any]:
+        survey = await self.repository.get_survey(_tenant(identity), survey_id)
+        if survey is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "export", survey)
         rows = await self.repository.report_rows(
             _tenant(identity),
             survey_id,
@@ -627,6 +700,10 @@ class SurveyService:
         submitted_from: datetime | None = None,
         submitted_to: datetime | None = None,
     ) -> dict[str, Any]:
+        survey = await self.repository.get_survey(_tenant(identity), survey_id)
+        if survey is None:
+            raise TenantKnowledgeNotFoundError("Survey not found.")
+        await self._require_survey_access(identity, "export", survey)
         rows = await self.repository.report_rows(
             _tenant(identity),
             survey_id,

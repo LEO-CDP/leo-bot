@@ -468,35 +468,47 @@ def leo_cdp_to_leo_bot_etl():
         try:
             with psycopg.connect(dsn) as conn:
                 with conn.cursor() as cur:
-                    for chunk in chunked_iterable(profile_records, 200):
-                        args = []
-                        for r in chunk:
-                            # Convert the Python list of floats to a string representation 
-                            # (e.g. '[0.1, 0.2]') for the ::vector cast in SQL.
-                            embedding_str = str(r['profile_embedding']) if r['profile_embedding'] is not None else None
-                            
-                            metadata_json_str = r.get('metadata') # .get() is fine here, but 'metadata' is guaranteed
-                            
-                            # Safeguard: ensure metadata is a JSON string
-                            if isinstance(metadata_json_str, dict):
-                                metadata_json_str = json.dumps(metadata_json_str, ensure_ascii=False)
-                            
-                            args.append((
-                                r['cdp_profile_id'],
-                                r['tenant_id'],
-                                r.get('full_name'),
-                                r.get('email'),
-                                r.get('phone'),
-                                r.get('country'),
-                                r.get('age'),
-                                r.get('gender'),
-                                metadata_json_str, # JSON string for jsonb column
-                                embedding_str      # String array for vector column
-                            ))
+                    records_by_tenant = {}
+                    for record in profile_records:
+                        records_by_tenant.setdefault(
+                            record["tenant_id"], []
+                        ).append(record)
+                    for tenant_id, tenant_records in records_by_tenant.items():
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (tenant_id,),
+                        )
+                        for chunk in chunked_iterable(tenant_records, 200):
+                            args = []
+                            for r in chunk:
+                                # Convert the Python list of floats to a string
+                                # representation for the ::vector cast in SQL.
+                                embedding_str = (
+                                    str(r["profile_embedding"])
+                                    if r["profile_embedding"] is not None
+                                    else None
+                                )
+                                metadata_json_str = r.get("metadata")
+                                if isinstance(metadata_json_str, dict):
+                                    metadata_json_str = json.dumps(
+                                        metadata_json_str,
+                                        ensure_ascii=False,
+                                    )
+                                args.append((
+                                    r["cdp_profile_id"],
+                                    r["tenant_id"],
+                                    r.get("full_name"),
+                                    r.get("email"),
+                                    r.get("phone"),
+                                    r.get("country"),
+                                    r.get("age"),
+                                    r.get("gender"),
+                                    metadata_json_str,
+                                    embedding_str,
+                                ))
                         
-                        # Execute bulk insert/update
-                        cur.executemany(upsert_sql, args)
-                        upsert_count += len(args)
+                            cur.executemany(upsert_sql, args)
+                            upsert_count += len(args)
                 
                 # Commit the transaction
                 conn.commit()
@@ -556,37 +568,45 @@ def leo_cdp_to_leo_bot_etl():
         try:
             with psycopg.connect(dsn) as conn:
                 with conn.cursor() as cur:
-                    for chunk in chunked_iterable(txn_records, 200):
-                        args = []
-                        for r in chunk:
-                            
-                            # Convert list to string for ::vector cast
-                            embedding_str = str(r['embedding']) if r['embedding'] is not None else None
-                            
-                            args.append((
-                                # FIX 2: Use direct access r[] instead of r.get()
-                                # for keys guaranteed by the TypedDict
-                                r['tenant_id'],
-                                r['user_id'],                               
-                                r['txn_id'],
-                                r.get('cdp_profile_id'),
-                                r.get('source_system'),
-                                r['txn_type'],
-                                r.get('txn_status', 'completed'), 
-                                r.get('txn_timestamp'),
-                                r.get('amount', 0.0),
-                                r.get('currency', 'USD'),
-                                r['context_data'], # Already a JSON string
-                                embedding_str, 
-                                r.get('category_label'),
-                                r.get('intent_label'),
-                                r.get('intent_confidence', 0.0),
-                                DATA_SOURCE_TAG # Use constant
-                            ))
+                    records_by_tenant = {}
+                    for record in txn_records:
+                        records_by_tenant.setdefault(
+                            record["tenant_id"], []
+                        ).append(record)
+                    for tenant_id, tenant_records in records_by_tenant.items():
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (tenant_id,),
+                        )
+                        for chunk in chunked_iterable(tenant_records, 200):
+                            args = []
+                            for r in chunk:
+                                embedding_str = (
+                                    str(r["embedding"])
+                                    if r["embedding"] is not None
+                                    else None
+                                )
+                                args.append((
+                                    r["tenant_id"],
+                                    r["user_id"],
+                                    r["txn_id"],
+                                    r.get("cdp_profile_id"),
+                                    r.get("source_system"),
+                                    r["txn_type"],
+                                    r.get("txn_status", "completed"),
+                                    r.get("txn_timestamp"),
+                                    r.get("amount", 0.0),
+                                    r.get("currency", "USD"),
+                                    r["context_data"],
+                                    embedding_str,
+                                    r.get("category_label"),
+                                    r.get("intent_label"),
+                                    r.get("intent_confidence", 0.0),
+                                    DATA_SOURCE_TAG,
+                                ))
                         
-                        # Execute bulk insert/update
-                        cur.executemany(upsert_sql, args)
-                        upsert_count += len(args)
+                            cur.executemany(upsert_sql, args)
+                            upsert_count += len(args)
                 
                 # Commit the transaction
                 conn.commit()
@@ -634,6 +654,10 @@ def leo_cdp_to_leo_bot_etl():
                 with conn.cursor() as cur:
                     for t in tenants:
                         log.info("Refreshing metrics for tenant: %s", t)
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (t,),
+                        )
                         cur.execute("SELECT refresh_customer_metrics(%s);", (t,))
                 conn.commit()
         except psycopg.Error as e:

@@ -15,6 +15,7 @@ from pydantic import (
 from sqlalchemy import (
     ARRAY,
     Boolean,
+    BigInteger,
     Column,
     Date,
     DateTime,
@@ -99,6 +100,12 @@ real_estate_units = Table(
     Column("gross_area_m2", Numeric(12, 2)),
     Column("orientation", Text),
     Column("view_description", Text),
+    Column("address", Text),
+    Column("district", Text),
+    Column("city", Text),
+    Column("latitude", Numeric(9, 6)),
+    Column("longitude", Numeric(9, 6)),
+    Column("geom", NullType),
     Column("list_price", Numeric(18, 2)),
     Column("currency", String(10), nullable=False),
     Column("price_version", Integer, nullable=False),
@@ -289,11 +296,56 @@ knowledge_sources = Table(
         "source_type",
         PGEnum(
             "book_summary",
+            "ebook",
             "report_analytics",
             "uploaded_document",
             "web_page",
             "research_paper",
             "knowledge_base_article",
+            "textbook",
+            "white_paper",
+            "news_article",
+            "manual",
+            "faq",
+            "policy_document",
+            "course_lecture",
+            "presentation_slides",
+            "property_listing",
+            "project_brochure",
+            "floor_plan",
+            "property_valuation",
+            "market_analysis",
+            "sales_contract",
+            "lease_agreement",
+            "zoning_approval",
+            "construction_spec",
+            "handover_document",
+            "hotel_property_profile",
+            "room_inventory",
+            "travel_itinerary",
+            "tour_package",
+            "reservation_policy",
+            "guest_review",
+            "hospitality_sop",
+            "destination_guide",
+            "homestay_guesthouse_profile",
+            "restaurant_profile",
+            "cafe_bar_profile",
+            "banquet_service",
+            "travel_agency_profile",
+            "travel_transport",
+            "amusement_park_profile",
+            "spa_wellness_profile",
+            "cruise_profile",
+            "event_service",
+            "course_syllabus",
+            "lesson_plan",
+            "lecture_notes",
+            "exam_paper",
+            "student_handbook",
+            "admissions_guide",
+            "curriculum",
+            "training_material",
             "dataset",
             "code_repository",
             "api_documentation",
@@ -301,6 +353,7 @@ knowledge_sources = Table(
             "conversation_log",
             "meeting_transcript",
             "social_media_post",
+            "image",
             "video_transcript",
             "audio_transcript",
             "other",
@@ -309,8 +362,12 @@ knowledge_sources = Table(
         ),
     ),
     Column("name", Text, nullable=False),
+    Column("summary", String(500)),
     Column("code_name", String(50)),
     Column("uri", Text),
+    Column("public_slug", String(120)),
+    Column("qr_enabled", Boolean, nullable=False),
+    Column("qr_label", String(255)),
     Column(
         "status",
         PGEnum(
@@ -328,6 +385,10 @@ knowledge_sources = Table(
     Column("approval_status", Text, nullable=False),
     Column("owner_unit", Text),
     Column("content_version", Integer, nullable=False),
+    Column("chunk_count", Integer, nullable=False),
+    Column("logical_source_id", PGUUID(as_uuid=True), nullable=False),
+    Column("supersedes_source_id", PGUUID(as_uuid=True)),
+    Column("is_current", Boolean, nullable=False),
     Column("effective_from", DateTime(timezone=True)),
     Column("effective_until", DateTime(timezone=True)),
     Column("approved_by", Text),
@@ -346,13 +407,150 @@ knowledge_chunks = Table(
     "knowledge_chunks",
     tenant_metadata,
     Column("id", PGUUID(as_uuid=True), primary_key=True),
-    Column("tenant_id", String(50), nullable=False),
+    Column("tenant_id", String(50), nullable=False, primary_key=True),
     Column("source_id", PGUUID(as_uuid=True), nullable=False),
     Column("content", Text, nullable=False),
     Column("embedding", NullType, nullable=False),
     Column("chunk_sequence", Integer),
+    Column("retrievable", Boolean, nullable=False),
     Column("metadata", JSONB),
     Column("created_at", DateTime(timezone=True)),
+)
+
+data_connectors = Table(
+    "data_connectors",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("connector_key", String(150), nullable=False),
+    Column("name", String(255), nullable=False),
+    Column("connector_type", String(50), nullable=False),
+    Column("description", Text),
+    Column("secret_ref", String(500)),
+    Column("enabled", Boolean, nullable=False),
+    Column("status", String(30), nullable=False),
+    Column("metadata", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    schema="connector_metadata",
+)
+
+connector_resources = Table(
+    "connector_resources",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("connector_id", PGUUID(as_uuid=True), nullable=False),
+    Column("resource_key", String(150), nullable=False),
+    Column("name", String(255), nullable=False),
+    Column("source_kind", String(30), nullable=False),
+    Column("extraction_revision", BigInteger, nullable=False),
+    Column("extraction_hash", Text),
+    Column("connection_config", JSONB, nullable=False),
+    Column("extraction_config", JSONB, nullable=False),
+    Column("mapping_config", JSONB, nullable=False),
+    Column("approval_status", String(30), nullable=False),
+    Column("approved_by", Text),
+    Column("approved_at", DateTime(timezone=True)),
+    Column("enabled", Boolean, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    schema="connector_metadata",
+)
+
+connector_resource_revisions = Table(
+    "connector_resource_revisions",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("resource_id", PGUUID(as_uuid=True), nullable=False),
+    Column("revision", BigInteger, nullable=False),
+    Column("extraction_hash", String(64), nullable=False),
+    Column("extraction_config", JSONB, nullable=False),
+    Column("mapping_config", JSONB, nullable=False),
+    Column("approval_status", String(30), nullable=False),
+    Column("created_by", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("approved_by", Text),
+    Column("approved_at", DateTime(timezone=True)),
+    schema="connector_metadata",
+)
+
+connector_schedules = Table(
+    "connector_schedules",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("resource_id", PGUUID(as_uuid=True), nullable=False),
+    Column("schedule_type", String(30), nullable=False),
+    Column("cron_expression", String(100)),
+    Column("interval_seconds", Integer),
+    Column("timezone", String(100), nullable=False),
+    Column("batch_size", Integer, nullable=False),
+    Column("max_concurrency", Integer, nullable=False),
+    Column("enabled", Boolean, nullable=False),
+    Column("next_run_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    schema="connector_metadata",
+)
+
+connector_sync_runs = Table(
+    "connector_sync_runs",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False, primary_key=True),
+    Column("resource_id", PGUUID(as_uuid=True), nullable=False),
+    Column("schedule_id", PGUUID(as_uuid=True)),
+    Column("dagster_run_id", String(255)),
+    Column("sync_mode", String(30), nullable=False),
+    Column("extraction_revision", BigInteger, nullable=False),
+    Column("status", String(30), nullable=False),
+    Column("records_extracted", BigInteger, nullable=False),
+    Column("records_processed", BigInteger, nullable=False),
+    Column("records_skipped", BigInteger, nullable=False),
+    Column("records_failed", BigInteger, nullable=False),
+    Column("started_at", DateTime(timezone=True)),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("error_message", Text),
+    Column("execution_metadata", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    schema="connector_metadata",
+)
+
+connector_sync_batches = Table(
+    "connector_sync_batches",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False, primary_key=True),
+    Column("run_id", PGUUID(as_uuid=True), nullable=False),
+    Column("batch_number", Integer, nullable=False),
+    Column("record_count", Integer, nullable=False),
+    Column("status", String(30), nullable=False),
+    Column("processing_request_id", String(255)),
+    Column("acknowledged_at", DateTime(timezone=True)),
+    Column("started_at", DateTime(timezone=True)),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("error_message", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    schema="connector_metadata",
+)
+
+connector_sync_checkpoints = Table(
+    "connector_sync_checkpoints",
+    tenant_metadata,
+    Column("tenant_id", String(50), nullable=False, primary_key=True),
+    Column("resource_id", PGUUID(as_uuid=True), nullable=False, primary_key=True),
+    Column("extraction_revision", BigInteger, nullable=False),
+    Column("extraction_hash", String(64)),
+    Column("watermark", JSONB),
+    Column("primary_key_cursor", JSONB),
+    Column("object_cursor", JSONB),
+    Column("last_success_run_id", PGUUID(as_uuid=True)),
+    Column("last_success_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    schema="connector_metadata",
 )
 
 domain_audit_events = Table(
@@ -370,6 +568,28 @@ domain_audit_events = Table(
     Column("after_hash", Text),
     Column("detail", JSONB, nullable=False),
     Column("occurred_at", DateTime(timezone=True), nullable=False),
+)
+
+access_grants = Table(
+    "access_grants",
+    tenant_metadata,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("tenant_id", String(50), nullable=False),
+    Column("principal_type", String(20), nullable=False),
+    Column("principal_subject", Text, nullable=False),
+    Column("resource_type", String(50), nullable=False),
+    Column("resource_id", PGUUID(as_uuid=True)),
+    Column("resource_key", Text),
+    Column("legal_entity_code", String(100)),
+    Column("project_id", PGUUID(as_uuid=True)),
+    Column("role", String(50), nullable=False),
+    Column("permissions", ARRAY(Text), nullable=False),
+    Column("valid_from", DateTime(timezone=True), nullable=False),
+    Column("valid_until", DateTime(timezone=True)),
+    Column("granted_by", Text),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("revoked_by", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
 )
 
 ai_work_runs = Table(
@@ -573,6 +793,67 @@ class ExecutiveBriefWorkspace(BaseModel):
     actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class ManagementActionCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    description: str | None = Field(default=None, max_length=4000)
+    owner_subject: str | None = Field(default=None, max_length=255)
+    owner_unit: str | None = Field(default=None, max_length=100)
+    priority: Literal["low", "medium", "high", "critical"] = "medium"
+    due_at: datetime | None = None
+    source_ref: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("title")
+    @classmethod
+    def clean_management_action_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Action title cannot be blank.")
+        return cleaned
+
+    @field_validator("owner_subject", "owner_unit")
+    @classmethod
+    def clean_optional_management_action_owner(
+        cls,
+        value: str | None,
+    ) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class ManagementActionUpdateRequest(BaseModel):
+    status: Literal["open", "assigned", "in_progress", "blocked", "resolved", "cancelled"]
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    description: str | None = Field(default=None, max_length=4000)
+    owner_subject: str | None = Field(default=None, max_length=255)
+    owner_unit: str | None = Field(default=None, max_length=100)
+    priority: Literal["low", "medium", "high", "critical"] | None = None
+    due_at: datetime | None = None
+    resolution: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("title")
+    @classmethod
+    def clean_management_action_update_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Action title cannot be blank.")
+        return cleaned
+
+    @field_validator("owner_subject", "owner_unit")
+    @classmethod
+    def clean_management_action_update_owner(
+        cls,
+        value: str | None,
+    ) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
 class InvestmentPipelineWorkspace(BaseModel):
     tenant_id: str
     as_of: datetime
@@ -673,11 +954,56 @@ def _canonical_responsible_role(value: str | None) -> str | None:
 
 KnowledgeSourceTypeValue = Literal[
     "book_summary",
+    "ebook",
     "report_analytics",
     "uploaded_document",
     "web_page",
     "research_paper",
     "knowledge_base_article",
+    "textbook",
+    "white_paper",
+    "news_article",
+    "manual",
+    "faq",
+    "policy_document",
+    "course_lecture",
+    "presentation_slides",
+    "property_listing",
+    "project_brochure",
+    "floor_plan",
+    "property_valuation",
+    "market_analysis",
+    "sales_contract",
+    "lease_agreement",
+    "zoning_approval",
+    "construction_spec",
+    "handover_document",
+    "hotel_property_profile",
+    "room_inventory",
+    "travel_itinerary",
+    "tour_package",
+    "reservation_policy",
+    "guest_review",
+    "hospitality_sop",
+    "destination_guide",
+    "homestay_guesthouse_profile",
+    "restaurant_profile",
+    "cafe_bar_profile",
+    "banquet_service",
+    "travel_agency_profile",
+    "travel_transport",
+    "amusement_park_profile",
+    "spa_wellness_profile",
+    "cruise_profile",
+    "event_service",
+    "course_syllabus",
+    "lesson_plan",
+    "lecture_notes",
+    "exam_paper",
+    "student_handbook",
+    "admissions_guide",
+    "curriculum",
+    "training_material",
     "dataset",
     "code_repository",
     "api_documentation",
@@ -685,6 +1011,7 @@ KnowledgeSourceTypeValue = Literal[
     "conversation_log",
     "meeting_transcript",
     "social_media_post",
+    "image",
     "video_transcript",
     "audio_transcript",
     "other",
@@ -693,9 +1020,13 @@ KnowledgeSourceTypeValue = Literal[
 
 class KnowledgeSourceCreateRequest(DataManagementModel):
     name: str = Field(min_length=1, max_length=500)
+    summary: str | None = Field(default=None, max_length=500)
     source_type: KnowledgeSourceTypeValue = "other"
     code_name: str | None = Field(default=None, min_length=1, max_length=50)
     uri: str | None = None
+    public_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    qr_enabled: bool = True
+    qr_label: str | None = Field(default=None, max_length=255)
     visibility_scope: Literal["internal"] = "internal"
     owner_unit: str | None = None
     effective_from: datetime | None = None
@@ -706,6 +1037,16 @@ class KnowledgeSourceCreateRequest(DataManagementModel):
     opportunity_id: UUID | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("public_slug")
+    @classmethod
+    def normalize_public_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug or not all(character.isalnum() or character in "-_" for character in slug):
+            raise ValueError("Public slug may contain only letters, numbers, '_' and '-'.")
+        return slug
+
     @model_validator(mode="after")
     def validate_effectivity(self):
         if (
@@ -714,14 +1055,24 @@ class KnowledgeSourceCreateRequest(DataManagementModel):
             and self.effective_until <= self.effective_from
         ):
             raise ValueError("effective_until must be later than effective_from.")
+        if self.summary is not None:
+            self.summary = self.summary.strip()
+            if not self.summary:
+                raise ValueError("summary cannot be blank.")
+        else:
+            self.summary = self.name.strip()
         return self
 
 
 class KnowledgeSourceUpdateRequest(DataManagementModel):
     name: str | None = Field(default=None, min_length=1, max_length=500)
+    summary: str | None = Field(default=None, max_length=500)
     source_type: KnowledgeSourceTypeValue | None = None
     code_name: str | None = Field(default=None, min_length=1, max_length=50)
     uri: str | None = None
+    public_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    qr_enabled: bool | None = None
+    qr_label: str | None = Field(default=None, max_length=255)
     visibility_scope: Literal["internal"] | None = None
     owner_unit: str | None = None
     effective_from: datetime | None = None
@@ -732,10 +1083,26 @@ class KnowledgeSourceUpdateRequest(DataManagementModel):
     opportunity_id: UUID | None = None
     metadata: dict[str, Any] | None = None
 
+    @field_validator("public_slug")
+    @classmethod
+    def normalize_public_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug or not all(character.isalnum() or character in "-_" for character in slug):
+            raise ValueError("Public slug may contain only letters, numbers, '_' and '-'.")
+        return slug
+
     @model_validator(mode="after")
     def validate_update(self):
         if not self.model_fields_set:
             raise ValueError("At least one knowledge source field is required.")
+        if "summary" in self.model_fields_set and (
+            self.summary is None or not self.summary.strip()
+        ):
+            raise ValueError("summary cannot be blank.")
+        if self.summary is not None:
+            self.summary = self.summary.strip()
         required = {"name", "source_type", "visibility_scope"} & self.model_fields_set
         if any(getattr(self, field) is None for field in required):
             raise ValueError("Required knowledge source fields cannot be null.")
@@ -981,6 +1348,11 @@ class UnitCreateRequest(DataManagementModel):
     gross_area_m2: Decimal | None = Field(default=None, gt=0)
     orientation: str | None = None
     view_description: str | None = None
+    address: str | None = None
+    district: str | None = None
+    city: str | None = None
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
     list_price: Decimal | None = Field(default=None, ge=0)
     currency: str = Field(default="VND", min_length=3, max_length=10)
     price_version: int = Field(default=1, ge=1)
@@ -993,6 +1365,12 @@ class UnitCreateRequest(DataManagementModel):
     source_system: str | None = None
     source_record_id: str | None = None
     source_updated_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_coordinates(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together.")
+        return self
 
 
 class UnitUpdateRequest(DataManagementModel):
@@ -1010,6 +1388,11 @@ class UnitUpdateRequest(DataManagementModel):
     gross_area_m2: Decimal | None = Field(default=None, gt=0)
     orientation: str | None = None
     view_description: str | None = None
+    address: str | None = None
+    district: str | None = None
+    city: str | None = None
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
     list_price: Decimal | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=10)
     price_version: int | None = Field(default=None, ge=1)
@@ -1036,6 +1419,9 @@ class UnitUpdateRequest(DataManagementModel):
         } & self.model_fields_set
         if any(getattr(self, field) is None for field in required):
             raise ValueError("Required unit fields cannot be null.")
+        coordinate_fields = {"latitude", "longitude"} & self.model_fields_set
+        if coordinate_fields and len(coordinate_fields) != 2:
+            raise ValueError("latitude and longitude must be updated together.")
         return self
 
 
@@ -1208,6 +1594,14 @@ EnterpriseAgentType = Literal[
     "legal_entities",
     "business_kpis",
     "profiles",
+    "surveys",
+]
+EnterpriseDataSourceId = Literal[
+    "projects",
+    "units",
+    "investment_deals",
+    "business_kpis",
+    "customer_profile",
     "surveys",
 ]
 ExecutiveRole = Literal[
@@ -1423,8 +1817,9 @@ def identity_can_access(
         )
         return (
             role is not None
-            and executive_role_can_access(role, view)
-            and action == "view"
+            and default_executive_permissions(role)
+            .get(view, {})
+            .get(action, False)
         )
     return bool(identity.permissions.get(view, {}).get(action, False))
 
@@ -1435,6 +1830,9 @@ class EnterpriseChatRequest(BaseModel):
     agent_type: EnterpriseAgentType | Literal["auto"] = "auto"
     role: str | None = None
     source_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    data_source_ids: list[EnterpriseDataSourceId] = Field(
+        default_factory=list, max_length=6
+    )
     question_id: str | None = Field(default=None, max_length=100)
 
     @field_validator("role")
@@ -1448,6 +1846,20 @@ class EnterpriseChatRequest(BaseModel):
         return normalized
 
 
+class PublicKnowledgeChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    language: Literal["en", "vi"] = "vi"
+
+
+class PublicKnowledgeChatResponse(BaseModel):
+    source_id: UUID
+    source_name: str
+    question: str
+    answer: str
+    evidence: list["EnterpriseChatEvidence"] = Field(default_factory=list)
+    generated_at: datetime
+
+
 class EnterpriseChatEvidence(BaseModel):
     reference: str
     kind: Literal["knowledge", "record"]
@@ -1456,6 +1868,7 @@ class EnterpriseChatEvidence(BaseModel):
     record_id: str | None = None
     source_uri: str | None = None
     snippet: str = Field(max_length=500)
+    lineage: dict[str, Any] = Field(default_factory=dict)
 
 
 class EntityResolutionSummary(BaseModel):

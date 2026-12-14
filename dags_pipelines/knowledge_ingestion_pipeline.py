@@ -20,7 +20,11 @@ from leoai.knowledge.models import (
     tokenized_chunk_text,
 )
 from leoai.infrastructure.database import DEFAULT_EMBED_DIM, validate_embedding
-from leoai.knowledge.documents import extract_uploaded_text, read_staged_upload
+from leoai.knowledge.documents import (
+    extract_uploaded_text,
+    read_staged_upload,
+    remove_staged_upload,
+)
 from leoai.knowledge.ingestion.events import publish_knowledge_ingestion_event
 
 logger = logging.getLogger(__name__)
@@ -34,7 +38,7 @@ CHUNK_INSERT_BATCH_SIZE = 256
 SET_TRANSACTION_TENANT_SQL = "SELECT set_config('app.tenant_id', %s, true)"
 
 SELECT_PENDING_KNOWLEDGE_SOURCE_SQL = """
-    SELECT name, status, source_type, checksum_sha256, metadata
+    SELECT name, summary, status, source_type, checksum_sha256, metadata
     FROM knowledge_sources
     WHERE tenant_id = %s AND id = %s
     FOR UPDATE
@@ -64,7 +68,14 @@ MARK_KNOWLEDGE_SOURCE_PROCESSING_SQL = """
 
 MARK_KNOWLEDGE_SOURCE_FAILED_SQL = """
     UPDATE knowledge_sources
-    SET status = 'failed', updated_at = now()
+    SET status = 'failed',
+        chunk_count = (
+            SELECT count(*)::integer
+            FROM knowledge_chunks
+            WHERE knowledge_chunks.tenant_id = knowledge_sources.tenant_id
+              AND knowledge_chunks.source_id = knowledge_sources.id
+        ),
+        updated_at = now()
     WHERE tenant_id = %s AND id = %s
       AND status IN ('pending', 'processing')
 """
@@ -102,7 +113,8 @@ KNOWLEDGE_CHUNK_VALUES_TEMPLATE = (
 
 ACTIVATE_KNOWLEDGE_SOURCE_SQL = """
     UPDATE knowledge_sources
-    SET status = 'active', metadata = %s, updated_at = now()
+    SET status = 'active', is_current = TRUE, summary = %s,
+        chunk_count = %s, metadata = %s, updated_at = now()
     WHERE tenant_id = %s AND id = %s
 """
 
@@ -142,6 +154,7 @@ class KnowledgePostgresResource(ConfigurableResource):
 @dataclass
 class PreparedKnowledgeDocument:
     chunks: list[str]
+    summary: str
     metadata: dict[str, Any]
     model: Any
     model_metadata: dict[str, Any]
@@ -154,6 +167,8 @@ def _publish(
     *,
     dagster_run_id: str | None = None,
     chunk_count: int | None = None,
+    progress: int | None = None,
+    phase: str | None = None,
     error: str | None = None,
 ) -> None:
     try:
@@ -164,6 +179,8 @@ def _publish(
             status=status,
             dagster_run_id=dagster_run_id,
             chunk_count=chunk_count,
+            progress=progress,
+            phase=phase,
             error=error,
         )
     except Exception:
@@ -273,13 +290,40 @@ def _prepare_ingestion(
         "provider": getattr(model, "provider", None),
         "model": getattr(model, "model_name", None),
     }
+    source_name = str(source.get("name") or file_name)
+    source_summary = str(source.get("summary") or "").strip()
+    extracted_summary = extract_content_summary(text, limit=500)
+    if (
+        document.get("summary_source") == "user"
+        and source_summary
+        and len(source_summary) <= 500
+    ):
+        summary = source_summary
+    else:
+        summary = extracted_summary or source_name[:500]
     return PreparedKnowledgeDocument(
         chunks=chunks,
+        summary=summary,
         metadata=metadata,
         model=model,
         model_metadata=model_metadata,
-        source_name=str(source.get("name") or file_name),
+        source_name=source_name,
     )
+
+
+def extract_content_summary(text: str, limit: int = 500) -> str:
+    normalized = " ".join(text.split())
+    if len(normalized) <= limit:
+        return normalized
+    truncated = normalized[:limit].rstrip()
+    sentence_end = max(
+        truncated.rfind("."),
+        truncated.rfind("!"),
+        truncated.rfind("?"),
+    )
+    if sentence_end >= limit // 2:
+        return truncated[: sentence_end + 1]
+    return truncated[: max(0, limit - 1)].rstrip() + "…"
 
 
 def _iter_batches(items: Sequence[str], size: int) -> Iterator[list[str]]:
@@ -365,12 +409,15 @@ def _complete_ingestion(
     prepared: PreparedKnowledgeDocument,
     dagster_run_id: str,
 ) -> None:
+    source_id = config.source_id
+    work_run_id = config.work_run_id
+    batch_total = (
+        len(prepared.chunks) + EMBEDDING_BATCH_SIZE - 1
+    ) // EMBEDDING_BATCH_SIZE
     with pg.connect() as connection, connection.cursor(
         cursor_factory=RealDictCursor
     ) as cursor:
         cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
-        source_id = config.source_id
-        work_run_id = config.work_run_id
         cursor.execute(
             SELECT_PROCESSING_KNOWLEDGE_SOURCE_SQL,
             (config.tenant_id, source_id),
@@ -382,10 +429,16 @@ def _complete_ingestion(
             DELETE_EXISTING_KNOWLEDGE_CHUNKS_SQL,
             (config.tenant_id, source_id),
         )
+        cursor.execute(
+            """
+            UPDATE knowledge_sources
+            SET chunk_count = 0, updated_at = now()
+            WHERE tenant_id = %s AND id = %s
+            """,
+            (config.tenant_id, source_id),
+        )
+        connection.commit()
         sequence = 0
-        batch_total = (
-            len(prepared.chunks) + EMBEDDING_BATCH_SIZE - 1
-        ) // EMBEDDING_BATCH_SIZE
         for batch_number, chunk_batch, embeddings in (
             ConcurrentEmbeddingBatcher(
                 prepared.model,
@@ -394,6 +447,7 @@ def _complete_ingestion(
                 max_workers=EMBEDDING_CONCURRENCY,
             )
         ):
+            cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
             rows = [
                 (
                     str(uuid7()),
@@ -415,6 +469,7 @@ def _complete_ingestion(
                 template=KNOWLEDGE_CHUNK_VALUES_TEMPLATE,
                 page_size=CHUNK_INSERT_BATCH_SIZE,
             )
+            connection.commit()
             sequence += len(chunk_batch)
             if batch_number == 1 or batch_number % 10 == 0:
                 logger.info(
@@ -424,9 +479,23 @@ def _complete_ingestion(
                     batch_total,
                     sequence,
                 )
+        cursor.execute(SET_TRANSACTION_TENANT_SQL, (config.tenant_id,))
+        cursor.execute(
+            SELECT_PROCESSING_KNOWLEDGE_SOURCE_SQL,
+            (config.tenant_id, source_id),
+        )
+        source = cursor.fetchone()
+        if source is None or source["status"] != "processing":
+            raise RuntimeError("Knowledge source processing state changed.")
         cursor.execute(
             ACTIVATE_KNOWLEDGE_SOURCE_SQL,
-            (Json(prepared.metadata), config.tenant_id, source_id),
+            (
+                prepared.summary,
+                sequence,
+                Json(prepared.metadata),
+                config.tenant_id,
+                source_id,
+            ),
         )
         cursor.execute(
             COMPLETE_INGESTION_RUN_SQL,
@@ -472,12 +541,22 @@ class KnowledgeIngestionProcessor:
                 "processing",
                 dagster_run_id=self.dagster_run_id,
                 chunk_count=0,
+                progress=40,
+                phase="extract",
             )
             prepared = _prepare_ingestion(self.config, source)
             logger.info(
                 "Prepared knowledge source '%s': %d chunks",
                 source_name,
                 len(prepared.chunks),
+            )
+            _publish(
+                self.config,
+                "processing",
+                dagster_run_id=self.dagster_run_id,
+                chunk_count=len(prepared.chunks),
+                progress=70,
+                phase="embed",
             )
             _complete_ingestion(
                 self.pg,
@@ -487,15 +566,33 @@ class KnowledgeIngestionProcessor:
             )
             _publish(
                 self.config,
+                "processing",
+                dagster_run_id=self.dagster_run_id,
+                chunk_count=len(prepared.chunks),
+                progress=90,
+                phase="index",
+            )
+            _publish(
+                self.config,
                 "active",
                 dagster_run_id=self.dagster_run_id,
                 chunk_count=len(prepared.chunks),
+                progress=100,
+                phase="index",
             )
             logger.info(
                 "Completed knowledge ingestion for source '%s': %d chunks",
                 source_name,
                 len(prepared.chunks),
             )
+            try:
+                remove_staged_upload(self.config.staged_path)
+            except Exception:
+                logger.exception(
+                    "Unable to remove staged upload after successful ingestion "
+                    "for source %s",
+                    self.config.source_id,
+                )
             return {
                 "source_id": self.config.source_id,
                 "work_run_id": self.config.work_run_id,
@@ -514,6 +611,8 @@ class KnowledgeIngestionProcessor:
                 self.config,
                 "failed",
                 dagster_run_id=self.dagster_run_id,
+                progress=90,
+                phase="index",
                 error=error,
             )
             raise

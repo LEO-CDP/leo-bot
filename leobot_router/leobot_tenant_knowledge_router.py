@@ -1,9 +1,14 @@
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 import asyncio
+from datetime import datetime, timezone
 import json
 import logging
+import time
+import uuid
+from urllib.parse import urlencode
 
+from pydantic import BaseModel, Field, field_validator
 from fastapi import (
     APIRouter,
     Depends,
@@ -13,10 +18,16 @@ from fastapi import (
     Path,
     Query,
     Request,
+    Response,
     UploadFile,
 )
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response as FastAPIResponse
 from redis.exceptions import RedisError
+from leobot_apps.main_config import (
+    RATE_LIMIT_MAX_MESSAGES,
+    RATE_LIMIT_WINDOW_SECONDS,
+    REDIS_CLIENT,
+)
 
 from leoai.infrastructure.cache.chat import ChatResponseCache
 from leoai.enterprise.models import (
@@ -32,29 +43,40 @@ from leoai.enterprise.models import (
     GovernanceTransitionResult,
     GovernanceAction,
     ExecutiveBriefWorkspace,
+    ManagementActionCreateRequest,
+    ManagementActionUpdateRequest,
     InvestmentOpportunityDetail,
     InvestmentPipelineWorkspace,
     PaginatedRecords,
     ProjectPerformanceWorkspace,
     ProjectCustomerProfilePage,
+    PublicKnowledgeChatRequest,
+    PublicKnowledgeChatResponse,
     DataImportResult,
     LegalEntityRelationshipSummary,
     TenantIdentity,
     TenantOverview,
     ExecutiveRole,
-    KNOWLEDGE_APPROVER_ROLES,
     identity_can_access,
     normalize_executive_role,
+)
+from leoai.enterprise.knowledge_governance import (
+    KnowledgeSourceGovernancePolicy,
 )
 from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
+    TenantKnowledgePermissionError,
     TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
 )
+from leoai.enterprise.authorization import (
+    ScopedAccessPolicy,
+)
 from leoai.enterprise.service import EnterpriseChatService, TenantKnowledgeService
 from leoai.knowledge.documents import MAX_KNOWLEDGE_UPLOAD_BYTES
+from leoai.public_share import qr_png
 from leoai.knowledge.ingestion.dagster import (
     get_knowledge_ingestion_dagster_status,
 )
@@ -66,6 +88,7 @@ from leoai.knowledge.ingestion.events import (
 from leobot_router.leobot_admin_router import (
     _active_executive_permissions,
     require_authenticated_admin,
+    require_user_admin,
 )
 
 
@@ -73,10 +96,160 @@ router = APIRouter(
     prefix="/api/v1/tenant-knowledge",
     tags=["tenant-knowledge"],
 )
+public_knowledge_router = APIRouter(
+    prefix="/api/v1/public/knowledge",
+    tags=["public-knowledge"],
+)
 service = TenantKnowledgeService()
 enterprise_chat_service = EnterpriseChatService()
 chat_response_cache = ChatResponseCache()
 logger = logging.getLogger(__name__)
+
+PUBLIC_KNOWLEDGE_RATE_LIMIT_SCRIPT = """
+local window_start = ARGV[1] - ARGV[2]
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, window_start)
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+    return 0
+end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return 1
+"""
+
+
+def _public_knowledge_rate_limit(request: Request) -> None:
+    now_ms = int(time.time() * 1000)
+    client_id = (
+        request.client.host
+        if request.client and request.client.host
+        else "unknown"
+    )
+    key = f"public_knowledge_chat_rate_limit:{client_id}"
+    try:
+        allowed = REDIS_CLIENT.eval(
+            PUBLIC_KNOWLEDGE_RATE_LIMIT_SCRIPT,
+            1,
+            key,
+            now_ms,
+            RATE_LIMIT_WINDOW_SECONDS * 1000,
+            RATE_LIMIT_MAX_MESSAGES,
+            f"{now_ms}:{uuid.uuid4().hex}",
+            RATE_LIMIT_WINDOW_SECONDS,
+        )
+    except Exception as exc:
+        logger.exception("Public knowledge rate-limit store unavailable.")
+        raise HTTPException(
+            status_code=503,
+            detail="Public document chat is temporarily unavailable.",
+        ) from exc
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many public document questions.",
+            headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
+        )
+
+
+def _public_knowledge_tenant(value: str) -> str:
+    tenant_id = value.strip()
+    if (
+        not tenant_id
+        or len(tenant_id) > 50
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in tenant_id
+        )
+    ):
+        raise TenantKnowledgeValidationError("Invalid public tenant.")
+    return tenant_id
+
+
+def _public_knowledge_slug(value: str) -> str:
+    slug = value.strip().lower()
+    if (
+        not slug
+        or len(slug) > 120
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in slug
+        )
+    ):
+        raise TenantKnowledgeValidationError("Invalid public source slug.")
+    return slug
+
+
+@public_knowledge_router.get("/{public_slug}")
+async def get_public_knowledge_source(
+    public_slug: str,
+    tenant: Annotated[str, Query(max_length=50)],
+    response: Response,
+):
+    response.headers["Cache-Control"] = (
+        "no-store, no-cache, must-revalidate"
+    )
+    response.headers["Pragma"] = "no-cache"
+    try:
+        source = await service.public_knowledge_source(
+            _public_knowledge_tenant(tenant),
+            _public_knowledge_slug(public_slug),
+        )
+        return {
+            key: value
+            for key, value in source.items()
+            if key != "chunks"
+        }
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@public_knowledge_router.get("/{public_slug}/qr.png")
+async def get_public_knowledge_qr(
+    public_slug: str,
+    request: Request,
+    tenant: Annotated[str, Query(max_length=50)],
+):
+    try:
+        source = await service.public_knowledge_source(
+            _public_knowledge_tenant(tenant),
+            _public_knowledge_slug(public_slug),
+        )
+        if not source.get("qr_enabled"):
+            raise TenantKnowledgeNotFoundError(
+                "QR sharing is disabled for this knowledge source."
+            )
+        target = (
+            str(request.base_url).rstrip("/")
+            + f"/knowledge/{public_slug}"
+        )
+        target = f"{target}?{urlencode({'tenant': tenant})}"
+        return FastAPIResponse(
+            qr_png(target),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@public_knowledge_router.post(
+    "/{public_slug}/chat",
+    response_model=PublicKnowledgeChatResponse,
+    dependencies=[Depends(_public_knowledge_rate_limit)],
+)
+async def chat_with_public_knowledge(
+    public_slug: str,
+    payload: PublicKnowledgeChatRequest,
+    tenant: Annotated[str, Query(max_length=50)],
+):
+    try:
+        return await enterprise_chat_service.public_document_answer(
+            _public_knowledge_tenant(tenant),
+            _public_knowledge_slug(public_slug),
+            payload.question,
+            payload.language,
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
 
 
 def _identity(
@@ -116,28 +289,174 @@ def _require_view_access(
     return role
 
 
-def _require_source_manage_access(identity: TenantIdentity) -> ExecutiveRole:
-    role = _require_view_access(
-        identity, "knowledge-sources", action="manage"
-    )
-    if role not in KNOWLEDGE_APPROVER_ROLES:
+def _require_source_manage_access(identity: TenantIdentity) -> None:
+    _require_view_access(identity, "knowledge-sources", action="manage")
+    if not KnowledgeSourceGovernancePolicy(identity).can_review:
         raise HTTPException(
             status_code=403,
             detail="This role cannot manage knowledge sources.",
         )
-    return role
 
 
-def _require_source_approval_access(identity: TenantIdentity) -> None:
-    role = _require_source_manage_access(identity)
-    if role not in KNOWLEDGE_APPROVER_ROLES:
+class AccessGrantCreateRequest(BaseModel):
+    principal_type: Literal["user", "role"] = "user"
+    principal_subject: str | None = Field(default=None, max_length=255)
+    resource_type: str = Field(min_length=1, max_length=50)
+    resource_id: UUID | None = None
+    resource_key: str | None = Field(default=None, max_length=255)
+    legal_entity_code: str | None = Field(default=None, max_length=100)
+    project_id: UUID | None = None
+    role: ExecutiveRole
+    permissions: list[str] = Field(min_length=1, max_length=10)
+    valid_until: datetime | None = None
+
+    @field_validator("principal_subject")
+    @classmethod
+    def clean_principal_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value cannot be blank.")
+        return cleaned
+
+    @field_validator("role")
+    @classmethod
+    def normalize_grant_role(cls, value: str) -> ExecutiveRole:
+        normalized = normalize_executive_role(value)
+        if normalized is None:
+            raise ValueError("Unknown executive role.")
+        return normalized
+
+    @field_validator("valid_until")
+    @classmethod
+    def future_expiry(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value <= datetime.now(timezone.utc):
+            raise ValueError("valid_until must be in the future.")
+        return value
+
+
+def _require_grant_admin(principal: dict) -> dict:
+    if principal.get("active_dashboard_role") not in {
+        "Super Admin",
+        "CEO / Executive",
+    }:
         raise HTTPException(
             status_code=403,
-            detail=(
-                "Only Super Admin, CEO / Executive, Business Director, and "
-                "Legal & Compliance roles can approve knowledge sources."
-            ),
+            detail="Only Super Admin and CEO / Executive can manage grants.",
         )
+    return principal
+
+
+@router.get("/access-grants")
+async def list_access_grants(
+    principal_subject: str | None = Query(default=None, max_length=255),
+    principal: dict = Depends(require_user_admin),
+):
+    _require_grant_admin(principal)
+    try:
+        return await service.list_access_grants(
+            principal["tenant_id"], principal_subject
+        )
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/access-grants", status_code=201)
+async def create_access_grant(
+    payload: AccessGrantCreateRequest,
+    principal: dict = Depends(require_user_admin),
+):
+    _require_grant_admin(principal)
+    try:
+        resource_type, permissions = ScopedAccessPolicy.validate_grant(
+            payload.resource_type, payload.permissions
+        )
+        if payload.principal_type == "role":
+            principal_subject = f"role:{payload.role}"
+        elif not payload.principal_subject:
+            raise HTTPException(
+                status_code=422,
+                detail="principal_subject is required for a user grant.",
+            )
+        elif payload.principal_subject.startswith("role:"):
+            raise HTTPException(
+                status_code=422,
+                detail="User grants cannot use a role-group principal.",
+            )
+        else:
+            principal_subject = payload.principal_subject
+        row = await service.create_access_grant(
+            principal["tenant_id"],
+            actor_subject=principal["subject"],
+            principal_type=payload.principal_type,
+            principal_subject=principal_subject,
+            resource_type=resource_type,
+            resource_id=payload.resource_id,
+            resource_key=payload.resource_key,
+            legal_entity_code=payload.legal_entity_code,
+            project_id=payload.project_id,
+            role=payload.role,
+            permissions=permissions,
+            valid_until=payload.valid_until,
+        )
+        service.access_policy.invalidate(
+            principal["tenant_id"], principal_subject
+        )
+        try:
+            await enterprise_chat_service.invalidate_tenant(
+                principal["tenant_id"]
+            )
+        except RedisError:
+            logger.exception(
+                "Enterprise chat cache invalidation failed after grant creation."
+            )
+        return row
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.delete("/access-grants/{grant_id}", status_code=204)
+async def revoke_access_grant(
+    grant_id: UUID,
+    principal: dict = Depends(require_user_admin),
+):
+    _require_grant_admin(principal)
+    try:
+        grant = next(
+            (
+                item
+                for item in await service.list_access_grants(
+                    principal["tenant_id"]
+                )
+                if item["id"] == grant_id
+            ),
+            None,
+        )
+        if grant is None:
+            raise HTTPException(status_code=404, detail="Grant not found.")
+        revoked = await service.revoke_access_grant(
+            principal["tenant_id"], grant_id, principal["subject"]
+        )
+        if not revoked:
+            raise HTTPException(status_code=409, detail="Grant is already revoked.")
+        service.access_policy.invalidate(
+            principal["tenant_id"], str(grant["principal_subject"])
+        )
+        try:
+            await enterprise_chat_service.invalidate_tenant(
+                principal["tenant_id"]
+            )
+        except RedisError:
+            logger.exception(
+                "Enterprise chat cache invalidation failed after grant revocation."
+            )
+    except HTTPException:
+        raise
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
 
 
 def _error(exc: TenantKnowledgeError) -> HTTPException:
@@ -145,6 +464,8 @@ def _error(exc: TenantKnowledgeError) -> HTTPException:
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, TenantKnowledgeConflictError):
         return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, TenantKnowledgePermissionError):
+        return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, TenantKnowledgeValidationError):
         return HTTPException(status_code=422, detail=str(exc))
     if isinstance(exc, TenantKnowledgeUnavailableError):
@@ -193,6 +514,31 @@ async def get_executive_brief(identity: TenantIdentity = Depends(_identity)):
     _require_view_access(identity, "executive-brief")
     try:
         return await service.executive_brief(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/executive/management-actions")
+async def create_management_action(
+    payload: ManagementActionCreateRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "executive-brief", action="manage")
+    try:
+        return await service.create_management_action(identity, payload)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.patch("/executive/management-actions/{action_id}")
+async def update_management_action(
+    action_id: UUID,
+    payload: ManagementActionUpdateRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "executive-brief", action="manage")
+    try:
+        return await service.update_management_action(identity, action_id, payload)
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 
@@ -556,13 +902,7 @@ async def transition_knowledge_source(
     payload: GovernanceTransitionRequest,
     identity: TenantIdentity = Depends(_identity),
 ):
-    if payload.action in {
-        GovernanceAction.APPROVE,
-        GovernanceAction.REJECT,
-    }:
-        _require_source_approval_access(identity)
-    else:
-        _require_source_manage_access(identity)
+    _require_source_manage_access(identity)
     try:
         result = await service.transition_source(
             identity,
@@ -749,6 +1089,13 @@ async def knowledge_source_ingestion_events(
                             str(work_run["id"]) if work_run.get("id") else None
                         ),
                     }
+                    work_run_progress = work_run.get("progress")
+                    if isinstance(work_run_progress, int):
+                        event["progress"] = work_run_progress
+                        if work_run_progress >= 70:
+                            event["phase"] = "embed"
+                        elif work_run_progress >= 10:
+                            event["phase"] = "extract"
                     if status["latest_error"]:
                         event["error"] = status["latest_error"]
                     external_run_id = work_run.get("external_run_id")
@@ -823,7 +1170,7 @@ async def enterprise_chat(
 ):
     _require_view_access(identity, "enterprise-chat")
     try:
-        return await enterprise_chat_service.answer(
+        args = (
             identity,
             payload.question,
             payload.language,
@@ -832,6 +1179,68 @@ async def enterprise_chat(
             payload.source_ids,
             payload.question_id,
         )
+        if payload.data_source_ids:
+            return await enterprise_chat_service.answer(
+                *args, data_source_ids=payload.data_source_ids
+            )
+        return await enterprise_chat_service.answer(*args)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.get("/enterprise-chat/sources")
+async def enterprise_chat_sources(
+    response: Response,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "enterprise-chat")
+    response.headers["Cache-Control"] = (
+        "private, no-store, no-cache, must-revalidate"
+    )
+    response.headers["Pragma"] = "no-cache"
+    try:
+        data_sources = [
+            {
+                "id": f"data:{source_id}",
+                "kind": "data",
+                "data_source_id": source_id,
+                **{
+                    key: value
+                    for key, value in definition.items()
+                    if key not in {"entities", "resources", "view"}
+                },
+            }
+            for source_id, definition in (
+                enterprise_chat_service.DATA_SOURCE_CATALOG.items()
+            )
+            if identity_can_access(identity, definition["view"])
+        ]
+        documents: list[dict[str, Any]] = []
+        if identity_can_access(identity, "knowledge-sources"):
+            page_number = 1
+            while True:
+                page = await service.list_records(
+                    identity,
+                    "knowledge-sources",
+                    page=page_number,
+                    page_size=100,
+                    filters={
+                        "status": "active",
+                        "approval_status": "approved",
+                    },
+                )
+                documents.extend(
+                    {**item, "kind": "document"}
+                    for item in page.items
+                )
+                if not getattr(page, "has_next", False):
+                    break
+                page_number += 1
+        return {
+            "items": [*data_sources, *documents],
+            "data_source_count": len(data_sources),
+            "document_source_count": len(documents),
+        }
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

@@ -12,7 +12,7 @@ from google.cloud import translate_v2 as translate
 
 from leoai.chat.models import ChatMessage
 from leoai.ai.client import GeminiClient
-from google.genai.types import Schema
+from google.genai.types import Schema, Type
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -125,7 +125,7 @@ def ask_question(
 
 
 # Translates text into the target language.
-def translate_text(text: str, target: str) -> dict:
+def translate_text(text: str, target: str) -> str:
     if text == "" or text is None:
         return ""
     if isinstance(text, bytes):
@@ -202,19 +202,19 @@ def extract_data_from_chat_message_by_ai(msg: ChatMessage) -> Dict:
     
     # Define the precise schema for the extraction task
     extraction_schema = Schema(
-        type="OBJECT",
+        type=Type.OBJECT,
         properties={
-            'contacts': Schema(type="ARRAY", items=Schema(type="OBJECT", properties={
-                'first_name': Schema(type="STRING"), 'last_name': Schema(type="STRING"),
-                'description': Schema(type="STRING"), 'phone_number': Schema(type="STRING"),
-                'email': Schema(type="STRING"), 'address': Schema(type="STRING")
+            'contacts': Schema(type=Type.ARRAY, items=Schema(type=Type.OBJECT, properties={
+                'first_name': Schema(type=Type.STRING), 'last_name': Schema(type=Type.STRING),
+                'description': Schema(type=Type.STRING), 'phone_number': Schema(type=Type.STRING),
+                'email': Schema(type=Type.STRING), 'address': Schema(type=Type.STRING)
             })),
-            'places': Schema(type="ARRAY", items=Schema(type="OBJECT", properties={
-                'name': Schema(type="STRING"), 'description': Schema(type="STRING")
+            'places': Schema(type=Type.ARRAY, items=Schema(type=Type.OBJECT, properties={
+                'name': Schema(type=Type.STRING), 'description': Schema(type=Type.STRING)
             })),
-            'order_details': Schema(type="ARRAY", items=Schema(type="OBJECT", properties={
-                'product_name': Schema(type="STRING"), 'quantity': Schema(type="INTEGER"),
-                'value': Schema(type="NUMBER"), 'description': Schema(type="STRING")
+            'order_details': Schema(type=Type.ARRAY, items=Schema(type=Type.OBJECT, properties={
+                'product_name': Schema(type=Type.STRING), 'quantity': Schema(type=Type.INTEGER),
+                'value': Schema(type=Type.NUMBER), 'description': Schema(type=Type.STRING)
             }))
         }
     )

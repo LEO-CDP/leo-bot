@@ -3,11 +3,15 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from leoai.chat import storage as rag_db_manager
-from leoai.chat.storage import ChatDBManager
+from leoai.chat.storage import (
+    ChatDBManager,
+    run_chat_history_retention_loop,
+)
 
 
 def _route_client(monkeypatch):
@@ -33,7 +37,12 @@ def _route_client(monkeypatch):
 
 
 def _mock_connection(monkeypatch):
-    conn = SimpleNamespace(fetch=AsyncMock(), fetchrow=AsyncMock())
+    conn = SimpleNamespace(
+        fetch=AsyncMock(),
+        fetchrow=AsyncMock(),
+        fetchval=AsyncMock(),
+        transaction=lambda: contextmanager_stub(),
+    )
 
     @asynccontextmanager
     async def connect(_tenant_id=None):
@@ -41,6 +50,11 @@ def _mock_connection(monkeypatch):
 
     monkeypatch.setattr(rag_db_manager, "get_async_pg_conn", connect)
     return conn
+
+
+@asynccontextmanager
+async def contextmanager_stub():
+    yield
 
 
 def test_chat_session_update_validates_and_persists_changes(monkeypatch):
@@ -113,6 +127,7 @@ def test_chat_session_list_exposes_presentation_metadata(monkeypatch):
     assert sessions[0]["group"] == "Marketing"
     assert sessions[0]["renamed"] is True
     assert "metadata ->> 'pinned'" in conn.fetch.await_args.args[0]
+    assert "INTERVAL '1 day'" in conn.fetch.await_args.args[0]
 
 
 def test_chat_session_update_stores_custom_title_and_clears_group(monkeypatch):
@@ -142,3 +157,96 @@ def test_chat_session_update_stores_custom_title_and_clears_group(monkeypatch):
     args = conn.fetchrow.await_args.args
     assert '"renamed": true' in args[5]
     assert args[6] is True
+
+
+def test_chat_session_transcripts_apply_retention_cutoff(monkeypatch):
+    conn = _mock_connection(monkeypatch)
+    conn.fetch.return_value = []
+
+    asyncio.run(ChatDBManager(None).get_chat_session_messages(
+        "visitor-1", "chat_1"
+    ))
+
+    query, tenant_id, visitor_id, session_id, limit, retention_days = (
+        conn.fetch.await_args.args
+    )
+    assert "created_at >= NOW()" in query
+    assert tenant_id == "default"
+    assert visitor_id == "visitor-1"
+    assert session_id == "chat_1"
+    assert limit == 200
+    assert retention_days == 30
+
+
+def test_purge_expired_chat_history_deletes_all_related_data(monkeypatch):
+    conn = _mock_connection(monkeypatch)
+    conn.fetchval.side_effect = [True, 4, 12, 3, 2]
+
+    result = asyncio.run(ChatDBManager(None).purge_expired_chat_history(
+        tenant_id="default",
+        retention_days=30,
+    ))
+
+    assert result == {
+        "messages": 12,
+        "contexts": 3,
+        "sessions": 2,
+        "sales_leads_unlinked": 4,
+        "skipped": 0,
+    }
+    statements = [call.args[0] for call in conn.fetchval.await_args_list]
+    assert "pg_try_advisory_xact_lock" in statements[0]
+    assert "UPDATE sales_leads" in statements[1]
+    assert "DELETE FROM chat_messages" in statements[2]
+    assert "DELETE FROM conversational_context" in statements[3]
+    assert "DELETE FROM chat_sessions" in statements[4]
+    assert all(
+        call.args[1:] == ("default", 30)
+        for call in conn.fetchval.await_args_list[1:]
+    )
+
+
+def test_purge_expired_chat_history_skips_concurrent_cleanup(monkeypatch):
+    conn = _mock_connection(monkeypatch)
+    conn.fetchval.return_value = False
+
+    result = asyncio.run(ChatDBManager(None).purge_expired_chat_history(
+        tenant_id="default",
+        retention_days=30,
+    ))
+
+    assert result["skipped"] == 1
+    assert conn.fetchval.await_count == 1
+
+
+def test_purge_expired_chat_history_rejects_invalid_config(monkeypatch):
+    _mock_connection(monkeypatch)
+    with pytest.raises(ValueError, match="greater than zero"):
+        asyncio.run(ChatDBManager(None).purge_expired_chat_history(
+            retention_days=0
+        ))
+    with pytest.raises(ValueError, match="must not be empty"):
+        asyncio.run(ChatDBManager(None).purge_expired_chat_history(
+            tenant_id=" "
+        ))
+
+
+@pytest.mark.asyncio
+async def test_retention_loop_retries_after_cleanup_failure(monkeypatch):
+    purge = AsyncMock(side_effect=[
+        RuntimeError("database unavailable"),
+        asyncio.CancelledError(),
+    ])
+    monkeypatch.setattr(ChatDBManager, "purge_expired_chat_history", purge)
+    sleep = AsyncMock(return_value=None)
+    monkeypatch.setattr(rag_db_manager.asyncio, "sleep", sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_chat_history_retention_loop(
+            tenant_id="default",
+            retention_days=30,
+            interval_hours=24,
+        )
+
+    assert purge.await_count == 2
+    sleep.assert_awaited_once_with(24 * 60 * 60)

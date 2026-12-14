@@ -182,6 +182,10 @@ def stage_upload(identifier: str, extension: str, content: bytes) -> Path:
     return path
 
 
+def remove_staged_upload(path_value: str) -> None:
+    staged_upload_path(path_value).unlink()
+
+
 def _write_all(stream: BinaryIO, content: bytes) -> None:
     view = memoryview(content)
     while view:

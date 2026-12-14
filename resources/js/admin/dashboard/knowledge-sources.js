@@ -2,7 +2,7 @@
   "use strict";
 
   class KnowledgeSourceController {
-    constructor({state, dom, api, apiBase, translate, escapeHtml, humanize, canAccess}) {
+    constructor({state, dom, api, apiBase, translate, escapeHtml, humanize, canAccess, canManage}) {
       this.state = state;
       this.dom = dom;
       this.api = api;
@@ -11,11 +11,58 @@
       this.escapeHtml = escapeHtml;
       this.humanize = humanize;
       this.canAccess = canAccess;
+      this.canManage = canManage || (() => false);
     }
 
     icon(sourceType) {
       return {
         book_summary: "bi-book",
+        ebook: "bi-book",
+        textbook: "bi-book",
+        course_lecture: "bi-mortarboard",
+        presentation_slides: "bi-easel",
+        manual: "bi-journal-text",
+        faq: "bi-question-circle",
+        policy_document: "bi-shield-check",
+        white_paper: "bi-file-earmark-text",
+        news_article: "bi-newspaper",
+        image: "bi-image",
+        property_listing: "bi-house",
+        project_brochure: "bi-buildings",
+        floor_plan: "bi-map",
+        property_valuation: "bi-currency-dollar",
+        market_analysis: "bi-bar-chart-line",
+        sales_contract: "bi-file-earmark-check",
+        lease_agreement: "bi-file-earmark-lock",
+        zoning_approval: "bi-map-fill",
+        construction_spec: "bi-tools",
+        handover_document: "bi-box-arrow-in-right",
+        hotel_property_profile: "bi-building",
+        room_inventory: "bi-door-open",
+        travel_itinerary: "bi-signpost-split",
+        tour_package: "bi-compass",
+        reservation_policy: "bi-calendar-check",
+        guest_review: "bi-chat-square-heart",
+        hospitality_sop: "bi-person-workspace",
+        destination_guide: "bi-geo-alt",
+        homestay_guesthouse_profile: "bi-house-heart",
+        restaurant_profile: "bi-cup-hot",
+        cafe_bar_profile: "bi-cup-straw",
+        banquet_service: "bi-calendar2-event",
+        travel_agency_profile: "bi-briefcase",
+        travel_transport: "bi-airplane",
+        amusement_park_profile: "bi-balloon",
+        spa_wellness_profile: "bi-droplet",
+        cruise_profile: "bi-water",
+        event_service: "bi-calendar-event",
+        course_syllabus: "bi-list-columns",
+        lesson_plan: "bi-journal-check",
+        lecture_notes: "bi-pencil-square",
+        exam_paper: "bi-clipboard-check",
+        student_handbook: "bi-person-vcard",
+        admissions_guide: "bi-person-plus",
+        curriculum: "bi-diagram-3",
+        training_material: "bi-mortarboard",
         report_analytics: "bi-file-earmark-bar-graph",
         uploaded_document: "bi-file-earmark-text",
         web_page: "bi-globe2",
@@ -31,7 +78,8 @@
     }
 
     subtitle(source) {
-      return source.metadata?.document?.file_name
+      return this.localized(source, "description")
+        || source.metadata?.document?.file_name
         || source.owner_unit
         || (source.code_name ? this.humanize(source.code_name) : "")
         || this.humanize(source.source_type || "uploaded_document");
@@ -41,7 +89,7 @@
       const query = this.element("enterprise-source-search")
         .value.trim().toLocaleLowerCase();
       return this.state.enterpriseKnowledge.items.filter(source => [
-        source.name,
+        this.sourceName(source),
         source.code_name,
         source.source_type,
         this.subtitle(source),
@@ -65,12 +113,12 @@
       const chips = selected.slice(0, 3).map(source => {
         const chip = this.dom.create("span", {
           class: "enterprise-selected-source-chip",
-          title: source.name,
+          title: this.sourceName(source),
         });
         this.dom.select(chip).html(
-          `<i class="bi ${this.icon(source.source_type)}" aria-hidden="true"></i>`
+            `<i class="bi ${this.sourceIcon(source)}" aria-hidden="true"></i>`
         );
-        chip.append(document.createTextNode(source.name));
+          chip.append(document.createTextNode(this.sourceName(source)));
         return chip;
       });
       if (selected.length > 3) {
@@ -100,15 +148,16 @@
       } else {
         list.innerHTML = visible.map(source => {
           const id = String(source.id);
+          const isData = source.kind === "data";
           return `
-            <label class="enterprise-source-option">
+            <label class="enterprise-source-option ${isData ? "enterprise-source-option-data" : ""}">
               <input class="form-check-input" type="checkbox" value="${this.escapeHtml(id)}" ${knowledge.draftIds.has(id) ? "checked" : ""}>
-              <span class="enterprise-source-option-icon"><i class="bi ${this.icon(source.source_type)}" aria-hidden="true"></i></span>
+              <span class="enterprise-source-option-icon"><i class="bi ${this.sourceIcon(source)}" aria-hidden="true"></i></span>
               <span class="min-w-0">
-                <strong>${this.escapeHtml(source.name)}</strong>
+                <strong>${this.escapeHtml(this.sourceName(source))}</strong>
                 <small>${this.escapeHtml(this.subtitle(source))}</small>
               </span>
-              <span class="enterprise-source-status"><i class="bi bi-circle-fill" aria-hidden="true"></i>${this.escapeHtml(this.t("active"))}</span>
+              <span class="enterprise-source-status ${isData ? "enterprise-source-status-data" : ""}"><i class="bi bi-circle-fill" aria-hidden="true"></i>${this.escapeHtml(this.t(isData ? "liveData" : "active"))}</span>
             </label>`;
         }).join("");
       }
@@ -126,6 +175,10 @@
       );
       this.element("enterprise-source-apply").disabled =
         knowledge.draftIds.size === 0 || knowledge.loading;
+      this.element("enterprise-source-manage").classList.toggle(
+        "d-none",
+        !this.canManage()
+      );
     }
 
     setPickerOpen(open) {
@@ -142,7 +195,7 @@
         this.state.enterpriseKnowledge.draftIds = new Set(
           this.state.enterpriseKnowledge.selectedIds
         );
-        this.renderPicker();
+        void this.load({force: true, preserveSelection: true});
         this.dom.select("#enterprise-source-search").trigger("focus");
       }
     }
@@ -172,24 +225,45 @@
       this.renderSelection();
     }
 
-    async load() {
+    async load({force = false, preserveSelection = true} = {}) {
       if (!this.canAccess()) return;
       const knowledge = this.state.enterpriseKnowledge;
-      if (knowledge.loading || knowledge.loaded) {
+      if (knowledge.loading || (knowledge.loaded && !force)) {
         this.renderSelection();
         return;
       }
+      const previousSelectedIds = preserveSelection
+        ? new Set(knowledge.selectedIds)
+        : null;
+      const previousDraftIds = preserveSelection
+        ? new Set(knowledge.draftIds)
+        : null;
+      const hasSelectionState = (
+        knowledge.loaded
+        || knowledge.selectedIds.size > 0
+        || knowledge.draftIds.size > 0
+      );
       knowledge.loading = true;
       knowledge.error = "";
       this.renderPicker();
       try {
-        const result = await this.api(
-          `${this.apiBase}/resources/knowledge-sources?page=1&page_size=100&status=active&approval_status=approved`
-        );
+        const result = await this.api(`${this.apiBase}/enterprise-chat/sources`);
         knowledge.items = result.items || [];
-        knowledge.selectedIds = new Set(knowledge.items.map(source => String(source.id)));
-        knowledge.draftIds = new Set(knowledge.selectedIds);
-        knowledge.documentScoped = false;
+        const itemIds = new Set(
+          knowledge.items.map(source => String(source.id))
+        );
+        if (force && preserveSelection && hasSelectionState) {
+          knowledge.selectedIds = new Set(
+            [...previousSelectedIds].filter(id => itemIds.has(id))
+          );
+          knowledge.draftIds = new Set(
+            [...previousDraftIds].filter(id => itemIds.has(id))
+          );
+        } else {
+          knowledge.selectedIds = new Set(itemIds);
+          knowledge.draftIds = new Set(itemIds);
+          knowledge.documentScoped = false;
+        }
         knowledge.loaded = true;
       } catch (error) {
         knowledge.error = this.t("knowledgeSourcesLoadFailed", {message: error.message});
@@ -200,8 +274,27 @@
       }
     }
 
+    async refresh() {
+      return this.load({force: true, preserveSelection: true});
+    }
+
     element(id) {
       return this.dom.byId(id);
+    }
+
+    localized(source, field) {
+      if (this.state.language === "vi" && source[`${field}_vi`]) {
+        return source[`${field}_vi`];
+      }
+      return source[field] || "";
+    }
+
+    sourceName(source) {
+      return this.localized(source, "name");
+    }
+
+    sourceIcon(source) {
+      return source.icon || this.icon(source.source_type);
     }
   }
 

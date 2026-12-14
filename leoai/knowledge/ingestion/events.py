@@ -34,6 +34,8 @@ def publish_knowledge_ingestion_event(
     status: str,
     dagster_run_id: str | None = None,
     chunk_count: int | None = None,
+    progress: int | None = None,
+    phase: str | None = None,
     error: str | None = None,
 ) -> dict[str, Any]:
     event: dict[str, Any] = {
@@ -45,6 +47,10 @@ def publish_knowledge_ingestion_event(
         event["dagster_run_id"] = dagster_run_id
     if chunk_count is not None:
         event["chunk_count"] = chunk_count
+    if progress is not None:
+        event["progress"] = max(0, min(100, int(progress)))
+    if phase:
+        event["phase"] = phase
     if error:
         event["error"] = error
     encoded = json.dumps(event, separators=(",", ":"))

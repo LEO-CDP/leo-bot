@@ -1,0 +1,48 @@
+name: Enterprise tenant security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  tenant-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:18-3.6
+        env:
+          POSTGRES_DB: leo_security
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-security-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d leo_security"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      LEOBOT_DEV_MODE: "true"
+      PGSQL_DB_URL: postgresql://postgres:test-only-security-password@127.0.0.1:5432/leo_security
+      LEOBOT_RLS_TEST_DATABASE_URL: postgresql://postgres:test-only-security-password@127.0.0.1:5432/leo_security
+      LEOBOT_RLS_TEST_APP_ROLE: leo_app
+      LEOBOT_RLS_TEST_APP_PASSWORD: local-random-test-role-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install PostgreSQL client and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pip install -r requirements-dev.txt
+      - name: Install pgvector in the database service
+        run: |
+          container_id="$(docker ps --filter ancestor=postgis/postgis:18-3.6 --format '{{.ID}}')"
+          docker exec -u root "$container_id" bash -ec \
+            "apt-get update && apt-get install -y postgresql-18-pgvector"
+      - name: Run tenant and RLS contract tests
+        run: pytest -q tests/security/test_tenant_rls.py

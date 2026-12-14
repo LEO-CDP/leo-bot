@@ -1,0 +1,194 @@
+<section id="role-permissions-view" class="d-none">
+  <div class="role-permissions-intro panel mb-4">
+    <div class="panel-body d-flex flex-wrap align-items-center justify-content-between gap-4">
+      <div class="d-flex align-items-start gap-3">
+        <span class="role-permissions-heading-icon" aria-hidden="true">
+          <i class="bi bi-shield-lock"></i>
+        </span>
+        <div>
+          <span class="eyebrow text-primary" data-i18n="roleBasedAccess">Role-based access</span>
+          <h2 class="h4 mb-1" data-i18n="rolePermissionsTitle">Role Permissions</h2>
+          <p class="text-secondary mb-0" data-i18n="rolePermissionsDescription">
+            Users inherit feature access from a role group. Add resource grants only when a group needs narrower access.
+          </p>
+        </div>
+      </div>
+      <div class="role-permissions-summary">
+        <div>
+          <strong id="role-permissions-role-count">0</strong>
+          <span data-i18n="roleGroups">role groups</span>
+        </div>
+        <div>
+          <strong id="role-permissions-user-count">0</strong>
+          <span data-i18n="managedUsers">managed users</span>
+        </div>
+        <div>
+          <strong id="role-permissions-grant-count">0</strong>
+          <span data-i18n="activeGrants">active grants</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="role-permissions-grid">
+    <aside class="panel role-groups-panel">
+      <div class="panel-header">
+        <div>
+          <h3 class="h6 mb-1" data-i18n="roleGroups">Role groups</h3>
+          <p class="small text-secondary mb-0" data-i18n="roleGroupsHint">
+            Choose a group to review inherited access and members.
+          </p>
+        </div>
+      </div>
+      <div id="role-groups-list" class="role-groups-list" role="listbox"></div>
+    </aside>
+
+    <div class="role-permissions-details">
+      <div class="panel">
+        <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div>
+            <span class="small text-secondary" data-i18n="selectedRoleGroup">Selected role group</span>
+            <h3 id="selected-role-title" class="h5 mb-1"></h3>
+            <p id="selected-role-description" class="small text-secondary mb-0"></p>
+          </div>
+          <span id="selected-role-member-count" class="badge text-bg-light border"></span>
+        </div>
+        <div class="panel-body">
+          <div class="role-members-section">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <h4 class="h6 mb-0" data-i18n="groupMembers">Group members</h4>
+              <button id="open-role-user-management" class="btn btn-link btn-sm p-0" type="button">
+                <span data-i18n="manageUsers">Manage users</span>
+                <i class="bi bi-arrow-right" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div id="selected-role-members" class="role-members-list"></div>
+          </div>
+
+          <div class="role-permission-matrix mt-4">
+            <div class="d-flex align-items-center justify-content-between mb-3">
+              <div>
+                <h4 class="h6 mb-1" data-i18n="inheritedPermissions">Inherited permissions</h4>
+                <p class="small text-secondary mb-0" data-i18n="inheritedPermissionsHint">
+                  Every member receives these module-level permissions when they use this role.
+                </p>
+              </div>
+              <span class="badge text-bg-light border" data-i18n="roleDefault">Role default</span>
+            </div>
+            <div id="selected-role-permissions" class="role-permission-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel mt-4">
+    <div class="panel-header d-flex flex-wrap align-items-center justify-content-between gap-3">
+      <div>
+        <h3 class="h5 mb-1" data-i18n="resourceAccess">Resource access</h3>
+        <p class="small text-secondary mb-0" data-i18n="resourceAccessHint">
+          Grant a group or one user access to a specific entity, project, or data record.
+        </p>
+      </div>
+      <button id="role-permission-new-grant" class="btn btn-primary btn-sm" type="button"
+        aria-expanded="false" aria-controls="role-permission-grant-form-wrap">
+        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+        <span data-i18n="addResourceAccess">Add resource access</span>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div id="role-permission-grant-form-wrap" class="role-permission-grant-form-wrap d-none">
+        <form id="access-grant-form" class="row g-3">
+          <div class="col-lg-5">
+            <label class="form-label" data-i18n="grantTarget">Grant access to</label>
+            <div class="grant-target-tabs" role="group" aria-label="Grant target">
+              <input class="btn-check" type="radio" name="access-grant-principal-type"
+                id="access-grant-target-role" value="role" checked>
+              <label class="btn btn-outline-primary" for="access-grant-target-role">
+                <i class="bi bi-people me-1" aria-hidden="true"></i>
+                <span data-i18n="roleGroup">Role group</span>
+              </label>
+              <input class="btn-check" type="radio" name="access-grant-principal-type"
+                id="access-grant-target-user" value="user">
+              <label class="btn btn-outline-primary" for="access-grant-target-user">
+                <i class="bi bi-person me-1" aria-hidden="true"></i>
+                <span data-i18n="specificUser">Specific user</span>
+              </label>
+            </div>
+          </div>
+          <div id="access-grant-role-wrap" class="col-lg-7">
+            <label class="form-label" for="access-grant-role" data-i18n="roleGroup">Role group</label>
+            <select id="access-grant-role" class="form-select"></select>
+          </div>
+          <div id="access-grant-user-wrap" class="col-lg-7 d-none">
+            <label class="form-label" for="access-grant-user" data-i18n="specificUser">Specific user</label>
+            <select id="access-grant-user" class="form-select"></select>
+          </div>
+          <div class="col-lg-4">
+            <label class="form-label" for="access-grant-resource-type" data-i18n="scopeType">Scope type</label>
+            <select id="access-grant-resource-type" class="form-select">
+              <option value="project" data-i18n="project">Project</option>
+              <option value="legal_entity" data-i18n="legalEntity">Legal entity</option>
+              <option value="unit" data-i18n="unit">Unit</option>
+              <option value="opportunity" data-i18n="opportunity">Opportunity</option>
+              <option value="business_metric" data-i18n="businessMetric">Business metric</option>
+              <option value="knowledge_source" data-i18n="knowledgeSource">Knowledge source</option>
+              <option value="customer_profile" data-i18n="customerProfile">Customer profile</option>
+              <option value="survey" data-i18n="survey">Survey</option>
+              <option value="tenant" data-i18n="entireOrganization">Entire organization</option>
+            </select>
+          </div>
+          <div class="col-lg-5">
+            <label id="access-grant-scope-label" class="form-label" for="access-grant-scope"
+              data-i18n="selectResource">Select resource</label>
+            <select id="access-grant-scope" class="form-select">
+              <option value="" data-i18n="loadingOptions">Loading options…</option>
+            </select>
+            <input id="access-grant-scope-manual" class="form-control d-none"
+              placeholder="Resource UUID or profile ID">
+          </div>
+          <div class="col-lg-3">
+            <label class="form-label" for="access-grant-valid-until" data-i18n="expiresOptional">Expires (optional)</label>
+            <input id="access-grant-valid-until" class="form-control" type="datetime-local">
+          </div>
+          <fieldset class="col-12">
+            <legend class="form-label mb-2" data-i18n="scopedActions">Scoped actions</legend>
+            <div class="grant-permission-options">
+              <label><input data-access-grant-permission="view" class="form-check-input" type="checkbox" checked>
+                <span><i class="bi bi-eye" aria-hidden="true"></i><b data-i18n="viewAccess">View</b></span></label>
+              <label><input data-access-grant-permission="manage" class="form-check-input" type="checkbox">
+                <span><i class="bi bi-pencil-square" aria-hidden="true"></i><b data-i18n="manageAccess">Manage</b></span></label>
+              <label><input data-access-grant-permission="approve" class="form-check-input" type="checkbox">
+                <span><i class="bi bi-check2-circle" aria-hidden="true"></i><b data-i18n="approveAccess">Approve</b></span></label>
+              <label><input data-access-grant-permission="export" class="form-check-input" type="checkbox">
+                <span><i class="bi bi-download" aria-hidden="true"></i><b data-i18n="exportAccess">Export</b></span></label>
+            </div>
+          </fieldset>
+          <div class="col-12 d-flex justify-content-end gap-2 border-top pt-3">
+            <button id="access-grant-cancel" class="btn btn-outline-secondary" type="button"
+              data-i18n="cancel">Cancel</button>
+            <button id="access-grant-save" class="btn btn-primary" type="submit">
+              <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+              <span data-i18n="grantResourceAccess">Grant resource access</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-hover align-middle role-grants-table mb-0">
+          <thead>
+            <tr>
+              <th data-i18n="principal">Principal</th>
+              <th data-i18n="resourceScope">Resource scope</th>
+              <th data-i18n="permissions">Permissions</th>
+              <th data-i18n="validity">Validity</th>
+              <th class="text-end"><span class="visually-hidden" data-i18n="actions">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="access-grants-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>

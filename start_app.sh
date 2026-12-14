@@ -260,10 +260,10 @@ for ((attempt = 1; attempt <= DAGSTER_STARTUP_TIMEOUT; attempt++)); do
   HTTP_STATUS="$(
     curl --silent --output /dev/null --write-out '%{http_code}' \
       --connect-timeout 1 --max-time 2 \
-      "http://127.0.0.1:${DAGSTER_WEB_PORT}/" || true
+      "http://127.0.0.1:${DAGSTER_WEB_PORT}/server_info" || true
   )"
 
-  if [[ "$HTTP_STATUS" =~ ^[1-5][0-9][0-9]$ ]] \
+  if [[ "$HTTP_STATUS" == "200" ]] \
       && [[ "$WEB_PID" =~ ^[0-9]+$ ]] \
       && process_matches "$WEB_PID" "dagster-webserver" "dags_pipelines" \
       && [[ "$DAEMON_PID" =~ ^[0-9]+$ ]] \
@@ -312,7 +312,7 @@ for ((attempt = 1; attempt <= APP_STARTUP_TIMEOUT; attempt++)); do
   HTTP_STATUS="$(
     curl --silent --output /dev/null --write-out '%{http_code}' \
       --connect-timeout 1 --max-time 2 \
-      "http://127.0.0.1:${PORT}/_leoai/ping" || true
+      "http://127.0.0.1:${PORT}/_leoai/ready" || true
   )"
   if [[ "$HTTP_STATUS" == "200" ]]; then
     if (( WORKERS == 1 )); then

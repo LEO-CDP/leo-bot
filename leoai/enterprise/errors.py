@@ -10,6 +10,10 @@ class TenantKnowledgeConflictError(TenantKnowledgeError):
     """The request conflicts with current persisted state."""
 
 
+class TenantKnowledgePermissionError(TenantKnowledgeError):
+    """The authenticated principal lacks access to the requested scope."""
+
+
 class TenantKnowledgeValidationError(TenantKnowledgeError):
     """The request is outside the tenant knowledge contract."""
 

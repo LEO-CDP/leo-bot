@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlencode
 import time
 import unicodedata
 import uuid
@@ -24,11 +25,13 @@ from leoai.surveys.models import (
     SurveyUpdateRequest,
 )
 from leoai.surveys.service import SurveyService
+from leoai.public_share import qr_png
 from leoai.surveys.parser import SurveyParseError, parse_survey_markdown
 from leoai.enterprise.errors import (
     TenantKnowledgeConflictError,
     TenantKnowledgeError,
     TenantKnowledgeNotFoundError,
+    TenantKnowledgePermissionError,
     TenantKnowledgeUnavailableError,
     TenantKnowledgeValidationError,
 )
@@ -84,6 +87,8 @@ def _error(exc: TenantKnowledgeError) -> HTTPException:
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, TenantKnowledgeConflictError):
         return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, TenantKnowledgePermissionError):
+        return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, TenantKnowledgeValidationError):
         return HTTPException(status_code=422, detail=str(exc))
     if isinstance(exc, TenantKnowledgeUnavailableError):
@@ -198,7 +203,7 @@ async def parse_markdown(
     try:
         return parse_survey_markdown(payload.markdown_content)
     except SurveyParseError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=exc.to_dict()) from exc
 
 
 @management_router.get("/overview")
@@ -537,6 +542,32 @@ async def get_public_survey(
             "version": survey["version"],
             "schema": survey["schema"],
         }
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@public_router.get(
+    "/{code}/qr.png",
+    dependencies=[Depends(_survey_rate_limit)],
+)
+async def get_public_survey_qr(
+    code: str,
+    request: Request,
+    tenant: str = Query(default=DEFAULT_TENANT_ID, max_length=50),
+):
+    try:
+        survey = await service.public_survey(_public_tenant(tenant), code)
+        if not survey.get("qr_enabled"):
+            raise TenantKnowledgeNotFoundError(
+                "QR sharing is disabled for this survey."
+            )
+        target = str(request.base_url).rstrip("/") + f"/survey/{code}"
+        target = f"{target}?{urlencode({'tenant': tenant})}"
+        return Response(
+            qr_png(target),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

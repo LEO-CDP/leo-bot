@@ -22,7 +22,23 @@ fi
 
 # --- POSTGRES config ---
 POSTGRES_USER="postgres"
-POSTGRES_PASSWORD="password"
+POSTGRES_PASSWORD=""
+if [[ -n "${PGSQL_DB_URL:-}" ]]; then
+  POSTGRES_PASSWORD="$(
+    python3 -c \
+      'import sys; from urllib.parse import unquote, urlparse; print(unquote(urlparse(sys.argv[1]).password or ""))' \
+      "$PGSQL_DB_URL"
+  )"
+fi
+if [[ "${LEOBOT_DEV_MODE:-false}" != "true" ]]; then
+  if [[ -z "$POSTGRES_PASSWORD" || "$POSTGRES_PASSWORD" == "password" || "$POSTGRES_PASSWORD" == "postgres" ]]; then
+    echo "❌ Production requires a non-placeholder password in PGSQL_DB_URL." >&2
+    exit 1
+  fi
+elif [[ -z "$POSTGRES_PASSWORD" ]]; then
+  POSTGRES_PASSWORD="password"
+fi
+export POSTGRES_PASSWORD
 DEFAULT_DB="postgres"
 TARGET_DB="${TARGET_DB:-leo360}"
 KEYCLOAK_DB="keycloak"
@@ -31,8 +47,9 @@ HOST_PORT="${PGSQL_DB_PORT:-5433}"
 # --- Canonical SQL schema ---
 SQL_FILE_PATH="$PROJECT_ROOT/sql_scripts/leo360_schema.sql"
 SEARCH_INDEX_SQL_PATH="$PROJECT_ROOT/sql_scripts/geo_places_search_indexes.sql"
+APP_ROLE_SQL_PATH="$PROJECT_ROOT/sql_scripts/leo360_app_role.sql"
 
-for sql_file in "$SQL_FILE_PATH" "$SEARCH_INDEX_SQL_PATH"; do
+for sql_file in "$SQL_FILE_PATH" "$SEARCH_INDEX_SQL_PATH" "$APP_ROLE_SQL_PATH"; do
   if [[ ! -f "$sql_file" ]]; then
     echo "❌ Required SQL file not found: $sql_file" >&2
     exit 1
@@ -115,7 +132,7 @@ else
     --name "$CONTAINER_NAME" \
     --network "$VLAN_NAME" \
     -e POSTGRES_USER="$POSTGRES_USER" \
-    -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+    -e POSTGRES_PASSWORD \
     -e POSTGRES_DB="$DEFAULT_DB" \
     -p "$HOST_PORT:5432" \
     -v "$DATA_VOLUME:/var/lib/postgresql" \
@@ -205,6 +222,24 @@ for sql_file in "$SQL_FILE_PATH" "$SEARCH_INDEX_SQL_PATH"; do
   fi
 done
 
+if [[ "${LEOBOT_DEV_MODE:-false}" != "true" \
+      || -n "${LEOBOT_DB_APP_ROLE:-}" || -n "${LEOBOT_DB_APP_PASSWORD:-}" ]]; then
+  if [[ -z "${LEOBOT_DB_APP_ROLE:-}" || -z "${LEOBOT_DB_APP_PASSWORD:-}" ]]; then
+    echo "❌ LEOBOT_DB_APP_ROLE and LEOBOT_DB_APP_PASSWORD must both be configured." >&2
+    exit 1
+  fi
+  export LEOBOT_DB_APP_ROLE LEOBOT_DB_APP_PASSWORD
+  echo "🔐 Configuring non-superuser application database role..."
+  if ! docker exec -i \
+      -e LEOBOT_DB_APP_ROLE \
+      -e LEOBOT_DB_APP_PASSWORD \
+      -u postgres "$CONTAINER_NAME" \
+      psql -X -v ON_ERROR_STOP=1 -d "$TARGET_DB" < "$APP_ROLE_SQL_PATH"; then
+    echo "❌ Failed to configure application database role." >&2
+    exit 1
+  fi
+fi
+
 # --- Verify all tables exist ---
 TABLES=(
   "legal_entities" "chat_sessions" "chat_messages" "chat_message_embeddings" "geo_places"
@@ -214,6 +249,8 @@ TABLES=(
   "real_estate_projects" "real_estate_units" "sales_leads"
   "business_metric_definitions" "business_metric_values" "executive_briefs"
   "management_actions" "access_grants" "ai_work_runs"
+  "enterprise_roles" "enterprise_permissions" "enterprise_role_permissions"
+  "enterprise_user_roles" "enterprise_user_permissions"
   "investment_opportunities" "investment_scenarios" "investment_reports"
   "domain_audit_events"
 )

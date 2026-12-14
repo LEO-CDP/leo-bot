@@ -37,6 +37,8 @@ Quick navigation:
 * [Install and run LeoBot](#-setup-and-installation)
 * [Explore the API](#-api-endpoints)
 * [Run tests](#-testing)
+* [User guide — English](docs/user-guide/USER-GUIDE-english.md)
+* [Hướng dẫn người dùng — Tiếng Việt](docs/user-guide/USER-GUIDE-vietnamese.md)
 
 ---
 
@@ -294,6 +296,29 @@ LEO_DATA_ENRICHMENT_KEY=
 `LEO_DATA_ENRICHMENT_KEY` protects the authenticated knowledge-ingestion
 endpoint. Generate a long random value and keep it out of source control.
 
+`LEOBOT_DEV_MODE=true` is the development profile and is the only development
+profile switch. Set it to `false` for staging or production. At application
+startup, non-development mode requires exact comma-separated
+`CORS_ALLOWED_ORIGINS`, configured Keycloak SSO, a non-superuser
+`LEOBOT_DB_APP_ROLE`, and a `PGSQL_DB_URL` that uses that role and password.
+The PostgreSQL Docker bootstrap password is read from `PGSQL_DB_URL`; do not
+store a second `POSTGRES_PASSWORD`.
+
+Configure secrets through the deployment secret manager or protected process
+environment. Rotation requires updating the secret reference, rotating the
+PostgreSQL role password or Keycloak client secret, and restarting the
+application processes. Never commit `.env` or put resolved secrets in
+logs, command arguments, SQL seed files, or this repository.
+
+```bash
+CORS_ALLOWED_ORIGINS=https://admin.example.com
+PGSQL_DB_URL=postgresql://<app-role>:<app-password>@<host>:<port>/<database>
+LEOBOT_DB_APP_ROLE=<app-role>
+LEOBOT_DB_APP_PASSWORD=<app-password>
+LEOBOT_BASIC_AUTH_USERNAME=<email-admin>
+LEOBOT_BASIC_AUTH_PASSWORD=<long-random-secret>
+```
+
 #### Google Login (Web One Tap)
 
 ```bash
@@ -415,12 +440,15 @@ KEYCLOAK_REALM=master
 KEYCLOAK_CLIENT_ID=leobot
 KEYCLOAK_CLIENT_SECRET=
 KEYCLOAK_CALLBACK_URL=https://leobot.example.com/_leoai/sso/callback
+KEYCLOAK_REQUIRED_ACR=mfa
 KEYCLOAK_VERIFY_SSL=true
 ```
 
 When `KEYCLOAK_ENABLED=true`, `KEYCLOAK_CLIENT_SECRET` is required. Use
 `KEYCLOAK_VERIFY_SSL=false` only for a local development Keycloak instance
-where certificate verification is intentionally unavailable.
+where certificate verification is intentionally unavailable. Production
+sessions use PKCE/state/nonce, validated issuer/audience/signature/expiry/MFA
+claims, HttpOnly cookies, CSRF tokens, absolute expiry and token revocation.
 
 #### Database, Redis, and channel integrations
 
@@ -435,7 +463,14 @@ RATE_LIMIT_MAX_MESSAGES=30
 RATE_LIMIT_WINDOW_SECONDS=60
 SURVEY_RATE_LIMIT_MAX_REQUESTS=50
 SURVEY_RATE_LIMIT_WINDOW_SECONDS=60
+CHAT_HISTORY_RETENTION_DAYS=30
+CHAT_HISTORY_CLEANUP_INTERVAL_HOURS=24
+CHAT_HISTORY_RETENTION_TENANT_ID=default
 ```
+
+Chat messages, embeddings, conversation context, and expired sessions are
+purged after 30 days by default. Reads apply the same cutoff, and linked sales
+leads retain their CRM record after the chat reference is removed.
 
 Facebook Messenger and Zalo OA webhooks use:
 
@@ -458,7 +493,7 @@ sudo apt install python-is-python3 python3.12-venv
 python3.12 -m venv env
 source env/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 This project uses Python **3.12** for both development and production. The
@@ -1187,6 +1222,16 @@ env/bin/python -m pytest -q \
   tests/places/test_geo_place_events.py \
   tests/infrastructure/test_startup_sql.py
 node --test tests/browser/leocdp.chatbot.test.cjs
+```
+
+Real governed-knowledge UAT uses the running API, Dagster, PostgreSQL, and AI
+embedding provider. It generates one synthetic PDF and one XLSX, proves
+pre-approval denial, waits for ingestion, approves with a separate user,
+verifies exact cited values plus source/chunk/version lineage, checks a denied
+role, and confirms the governance audit event:
+
+```bash
+./scripts/verify_governed_knowledge_e2e.py
 ```
 
 Opt-in integration checks use rollback-only schemas and isolated Redis keys:

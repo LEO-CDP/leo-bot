@@ -276,6 +276,9 @@ class SurveyRepository:
                     name=payload["name"],
                     description=payload.get("description"),
                     survey_type=payload["survey_type"],
+                    public_slug=payload.get("public_slug") or payload["code"],
+                    qr_enabled=payload.get("qr_enabled", True),
+                    qr_label=payload.get("qr_label"),
                     status="draft",
                     current_version=0,
                     draft_version_id=version_id,
@@ -387,7 +390,14 @@ class SurveyRepository:
                 "updated_by": subject,
                 "updated_at": now,
             }
-            for field in ("name", "description", "survey_type"):
+            for field in (
+                "name",
+                "description",
+                "survey_type",
+                "public_slug",
+                "qr_enabled",
+                "qr_label",
+            ):
                 if field in payload:
                     master_values[field] = payload[field]
             await unit.session.execute(
@@ -579,6 +589,9 @@ class SurveyRepository:
                     customer_surveys.c.name,
                     customer_surveys.c.description,
                     customer_surveys.c.survey_type,
+                    customer_surveys.c.public_slug,
+                    customer_surveys.c.qr_enabled,
+                    customer_surveys.c.qr_label,
                     customer_survey_versions.c.id.label("version_id"),
                     customer_survey_versions.c.version,
                     customer_survey_versions.c.schema_json,
@@ -597,7 +610,10 @@ class SurveyRepository:
                 )
                 .where(
                     customer_surveys.c.tenant_id == tenant_id,
-                    customer_surveys.c.code == code,
+                    or_(
+                        customer_surveys.c.public_slug == code,
+                        customer_surveys.c.code == code,
+                    ),
                     customer_surveys.c.status == "published",
                 )
             )

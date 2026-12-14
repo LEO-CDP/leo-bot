@@ -25,9 +25,13 @@ Below is the verified Keycloak configuration used for **LEO BOT Admin SSO**.
 | **Service Accounts Roles**                | ❌                                                    |
 | **Front Channel Logout**                  | ✅ On                                                 |
 | **Front-Channel Logout Session Required** | ✅ On                                                 |
-| **Valid Redirect URIs**                   | `https://leobot.example.com/_leoai/sso/callback/*`   |
-| **Valid Post Logout Redirect URIs**       | `https://leobot.example.com/_leoai/sso/callback/*`   |
-| **Web Origins**                           | `*` *(for development only; restrict in production)* |
+| **Valid Redirect URIs**                   | `https://leobot.example.com/_leoai/sso/callback`     |
+| **Valid Post Logout Redirect URIs**       | `https://leobot.example.com/_leoai/sso/callback`     |
+| **Web Origins**                           | `https://leobot.example.com`                         |
+
+Production must not use wildcard redirect or web-origin entries. Configure an
+authentication flow that produces the `acr`/`amr` assurance configured in
+`KEYCLOAK_REQUIRED_ACR`; password-only tokens are rejected.
 
 💡 **Note:**
 Ensure `Client authentication` is toggled **On** — this makes it a *confidential client*, matching the FastAPI configuration that requires `KEYCLOAK_CLIENT_SECRET`.

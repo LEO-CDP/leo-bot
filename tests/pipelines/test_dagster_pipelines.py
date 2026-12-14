@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 
 import pytest
 from dagster import Definitions, validate_run_config
@@ -94,6 +95,19 @@ def test_arango_pipeline_contains_expected_ops():
         "load_profiles_to_pg",
         "load_txns_to_pg",
     }
+
+
+def test_arango_pipeline_sets_tenant_context_before_each_worker_write():
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "dags_pipelines"
+        / "arango_to_postgres_leo_cdp.py"
+    ).read_text()
+
+    assert source.count(
+        "SELECT set_config('app.tenant_id', %s, true)"
+    ) == 3
+    assert "records_by_tenant" in source
 
 
 def test_arango_pipeline_run_config_validates(monkeypatch):

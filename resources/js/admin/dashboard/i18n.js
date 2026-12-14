@@ -14,7 +14,11 @@
     }
 
     text(language, key, parameters = {}) {
-      const value = this.texts[language]?.[key] || this.texts.en?.[key] || key;
+      const value = this.texts[language]?.[key]
+        || this.texts.en?.[key]
+        || this.valueTexts[language]?.[key]
+        || this.valueTexts.en?.[key]
+        || key;
       return Object.entries(parameters).reduce(
         (result, [name, replacement]) =>
           result.replace(`{${name}}`, String(replacement)),

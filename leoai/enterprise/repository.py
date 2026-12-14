@@ -13,7 +13,6 @@ from sqlalchemy import (
     and_,
     cast,
     delete,
-    distinct,
     exists,
     func,
     insert,
@@ -22,7 +21,7 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import CursorResult, URL, make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -32,6 +31,7 @@ from sqlalchemy.ext.asyncio import (
 from uuid6 import uuid7
 
 from leoai.infrastructure.database import DATABASE_URL, DEFAULT_EMBED_DIM, to_pgvector
+from leobot_apps.main_config import CHAT_HISTORY_RETENTION_DAYS
 from leoai.enterprise.data.enterprise_data_query import EnterpriseAnalyticsQuery
 from leoai.surveys.models import customer_survey_responses, customer_surveys
 from leoai.enterprise.errors import (
@@ -41,6 +41,7 @@ from leoai.enterprise.errors import (
 )
 from leoai.enterprise.models import (
     ai_work_runs,
+    access_grants,
     business_metric_definitions,
     business_metric_values,
     domain_audit_events,
@@ -65,6 +66,349 @@ from leoai.enterprise.models import (
 
 MAX_FILTERS = 12
 MAX_FILTER_LENGTH = 200
+
+OVERVIEW_COUNTS_SQL = text(
+    """
+    SELECT
+        (SELECT count(*) FROM legal_entities
+         WHERE tenant_id = :tenant_id) AS legal_entities,
+        (SELECT count(*) FROM real_estate_projects
+         WHERE tenant_id = :tenant_id) AS projects,
+        (SELECT count(*) FROM real_estate_units
+         WHERE tenant_id = :tenant_id) AS units,
+        (SELECT count(*) FROM real_estate_units
+         WHERE tenant_id = :tenant_id
+           AND inventory_status IN ('available', 'hold')) AS active_units,
+        (SELECT count(*) FROM investment_opportunities
+         WHERE tenant_id = :tenant_id) AS investment_opportunities,
+        (SELECT count(*) FROM customer_surveys
+         WHERE tenant_id = :tenant_id) AS surveys,
+        (SELECT count(*) FROM customer_profile
+         WHERE tenant_id = :tenant_id) AS customer_profiles
+    """
+)
+
+OVERVIEW_KNOWLEDGE_GOVERNANCE_SQL = text(
+    """
+    SELECT
+        approval_status,
+        visibility_scope,
+        status,
+        GROUPING(approval_status)::int AS grouping_approval,
+        GROUPING(visibility_scope)::int AS grouping_visibility,
+        GROUPING(status)::int AS grouping_status,
+        count(*) AS row_count
+    FROM knowledge_sources
+    WHERE tenant_id = :tenant_id
+    GROUP BY GROUPING SETS (
+        (approval_status),
+        (visibility_scope),
+        (status)
+    )
+    """
+)
+
+OVERVIEW_KNOWLEDGE_QUALITY_SQL = text(
+    """
+    SELECT
+        count(*) AS source_count,
+        coalesce(sum(chunk_count), 0) AS chunk_count,
+        count(*) FILTER (
+            WHERE source_record_id IS NOT NULL
+              AND content_version > 0
+        ) AS versioned,
+        count(*) FILTER (
+            WHERE effective_from IS NOT NULL
+               OR effective_until IS NOT NULL
+        ) AS effective_dated,
+        count(*) FILTER (
+            WHERE metadata ? 'citation_ids'
+               OR metadata ? 'citations'
+        ) AS with_citations,
+        count(*) FILTER (
+            WHERE EXISTS (
+                SELECT 1
+                FROM domain_audit_events AS audit
+                WHERE audit.tenant_id = knowledge_sources.tenant_id
+                  AND audit.entity_type = 'knowledge_sources'
+                  AND audit.entity_id = knowledge_sources.id
+            )
+        ) AS with_audit
+    FROM knowledge_sources
+    WHERE tenant_id = :tenant_id
+    """
+)
+
+CUSTOMER_PROFILE_PROJECT_SQL = text(
+    """
+    SELECT id, name
+    FROM real_estate_projects
+    WHERE tenant_id = :tenant_id AND id = :project_id
+    """
+)
+
+CUSTOMER_PROFILE_DETAIL_SQL = text(
+    """
+    SELECT cp.cdp_profile_id, cp.profile_kind, cp.profile_status,
+           cp.full_name, cp.email, cp.phone, cp.country, cp.age,
+           cp.gender, cp.preferred_language, cp.last_contact_at,
+           cp.data_classification, cp.metadata, cp.created_at,
+           cp.updated_at, rp.name AS project_name
+    FROM customer_profile AS cp
+    LEFT JOIN real_estate_projects AS rp
+      ON rp.tenant_id = cp.tenant_id
+     AND rp.id::text = cp.metadata ->> 'project_id'
+    WHERE cp.tenant_id = :tenant_id
+      AND cp.cdp_profile_id = :cdp_profile_id
+    """
+)
+
+CUSTOMER_PROFILE_ACTIVITY_SQL = text(
+    """
+    SELECT event_type, title, description, occurred_at, metadata
+    FROM (
+        SELECT 'survey'::text AS event_type,
+               cs.name AS title,
+               csr.response_code AS description,
+               coalesce(csr.submitted_at, csr.started_at) AS occurred_at,
+               jsonb_build_object(
+                   'survey_id', csr.survey_id::text,
+                   'response_id', csr.id::text,
+                   'survey_type', cs.survey_type,
+                   'status', csr.status
+               ) AS metadata
+        FROM customer_survey_responses AS csr
+        JOIN customer_surveys AS cs
+          ON cs.tenant_id = csr.tenant_id
+         AND cs.id = csr.survey_id
+        WHERE csr.tenant_id = :tenant_id
+          AND csr.customer_profile_id = :cdp_profile_id
+
+        UNION ALL
+
+        SELECT CASE cm.touchpoint_id
+                   WHEN 'document_agent' THEN 'document_query'
+                   ELSE 'knowledge_question'
+               END AS event_type,
+               left(cm.message, 180) AS title,
+               cm.channel AS description,
+               cm.created_at AS occurred_at,
+               jsonb_build_object(
+                   'session_id', cm.chat_session_id,
+                   'touchpoint_id', cm.touchpoint_id,
+                   'intent', cm.last_intent_label
+               ) AS metadata
+        FROM chat_messages AS cm
+        WHERE cm.tenant_id = :tenant_id
+          AND cm.cdp_profile_id = :cdp_profile_id
+          AND cm.role = 'user'
+          AND cm.created_at >= NOW()
+              - (:chat_retention_days * INTERVAL '1 day')
+    ) AS profile_activity
+    ORDER BY occurred_at DESC
+    LIMIT 30
+    """
+)
+
+RETRIEVE_ENTERPRISE_CHUNKS_SQL = text(
+    """
+    WITH vector_candidates AS (
+        SELECT kc.tenant_id, kc.id
+        FROM knowledge_chunks AS kc
+        JOIN knowledge_sources AS ks
+          ON ks.tenant_id = kc.tenant_id
+         AND ks.id = kc.source_id
+        WHERE kc.tenant_id IN (:tenant_id, 'global')
+          AND ks.tenant_id IN (:tenant_id, 'global')
+          AND kc.retrievable
+          AND ks.is_current
+          AND ks.status = 'active'
+          AND ks.approval_status = 'approved'
+          AND (
+              (ks.tenant_id = :tenant_id
+               AND ks.visibility_scope IN ('internal', 'partner', 'public'))
+              OR (ks.tenant_id = 'global'
+                  AND ks.visibility_scope = 'public')
+          )
+          AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+          AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+          AND (
+              CAST(:restrict_sources AS boolean) = FALSE
+              OR kc.source_id::text IN (
+                  SELECT jsonb_array_elements_text(CAST(:source_ids AS jsonb))
+              )
+          )
+        ORDER BY kc.embedding <=> CAST(:query_vector AS vector)
+        LIMIT :candidate_limit
+    ),
+    lexical_chunk_candidates AS (
+        SELECT kc.tenant_id, kc.id
+        FROM knowledge_chunks AS kc
+        JOIN knowledge_sources AS ks
+          ON ks.tenant_id = kc.tenant_id
+         AND ks.id = kc.source_id
+        WHERE kc.tenant_id IN (:tenant_id, 'global')
+          AND ks.tenant_id IN (:tenant_id, 'global')
+          AND kc.retrievable
+          AND ks.is_current
+          AND ks.status = 'active'
+          AND ks.approval_status = 'approved'
+          AND (
+              (ks.tenant_id = :tenant_id
+               AND ks.visibility_scope IN ('internal', 'partner', 'public'))
+              OR (ks.tenant_id = 'global'
+                  AND ks.visibility_scope = 'public')
+          )
+          AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+          AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+          AND to_tsvector('simple', kc.content)
+              @@ plainto_tsquery('simple', :search_text)
+          AND (
+              CAST(:restrict_sources AS boolean) = FALSE
+              OR kc.source_id::text IN (
+                  SELECT jsonb_array_elements_text(CAST(:source_ids AS jsonb))
+              )
+          )
+        ORDER BY ts_rank_cd(
+            to_tsvector('simple', kc.content),
+            plainto_tsquery('simple', :search_text)
+        ) DESC
+        LIMIT :candidate_limit
+    ),
+    lexical_source_candidates AS (
+        SELECT kc.tenant_id, kc.id
+        FROM knowledge_sources AS ks
+        JOIN knowledge_chunks AS kc
+          ON kc.tenant_id = ks.tenant_id
+         AND kc.source_id = ks.id
+        WHERE ks.tenant_id IN (:tenant_id, 'global')
+          AND kc.tenant_id = ks.tenant_id
+          AND kc.retrievable
+          AND ks.is_current
+          AND ks.status = 'active'
+          AND ks.approval_status = 'approved'
+          AND (
+              (ks.tenant_id = :tenant_id
+               AND ks.visibility_scope IN ('internal', 'partner', 'public'))
+              OR (ks.tenant_id = 'global'
+                  AND ks.visibility_scope = 'public')
+          )
+          AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+          AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+          AND to_tsvector(
+              'simple',
+              coalesce(ks.name, '') || ' ' ||
+              coalesce(ks.summary, '') || ' ' ||
+              coalesce(ks.code_name, '') || ' ' ||
+              coalesce(ks.metadata::text, '')
+          ) @@ plainto_tsquery('simple', :search_text)
+          AND (
+              CAST(:restrict_sources AS boolean) = FALSE
+              OR ks.id::text IN (
+                  SELECT jsonb_array_elements_text(CAST(:source_ids AS jsonb))
+              )
+          )
+        ORDER BY ts_rank_cd(
+            to_tsvector(
+                'simple',
+                coalesce(ks.name, '') || ' ' ||
+                coalesce(ks.summary, '') || ' ' ||
+                coalesce(ks.code_name, '') || ' ' ||
+                coalesce(ks.metadata::text, '')
+            ),
+            plainto_tsquery('simple', :search_text)
+        ) DESC
+        LIMIT :candidate_limit
+    ),
+    candidate_chunks AS (
+        SELECT tenant_id, id FROM vector_candidates
+        UNION
+        SELECT tenant_id, id FROM lexical_chunk_candidates
+        UNION
+        SELECT tenant_id, id FROM lexical_source_candidates
+    )
+    SELECT
+        kc.id,
+        kc.source_id,
+        kc.content,
+        kc.chunk_sequence,
+        kc.metadata,
+        ks.content_version,
+        ks.effective_from,
+        ks.effective_until,
+        ks.name AS source_name,
+        ks.code_name,
+        ks.source_type::text AS source_type,
+        ks.uri,
+        ks.updated_at,
+        (kc.embedding <=> CAST(:query_vector AS vector)) AS distance,
+        ts_rank_cd(
+            to_tsvector(
+                'simple',
+                coalesce(ks.name, '') || ' ' ||
+                coalesce(ks.code_name, '') || ' ' ||
+                coalesce(ks.source_type::text, '') || ' ' ||
+                kc.content
+            ),
+            plainto_tsquery('simple', :search_text)
+        ) AS lexical_score
+    FROM knowledge_chunks AS kc
+    JOIN candidate_chunks AS candidate
+      ON candidate.tenant_id = kc.tenant_id
+     AND candidate.id = kc.id
+    JOIN knowledge_sources AS ks
+      ON ks.tenant_id = kc.tenant_id
+     AND ks.id = kc.source_id
+    WHERE kc.tenant_id IN (:tenant_id, 'global')
+      AND ks.tenant_id IN (:tenant_id, 'global')
+      AND kc.retrievable
+      AND ks.is_current
+      AND ks.status = 'active'
+      AND ks.approval_status = 'approved'
+      AND (
+          (ks.tenant_id = :tenant_id
+           AND ks.visibility_scope IN ('internal', 'partner', 'public'))
+          OR (ks.tenant_id = 'global'
+              AND ks.visibility_scope = 'public')
+      )
+      AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+      AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+      AND (
+          CAST(:restrict_sources AS boolean) = FALSE
+          OR kc.source_id::text IN (
+              SELECT jsonb_array_elements_text(CAST(:source_ids AS jsonb))
+          )
+      )
+    ORDER BY
+        (ts_rank_cd(
+            to_tsvector(
+                'simple',
+                coalesce(ks.name, '') || ' ' ||
+                coalesce(ks.code_name, '') || ' ' ||
+                coalesce(ks.source_type::text, '') || ' ' ||
+                kc.content
+            ),
+            plainto_tsquery('simple', :search_text)
+        ) > 0) DESC,
+        CASE
+            WHEN coalesce(kc.metadata->>'embedding_seed', '')
+                = 'deterministic'
+            THEN 1 ELSE 0
+        END ASC,
+        ts_rank_cd(
+            to_tsvector(
+                'simple',
+                coalesce(ks.name, '') || ' ' ||
+                coalesce(ks.code_name, '') || ' ' ||
+                coalesce(ks.source_type::text, '') || ' ' ||
+                kc.content
+            ),
+            plainto_tsquery('simple', :search_text)
+        ) DESC,
+        kc.embedding <=> CAST(:query_vector AS vector)
+    LIMIT :limit
+    """
+)
 
 
 class FilterKind(str, Enum):
@@ -126,20 +470,6 @@ def _choice(values: Sequence[str] | type[Enum]) -> Mapping[str, str]:
     if isinstance(values, type):
         values = [item.value for item in values]
     return {value: value for value in values}
-
-
-def _chunk_count() -> ColumnElement[int]:
-    return (
-        select(func.count())
-        .select_from(knowledge_chunks)
-        .where(
-            knowledge_chunks.c.tenant_id == knowledge_sources.c.tenant_id,
-            knowledge_chunks.c.source_id == knowledge_sources.c.id,
-        )
-        .correlate(knowledge_sources)
-        .scalar_subquery()
-        .label("chunk_count")
-    )
 
 
 def _work_run_source_name() -> ColumnElement[Any]:
@@ -219,7 +549,10 @@ RESOURCE_CATALOG = {
                 _choice(LegalEntityStatus),
             )
         },
-        order_by=(legal_entities.c.legal_name.asc(),),
+        order_by=(
+            legal_entities.c.updated_at.desc(),
+            legal_entities.c.legal_name.asc(),
+        ),
     ),
     "projects": ResourceDefinition(
         fields=(
@@ -287,6 +620,11 @@ RESOURCE_CATALOG = {
             real_estate_units.c.gross_area_m2,
             real_estate_units.c.orientation,
             real_estate_units.c.view_description,
+            real_estate_units.c.address,
+            real_estate_units.c.district,
+            real_estate_units.c.city,
+            real_estate_units.c.latitude,
+            real_estate_units.c.longitude,
             real_estate_units.c.list_price,
             real_estate_units.c.currency,
             real_estate_units.c.price_version,
@@ -305,6 +643,9 @@ RESOURCE_CATALOG = {
             real_estate_units.c.block_code,
             real_estate_units.c.unit_type,
             real_estate_units.c.orientation,
+            real_estate_units.c.address,
+            real_estate_units.c.district,
+            real_estate_units.c.city,
         ),
         filters={
             "project_id": FilterDefinition(
@@ -320,7 +661,7 @@ RESOURCE_CATALOG = {
             ),
         },
         order_by=(
-            real_estate_units.c.project_id.asc(),
+            real_estate_units.c.updated_at.desc(),
             real_estate_units.c.unit_code.asc(),
         ),
     ),
@@ -420,6 +761,7 @@ RESOURCE_CATALOG = {
             ),
         },
         order_by=(
+            business_metric_definitions.c.updated_at.desc(),
             business_metric_definitions.c.name.asc(),
             business_metric_definitions.c.version.desc(),
         ),
@@ -430,13 +772,21 @@ RESOURCE_CATALOG = {
             knowledge_sources.c.user_id,
             knowledge_sources.c.source_type,
             knowledge_sources.c.name,
+            knowledge_sources.c.summary,
             knowledge_sources.c.code_name,
             knowledge_sources.c.uri,
+            knowledge_sources.c.public_slug,
+            knowledge_sources.c.qr_enabled,
+            knowledge_sources.c.qr_label,
             knowledge_sources.c.status,
             knowledge_sources.c.visibility_scope,
             knowledge_sources.c.approval_status,
             knowledge_sources.c.owner_unit,
             knowledge_sources.c.content_version,
+            knowledge_sources.c.chunk_count,
+            knowledge_sources.c.logical_source_id,
+            knowledge_sources.c.supersedes_source_id,
+            knowledge_sources.c.is_current,
             knowledge_sources.c.effective_from,
             knowledge_sources.c.effective_until,
             knowledge_sources.c.approved_by,
@@ -454,8 +804,10 @@ RESOURCE_CATALOG = {
             knowledge_sources.c.name,
             knowledge_sources.c.code_name,
             knowledge_sources.c.uri,
+            knowledge_sources.c.public_slug,
             knowledge_sources.c.source_record_id,
             knowledge_sources.c.owner_unit,
+            knowledge_sources.c.summary,
         ),
         filters={
             "status": FilterDefinition(
@@ -508,9 +860,9 @@ RESOURCE_CATALOG = {
         },
         order_by=(
             knowledge_sources.c.updated_at.desc(),
+            knowledge_sources.c.id.desc(),
             knowledge_sources.c.name.asc(),
         ),
-        extra_select=(_chunk_count(),),
     ),
     "audit-events": ResourceDefinition(
         fields=(
@@ -718,6 +1070,23 @@ class TenantKnowledgeUnitOfWork:
         self.session = session
         self.tenant_id = tenant_id
 
+    async def assert_ingestion_work_run(
+        self, source_id: UUID, work_run_id: UUID
+    ) -> None:
+        result = await self.session.execute(
+            select(ai_work_runs.c.id).where(
+                ai_work_runs.c.tenant_id == self.tenant_id,
+                ai_work_runs.c.id == work_run_id,
+                ai_work_runs.c.work_type == "knowledge_ingestion",
+                ai_work_runs.c.resource_type == "knowledge_sources",
+                ai_work_runs.c.resource_id == source_id,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise TenantKnowledgeConflictError(
+                "Work run does not belong to the knowledge source."
+            )
+
     async def lock_source(self, source_id: UUID) -> Mapping[str, Any] | None:
         result = await self.session.execute(
             select(knowledge_sources)
@@ -729,6 +1098,24 @@ class TenantKnowledgeUnitOfWork:
         )
         row = result.mappings().one_or_none()
         return dict(row) if row else None
+
+    async def source_ingestion_ready(self, source_id: UUID) -> bool:
+        result = await self.session.execute(
+            select(
+                knowledge_sources.c.status,
+                knowledge_sources.c.chunk_count,
+            )
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+        )
+        row = result.mappings().one_or_none()
+        return bool(
+            row
+            and row["status"] == "active"
+            and int(row["chunk_count"] or 0) > 0
+        )
 
     async def lock_record(
         self, resource: str, record_id: UUID
@@ -871,6 +1258,21 @@ class TenantKnowledgeUnitOfWork:
                 raise TenantKnowledgeValidationError(
                     "effective_until must be later than effective_from."
                 )
+            checksum = values.get("checksum_sha256")
+            if isinstance(checksum, str) and checksum:
+                checksum_clauses = [
+                    knowledge_sources.c.tenant_id == self.tenant_id,
+                    knowledge_sources.c.checksum_sha256 == checksum,
+                ]
+                if excluding_id is not None:
+                    checksum_clauses.append(knowledge_sources.c.id != excluding_id)
+                duplicate = await self.session.execute(
+                    select(knowledge_sources.c.id).where(*checksum_clauses).limit(1)
+                )
+                if duplicate.scalar_one_or_none() is not None:
+                    raise TenantKnowledgeConflictError(
+                        "A knowledge source with this checksum already exists."
+                    )
             return
 
         clauses = [table.c.tenant_id == self.tenant_id, unique_clause]
@@ -1019,7 +1421,7 @@ class TenantKnowledgeUnitOfWork:
                 definition.table.c.id == record_id,
             )
         )
-        if not result.rowcount:
+        if not type_cast(CursorResult[Any], result).rowcount:
             raise TenantKnowledgeNotFoundError("Record not found.")
         await self.append_audit_event(
             subject=subject,
@@ -1040,37 +1442,80 @@ class TenantKnowledgeUnitOfWork:
             raise TenantKnowledgeValidationError(
                 "Chunk and embedding counts must match."
             )
+        source = await self.lock_source(source_id)
+        if source is None:
+            raise TenantKnowledgeNotFoundError("Knowledge source not found.")
         await self.session.execute(
             delete(knowledge_chunks).where(
                 knowledge_chunks.c.tenant_id == self.tenant_id,
                 knowledge_chunks.c.source_id == source_id,
             )
         )
+        rows = []
         for sequence, (content, embedding) in enumerate(zip(chunks, embeddings)):
             vector = f"[{', '.join(map(str, embedding))}]"
+            rows.append({
+                "id": uuid7(),
+                "tenant_id": self.tenant_id,
+                "source_id": source_id,
+                "content": content,
+                "embedding": vector,
+                "chunk_sequence": sequence,
+                "metadata": json.dumps({"ingestion": "document_upload"}),
+            })
+        if rows:
             await self.session.execute(
                 text(
                     """
                     INSERT INTO knowledge_chunks (
                         id, tenant_id, source_id, content, embedding,
-                        chunk_sequence, metadata
+                        chunk_sequence, retrievable, metadata
                     ) VALUES (
                         :id, :tenant_id, :source_id, :content,
-                        CAST(:embedding AS vector), :chunk_sequence,
+                        CAST(:embedding AS vector), :chunk_sequence, FALSE,
                         CAST(:metadata AS JSONB)
                     )
                     """
                 ),
-                {
-                    "id": uuid7(),
-                    "tenant_id": self.tenant_id,
-                    "source_id": source_id,
-                    "content": content,
-                    "embedding": vector,
-                    "chunk_sequence": sequence,
-                    "metadata": json.dumps({"ingestion": "document_upload"}),
-                },
+                rows,
             )
+        await self.session.execute(
+            update(knowledge_chunks)
+            .where(
+                knowledge_chunks.c.tenant_id == self.tenant_id,
+                knowledge_chunks.c.source_id == source_id,
+            )
+            .values(
+                retrievable=select(
+                    and_(
+                        knowledge_sources.c.is_current,
+                        knowledge_sources.c.status == "active",
+                        knowledge_sources.c.approval_status == "approved",
+                    )
+                )
+                .where(
+                    knowledge_sources.c.tenant_id == self.tenant_id,
+                    knowledge_sources.c.id == source_id,
+                )
+                .scalar_subquery()
+            )
+        )
+        await self.session.execute(
+            update(knowledge_sources)
+            .where(
+                knowledge_sources.c.tenant_id == self.tenant_id,
+                knowledge_sources.c.id == source_id,
+            )
+        .values(
+            chunk_count=select(func.count())
+            .select_from(knowledge_chunks)
+            .where(
+                knowledge_chunks.c.tenant_id == self.tenant_id,
+                knowledge_chunks.c.source_id == source_id,
+            )
+            .scalar_subquery()
+        )
+        )
 
     async def update_source(
         self,
@@ -1105,6 +1550,14 @@ class TenantKnowledgeUnitOfWork:
                 knowledge_sources.c.updated_at,
             )
         )
+        await self.session.execute(
+            update(knowledge_chunks)
+            .where(
+                knowledge_chunks.c.tenant_id == self.tenant_id,
+                knowledge_chunks.c.source_id == source_id,
+            )
+            .values(retrievable=(approval_status == "approved"))
+        )
         return dict(result.mappings().one())
 
     async def mark_source_pending(
@@ -1122,8 +1575,9 @@ class TenantKnowledgeUnitOfWork:
     async def mark_ingestion_submission_failed(
         self, source_id: UUID, work_run_id: UUID, error_detail: str
     ) -> None:
+        await self.assert_ingestion_work_run(source_id, work_run_id)
         now = func.now()
-        await self.session.execute(
+        source_result = await self.session.execute(
             update(knowledge_sources)
             .where(
                 knowledge_sources.c.tenant_id == self.tenant_id,
@@ -1131,11 +1585,14 @@ class TenantKnowledgeUnitOfWork:
             )
             .values(status="failed", updated_at=now)
         )
-        await self.session.execute(
+        work_result = await self.session.execute(
             update(ai_work_runs)
             .where(
                 ai_work_runs.c.tenant_id == self.tenant_id,
                 ai_work_runs.c.id == work_run_id,
+                ai_work_runs.c.work_type == "knowledge_ingestion",
+                ai_work_runs.c.resource_type == "knowledge_sources",
+                ai_work_runs.c.resource_id == source_id,
             )
             .values(
                 status="failed",
@@ -1145,6 +1602,14 @@ class TenantKnowledgeUnitOfWork:
                 updated_at=now,
             )
         )
+        if type_cast(CursorResult[Any], source_result).rowcount != 1:
+            raise TenantKnowledgeNotFoundError(
+                "Knowledge source not found."
+            )
+        if type_cast(CursorResult[Any], work_result).rowcount != 1:
+            raise TenantKnowledgeConflictError(
+                "Work run does not belong to the knowledge source."
+            )
 
     async def reconcile_ingestion_terminal_status(
         self,
@@ -1152,6 +1617,7 @@ class TenantKnowledgeUnitOfWork:
         work_run_id: UUID,
         dagster_status: str,
     ) -> None:
+        await self.assert_ingestion_work_run(source_id, work_run_id)
         now = func.now()
         if dagster_status == "SUCCESS":
             await self.session.execute(
@@ -1168,6 +1634,9 @@ class TenantKnowledgeUnitOfWork:
                 .where(
                     ai_work_runs.c.tenant_id == self.tenant_id,
                     ai_work_runs.c.id == work_run_id,
+                    ai_work_runs.c.work_type == "knowledge_ingestion",
+                    ai_work_runs.c.resource_type == "knowledge_sources",
+                    ai_work_runs.c.resource_id == source_id,
                     ai_work_runs.c.status.in_(["queued", "running"]),
                 )
                 .values(
@@ -1194,6 +1663,9 @@ class TenantKnowledgeUnitOfWork:
                 .where(
                     ai_work_runs.c.tenant_id == self.tenant_id,
                     ai_work_runs.c.id == work_run_id,
+                    ai_work_runs.c.work_type == "knowledge_ingestion",
+                    ai_work_runs.c.resource_type == "knowledge_sources",
+                    ai_work_runs.c.resource_id == source_id,
                     ai_work_runs.c.status.in_(["queued", "running"]),
                 )
                 .values(
@@ -1214,6 +1686,8 @@ class TenantKnowledgeUnitOfWork:
             .where(
                 ai_work_runs.c.tenant_id == self.tenant_id,
                 ai_work_runs.c.id == work_run_id,
+                ai_work_runs.c.work_type == "knowledge_ingestion",
+                ai_work_runs.c.resource_type == "knowledge_sources",
             )
             .values(external_run_id=external_run_id, updated_at=func.now())
             .returning(
@@ -1227,7 +1701,12 @@ class TenantKnowledgeUnitOfWork:
                 ai_work_runs.c.updated_at,
             )
         )
-        return dict(result.mappings().one())
+        row = result.mappings().one_or_none()
+        if row is None:
+            raise TenantKnowledgeConflictError(
+                "Work run is not a knowledge ingestion run."
+            )
+        return dict(row)
 
     async def create_work_run(
         self,
@@ -1327,131 +1806,60 @@ class TenantKnowledgeRepository:
     async def overview(self, tenant_id: str) -> OverviewRows:
         async with self.transaction(tenant_id) as unit:
             session = unit.session
-            counts_statement = select(
-                select(func.count())
-                .select_from(legal_entities)
-                .where(legal_entities.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("legal_entities"),
-                select(func.count())
-                .select_from(real_estate_projects)
-                .where(real_estate_projects.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("projects"),
-                select(func.count())
-                .select_from(real_estate_units)
-                .where(real_estate_units.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("units"),
-                select(func.count())
-                .select_from(real_estate_units)
-                .where(
-                    real_estate_units.c.tenant_id == tenant_id,
-                    real_estate_units.c.inventory_status.in_(["available", "hold"]),
-                )
-                .scalar_subquery()
-                .label("active_units"),
-                select(func.count())
-                .select_from(investment_opportunities)
-                .where(investment_opportunities.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("investment_opportunities"),
-                select(func.count())
-                .select_from(knowledge_sources)
-                .where(knowledge_sources.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("knowledge_sources"),
-                select(func.count())
-                .select_from(knowledge_chunks)
-                .where(knowledge_chunks.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("knowledge_chunks"),
-                select(func.count())
-                .select_from(customer_surveys)
-                .where(customer_surveys.c.tenant_id == tenant_id)
-                .scalar_subquery()
-                .label("surveys"),
-            )
-            counts = dict((await session.execute(counts_statement)).mappings().one())
-            profile_count = await session.execute(
-                text(
-                    "SELECT count(*) FROM customer_profile "
-                    "WHERE tenant_id = :tenant_id"
-                ),
+            counts_result = await session.execute(
+                OVERVIEW_COUNTS_SQL,
                 {"tenant_id": tenant_id},
             )
-            counts["customer_profiles"] = int(profile_count.scalar_one())
+            counts = dict(counts_result.mappings().one())
 
+            knowledge_result = await session.execute(
+                OVERVIEW_KNOWLEDGE_GOVERNANCE_SQL,
+                {"tenant_id": tenant_id},
+            )
             governance: list[dict[str, Any]] = []
-            for target, column in (
-                ("approval_status", knowledge_sources.c.approval_status),
-                ("visibility_scope", knowledge_sources.c.visibility_scope),
-                ("status", knowledge_sources.c.status),
-            ):
-                result = await session.execute(
-                    select(column.label(target), func.count().label("count"))
-                    .where(knowledge_sources.c.tenant_id == tenant_id)
-                    .group_by(column)
+            counts["knowledge_sources"] = 0
+            counts["knowledge_chunks"] = 0
+            for row in knowledge_result.mappings():
+                grouping = (
+                    row["grouping_approval"],
+                    row["grouping_visibility"],
+                    row["grouping_status"],
                 )
-                for row in result.mappings():
-                    governance.append(
-                        {
-                            "approval_status": row[target]
-                            if target == "approval_status"
-                            else None,
-                            "visibility_scope": row[target]
-                            if target == "visibility_scope"
-                            else None,
-                            "status": row[target] if target == "status" else None,
-                            "count": row["count"],
-                        }
-                    )
+                if grouping == (0, 1, 1):
+                    governance.append({
+                        "approval_status": row["approval_status"],
+                        "visibility_scope": None,
+                        "status": None,
+                        "count": row["row_count"],
+                    })
+                elif grouping == (1, 0, 1):
+                    governance.append({
+                        "approval_status": None,
+                        "visibility_scope": row["visibility_scope"],
+                        "status": None,
+                        "count": row["row_count"],
+                    })
+                elif grouping == (1, 1, 0):
+                    governance.append({
+                        "approval_status": None,
+                        "visibility_scope": None,
+                        "status": row["status"],
+                        "count": row["row_count"],
+                    })
 
-            audit_exists = exists(
-                select(domain_audit_events.c.id).where(
-                    domain_audit_events.c.tenant_id == knowledge_sources.c.tenant_id,
-                    domain_audit_events.c.entity_type == "knowledge_sources",
-                    domain_audit_events.c.entity_id == knowledge_sources.c.id,
-                )
+            quality_result = await session.execute(
+                OVERVIEW_KNOWLEDGE_QUALITY_SQL,
+                {"tenant_id": tenant_id},
             )
-            quality_statement = select(
-                func.count(
-                    distinct(knowledge_sources.c.id)
-                )
-                .filter(
-                    knowledge_sources.c.source_record_id.is_not(None),
-                    knowledge_sources.c.content_version > 0,
-                )
-                .label("versioned"),
-                func.count(
-                    distinct(knowledge_sources.c.id)
-                )
-                .filter(
-                    or_(
-                        knowledge_sources.c.effective_from.is_not(None),
-                        knowledge_sources.c.effective_until.is_not(None),
-                    )
-                )
-                .label("effective_dated"),
-                func.count(
-                    distinct(knowledge_sources.c.id)
-                )
-                .filter(
-                    or_(
-                        knowledge_sources.c.metadata.has_key("citation_ids"),
-                        knowledge_sources.c.metadata.has_key("citations"),
-                    )
-                )
-                .label("with_citations"),
-                func.count(
-                    distinct(knowledge_sources.c.id)
-                )
-                .filter(audit_exists)
-                .label("with_audit"),
-            ).where(knowledge_sources.c.tenant_id == tenant_id)
-            quality = dict(
-                (await session.execute(quality_statement)).mappings().one()
-            )
+            quality_row = quality_result.mappings().one()
+            counts["knowledge_sources"] = quality_row["source_count"]
+            counts["knowledge_chunks"] = quality_row["chunk_count"]
+            quality = {
+                "versioned": quality_row["versioned"],
+                "effective_dated": quality_row["effective_dated"],
+                "with_citations": quality_row["with_citations"],
+                "with_audit": quality_row["with_audit"],
+            }
 
             activity_result = await session.execute(
                 select(
@@ -1480,6 +1888,192 @@ class TenantKnowledgeRepository:
             )
             activity = [dict(row) for row in activity_result.mappings()]
         return OverviewRows(counts, governance, quality, activity)
+
+    async def effective_access_grants(
+        self,
+        tenant_id: str,
+        principal_subject: str,
+        role_names: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        now = func.now()
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(access_grants)
+                .where(
+                    access_grants.c.tenant_id == tenant_id,
+                    or_(
+                        access_grants.c.principal_subject == principal_subject,
+                        and_(
+                            access_grants.c.principal_type == "role",
+                            access_grants.c.principal_subject.in_([
+                                f"role:{role}" for role in role_names
+                            ]),
+                        ),
+                    ),
+                    access_grants.c.revoked_at.is_(None),
+                    access_grants.c.valid_from <= now,
+                    or_(
+                        access_grants.c.valid_until.is_(None),
+                        access_grants.c.valid_until > now,
+                    ),
+                )
+                .order_by(access_grants.c.created_at.desc())
+            )
+            return [dict(row) for row in result.mappings()]
+
+    async def list_access_grants(
+        self, tenant_id: str, principal_subject: str | None = None
+    ) -> list[dict[str, Any]]:
+        statement = select(access_grants).where(
+            access_grants.c.tenant_id == tenant_id
+        )
+        if principal_subject:
+            statement = statement.where(
+                access_grants.c.principal_subject == principal_subject
+            )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                statement.order_by(access_grants.c.created_at.desc())
+            )
+            return [dict(row) for row in result.mappings()]
+
+    async def create_access_grant(
+        self,
+        tenant_id: str,
+        *,
+        actor_subject: str,
+        principal_type: str,
+        principal_subject: str,
+        resource_type: str,
+        resource_id: UUID | None,
+        resource_key: str | None,
+        legal_entity_code: str | None,
+        project_id: UUID | None,
+        role: str,
+        permissions: Sequence[str],
+        valid_until: datetime | None,
+    ) -> dict[str, Any]:
+        grant_id = uuid7()
+        async with self.transaction(tenant_id) as unit:
+            await unit._assert_legal_entity_exists(legal_entity_code)
+            await unit._assert_project_exists(project_id)
+            direct_tables = {
+                "legal_entity": legal_entities,
+                "project": real_estate_projects,
+                "unit": real_estate_units,
+                "opportunity": investment_opportunities,
+                "business_metric": business_metric_definitions,
+                "knowledge_source": knowledge_sources,
+                "survey": customer_surveys,
+                "work_run": ai_work_runs,
+                "audit_event": domain_audit_events,
+            }
+            direct_table = direct_tables.get(resource_type)
+            if resource_id is not None and direct_table is not None:
+                exists_result = await unit.session.execute(
+                    select(direct_table.c.id).where(
+                        direct_table.c.tenant_id == tenant_id,
+                        direct_table.c.id == resource_id,
+                    )
+                )
+                if exists_result.scalar_one_or_none() is None:
+                    raise TenantKnowledgeValidationError(
+                        "The scoped resource does not belong to this tenant."
+                    )
+            if resource_type == "customer_profile" and resource_key:
+                exists_result = await unit.session.execute(
+                    text(
+                        "SELECT 1 FROM customer_profile "
+                        "WHERE tenant_id = :tenant_id "
+                        "AND cdp_profile_id = :resource_key"
+                    ),
+                    {
+                        "tenant_id": tenant_id,
+                        "resource_key": resource_key,
+                    },
+                )
+                if exists_result.scalar_one_or_none() is None:
+                    raise TenantKnowledgeValidationError(
+                        "The scoped customer profile does not belong to this tenant."
+                    )
+            result = await unit.session.execute(
+                insert(access_grants)
+                .values(
+                    id=grant_id,
+                    tenant_id=tenant_id,
+                    principal_type=principal_type,
+                    principal_subject=principal_subject,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    resource_key=resource_key,
+                    legal_entity_code=legal_entity_code,
+                    project_id=project_id,
+                    role=role,
+                    permissions=list(permissions),
+                    valid_until=valid_until,
+                    granted_by=actor_subject,
+                )
+                .returning(*access_grants.c)
+            )
+            row = dict(result.mappings().one())
+            await unit.append_audit_event(
+                subject=actor_subject,
+                action="access_grant.created",
+                entity_type="access_grants",
+                entity_id=grant_id,
+                detail={
+                    "principal_subject": principal_subject,
+                    "principal_type": principal_type,
+                    "resource_type": resource_type,
+                    "resource_id": str(resource_id) if resource_id else None,
+                    "resource_key": resource_key,
+                    "legal_entity_code": legal_entity_code,
+                    "project_id": str(project_id) if project_id else None,
+                    "permissions": list(permissions),
+                },
+            )
+            return row
+
+    async def revoke_access_grant(
+        self,
+        tenant_id: str,
+        grant_id: UUID,
+        actor_subject: str,
+    ) -> bool:
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                update(access_grants)
+                .where(
+                    access_grants.c.tenant_id == tenant_id,
+                    access_grants.c.id == grant_id,
+                    access_grants.c.revoked_at.is_(None),
+                )
+                .values(revoked_at=func.now(), revoked_by=actor_subject)
+                .returning(
+                    access_grants.c.principal_subject,
+                    access_grants.c.resource_type,
+                    access_grants.c.resource_id,
+                    access_grants.c.permissions,
+                )
+            )
+            row = result.mappings().one_or_none()
+            if row is None:
+                return False
+            await unit.append_audit_event(
+                subject=actor_subject,
+                action="access_grant.revoked",
+                entity_type="access_grants",
+                entity_id=grant_id,
+                detail={
+                    "principal_subject": row["principal_subject"],
+                    "resource_type": row["resource_type"],
+                    "resource_id": (
+                        str(row["resource_id"]) if row["resource_id"] else None
+                    ),
+                    "permissions": list(row["permissions"]),
+                },
+            )
+            return True
 
     async def list_records(
         self,
@@ -1682,6 +2276,113 @@ class TenantKnowledgeRepository:
             await unit.replace_source_chunks(source_id, chunks, embeddings)
             return row
 
+    async def get_public_knowledge_source(
+        self, tenant_id: str, public_slug: str
+    ) -> dict[str, Any] | None:
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                select(
+                    knowledge_sources.c.id,
+                    knowledge_sources.c.name,
+                    knowledge_sources.c.summary,
+                    knowledge_sources.c.source_type,
+                    knowledge_sources.c.code_name,
+                    knowledge_sources.c.uri,
+                    knowledge_sources.c.public_slug,
+                    knowledge_sources.c.qr_enabled,
+                    knowledge_sources.c.qr_label,
+                    knowledge_sources.c.chunk_count,
+                    knowledge_sources.c.updated_at,
+                )
+                .where(
+                    knowledge_sources.c.tenant_id == tenant_id,
+                    knowledge_sources.c.public_slug == public_slug,
+                    knowledge_sources.c.is_current.is_(True),
+                    knowledge_sources.c.status == "active",
+                    knowledge_sources.c.approval_status == "approved",
+                    knowledge_sources.c.visibility_scope == "public",
+                    or_(
+                        knowledge_sources.c.effective_from.is_(None),
+                        knowledge_sources.c.effective_from <= func.now(),
+                    ),
+                    or_(
+                        knowledge_sources.c.effective_until.is_(None),
+                        knowledge_sources.c.effective_until >= func.now(),
+                    ),
+                )
+                .limit(1)
+            )
+            row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def retrieve_public_knowledge_chunks(
+        self,
+        tenant_id: str,
+        source_id: UUID,
+        embedding: list[float],
+        query: str,
+        *,
+        limit: int = 6,
+    ) -> list[dict[str, Any]]:
+        if len(embedding) != DEFAULT_EMBED_DIM:
+            raise TenantKnowledgeValidationError(
+                f"Enterprise knowledge embeddings must have "
+                f"{DEFAULT_EMBED_DIM} dimensions."
+            )
+        statement = text(
+            """
+            SELECT
+                kc.id,
+                kc.source_id,
+                kc.content,
+                kc.chunk_sequence,
+                kc.metadata,
+                ks.content_version,
+                ks.effective_from,
+                ks.effective_until,
+                ks.name AS source_name,
+                ks.code_name,
+                ks.source_type::text AS source_type,
+                ks.uri,
+                ks.updated_at
+            FROM knowledge_chunks AS kc
+            JOIN knowledge_sources AS ks
+              ON ks.tenant_id = kc.tenant_id
+             AND ks.id = kc.source_id
+            WHERE kc.tenant_id = :tenant_id
+              AND kc.source_id = :source_id
+              AND kc.retrievable
+              AND ks.is_current
+              AND ks.status = 'active'
+              AND ks.approval_status = 'approved'
+              AND ks.visibility_scope = 'public'
+              AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+              AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+            ORDER BY
+                (kc.embedding <=> CAST(:query_vector AS vector))
+                - 0.15 * ts_rank_cd(
+                    to_tsvector(
+                        'simple',
+                        coalesce(ks.name, '') || ' ' || kc.content
+                    ),
+                    plainto_tsquery('simple', :search_text)
+                )
+            LIMIT :limit
+            """
+        )
+        async with self.transaction(tenant_id) as unit:
+            result = await unit.session.execute(
+                statement,
+                {
+                    "tenant_id": tenant_id,
+                    "source_id": source_id,
+                    "query_vector": to_pgvector(embedding),
+                    "search_text": query.strip(),
+                    "limit": max(1, min(8, limit)),
+                },
+            )
+            return [dict(row) for row in result.mappings()]
+
     async def create_pending_knowledge_source(
         self,
         tenant_id: str,
@@ -1775,7 +2476,7 @@ class TenantKnowledgeRepository:
                 select(
                     knowledge_sources.c.id,
                     knowledge_sources.c.status,
-                    _chunk_count(),
+                    knowledge_sources.c.chunk_count,
                 ).where(
                     knowledge_sources.c.tenant_id == tenant_id,
                     knowledge_sources.c.id == source_id,
@@ -2001,86 +2702,19 @@ class TenantKnowledgeRepository:
         clean_query = query.strip()
         async with self.transaction(tenant_id) as unit:
             result = await unit.session.execute(
-                text(
-                    """
-                    SELECT
-                        kc.id,
-                        kc.source_id,
-                        kc.content,
-                        kc.chunk_sequence,
-                        kc.metadata,
-                        ks.name AS source_name,
-                        ks.code_name,
-                        ks.source_type::text AS source_type,
-                        ks.uri,
-                        ks.updated_at,
-                        (kc.embedding <=> CAST(:query_vector AS vector)) AS distance,
-                        ts_rank_cd(
-                            to_tsvector(
-                                'simple',
-                                coalesce(ks.name, '') || ' ' ||
-                                coalesce(ks.code_name, '') || ' ' ||
-                                coalesce(ks.source_type::text, '') || ' ' ||
-                                kc.content
-                            ),
-                            plainto_tsquery('simple', :search_text)
-                        ) AS lexical_score
-                    FROM knowledge_chunks AS kc
-                    JOIN knowledge_sources AS ks
-                      ON ks.tenant_id = kc.tenant_id
-                     AND ks.id = kc.source_id
-                    WHERE kc.tenant_id = :tenant_id
-                      AND ks.tenant_id = :tenant_id
-                      AND ks.status = 'active'
-                      AND ks.approval_status = 'approved'
-                      AND ks.visibility_scope IN ('internal', 'partner', 'public')
-                      AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
-                      AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
-                      AND (
-                          CAST(:restrict_sources AS boolean) = FALSE
-                          OR kc.source_id::text IN (
-                              SELECT jsonb_array_elements_text(
-                                  CAST(:source_ids AS jsonb)
-                              )
-                          )
-                      )
-                    ORDER BY
-                        (ts_rank_cd(
-                            to_tsvector(
-                                'simple',
-                                coalesce(ks.name, '') || ' ' ||
-                                coalesce(ks.code_name, '') || ' ' ||
-                                coalesce(ks.source_type::text, '') || ' ' ||
-                                kc.content
-                            ),
-                            plainto_tsquery('simple', :search_text)
-                        ) > 0) DESC,
-                        CASE
-                            WHEN coalesce(kc.metadata->>'embedding_seed', '')
-                                = 'deterministic'
-                            THEN 1 ELSE 0
-                        END ASC,
-                        ts_rank_cd(
-                            to_tsvector(
-                                'simple',
-                                coalesce(ks.name, '') || ' ' ||
-                                coalesce(ks.code_name, '') || ' ' ||
-                                coalesce(ks.source_type::text, '') || ' ' ||
-                                kc.content
-                            ),
-                            plainto_tsquery('simple', :search_text)
-                        ) DESC,
-                        kc.embedding <=> CAST(:query_vector AS vector)
-                    LIMIT :limit
-                    """
-                ),
+                RETRIEVE_ENTERPRISE_CHUNKS_SQL,
                 {
                     "tenant_id": tenant_id,
                     "query_vector": to_pgvector(embedding),
                     "search_text": clean_query,
                     "limit": max(1, min(12, limit)),
+                    "candidate_limit": max(
+                        100, min(500, max(1, limit) * 20)
+                    ),
                     "restrict_sources": bool(source_ids),
-                    "source_ids": json.dumps([str(value) for value in source_ids]),
+                    "source_ids": json.dumps(
+                        [str(value) for value in source_ids]
+                    ),
                 },
             )
             return [dict(row) for row in result.mappings()]
@@ -2305,6 +2939,8 @@ class TenantKnowledgeRepository:
                     management_actions.c.priority,
                     management_actions.c.status,
                     management_actions.c.due_at,
+                    management_actions.c.resolved_at,
+                    management_actions.c.resolution,
                     management_actions.c.created_at,
                     management_actions.c.updated_at,
                 )
@@ -2325,6 +2961,176 @@ class TenantKnowledgeRepository:
             action_result = await unit.session.execute(action_query)
             actions = [dict(row) for row in action_result.mappings()]
         return (dict(brief) if brief else None, actions)
+
+    async def create_management_action(
+        self,
+        tenant_id: str,
+        *,
+        subject: str,
+        title: str,
+        description: str | None,
+        owner_subject: str,
+        owner_unit: str | None,
+        priority: str,
+        due_at: datetime | None,
+        source_ref: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            action_id = uuid7()
+            brief_result = await unit.session.execute(
+                select(executive_briefs.c.id)
+                .where(executive_briefs.c.tenant_id == tenant_id)
+                .order_by(
+                    executive_briefs.c.brief_date.desc(),
+                    executive_briefs.c.version.desc(),
+                )
+                .limit(1)
+            )
+            brief_id = brief_result.scalar_one_or_none()
+            result = await unit.session.execute(
+                insert(management_actions).values(
+                    id=action_id,
+                    tenant_id=tenant_id,
+                    brief_id=brief_id,
+                    title=title,
+                    description=description,
+                    owner_subject=owner_subject,
+                    owner_unit=owner_unit,
+                    priority=priority,
+                    status="open",
+                    due_at=due_at,
+                    source_ref=dict(source_ref),
+                    created_by=subject,
+                ).returning(
+                    management_actions.c.id,
+                    management_actions.c.brief_id,
+                    management_actions.c.title,
+                    management_actions.c.description,
+                    management_actions.c.owner_subject,
+                    management_actions.c.owner_unit,
+                    management_actions.c.priority,
+                    management_actions.c.status,
+                    management_actions.c.due_at,
+                    management_actions.c.created_at,
+                    management_actions.c.updated_at,
+                )
+            )
+            row = result.mappings().one()
+            await unit.append_audit_event(
+                subject=subject,
+                action="management_action.created",
+                entity_type="management_actions",
+                entity_id=action_id,
+                detail={"title": title, "priority": priority, "status": "open"},
+            )
+            return dict(row)
+
+    async def update_management_action(
+        self,
+        tenant_id: str,
+        *,
+        action_id: UUID,
+        subject: str,
+        status: str,
+        resolution: str | None,
+        field_updates: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            existing_result = await unit.session.execute(
+                select(
+                    management_actions.c.id,
+                    management_actions.c.status,
+                    management_actions.c.title,
+                ).where(
+                    management_actions.c.tenant_id == tenant_id,
+                    management_actions.c.id == action_id,
+                )
+            )
+            existing = existing_result.mappings().one_or_none()
+            if existing is None:
+                raise TenantKnowledgeNotFoundError("Management action not found.")
+
+            allowed_transitions = {
+                "open": {"assigned", "in_progress", "blocked", "resolved", "cancelled"},
+                "assigned": {"in_progress", "blocked", "resolved", "cancelled"},
+                "in_progress": {"blocked", "resolved", "cancelled"},
+                "blocked": {"assigned", "in_progress", "resolved", "cancelled"},
+                "resolved": set(),
+                "cancelled": set(),
+            }
+            current_status = str(existing["status"])
+            if status != current_status and status not in allowed_transitions.get(
+                current_status,
+                set(),
+            ):
+                raise TenantKnowledgeConflictError(
+                    f"Cannot transition management action from {current_status} to {status}."
+                )
+
+            values: dict[str, Any] = {
+                "status": status,
+                "updated_at": func.now(),
+            }
+            if field_updates:
+                for field_name, value in field_updates.items():
+                    if field_name in {
+                        "title",
+                        "description",
+                        "owner_subject",
+                        "owner_unit",
+                        "priority",
+                        "due_at",
+                    }:
+                        values[field_name] = value
+            if status == "resolved":
+                if status != current_status:
+                    values["resolved_at"] = func.now()
+                if resolution is not None:
+                    values["resolution"] = resolution
+            elif status == "cancelled":
+                if status != current_status:
+                    values["resolved_at"] = func.now()
+                if resolution is not None:
+                    values["resolution"] = resolution
+            else:
+                values["resolved_at"] = None
+                values["resolution"] = None
+
+            result = await unit.session.execute(
+                update(management_actions)
+                .where(
+                    management_actions.c.tenant_id == tenant_id,
+                    management_actions.c.id == action_id,
+                )
+                .values(**values)
+                .returning(
+                    management_actions.c.id,
+                    management_actions.c.title,
+                    management_actions.c.description,
+                    management_actions.c.owner_subject,
+                    management_actions.c.owner_unit,
+                    management_actions.c.priority,
+                    management_actions.c.status,
+                    management_actions.c.due_at,
+                    management_actions.c.resolved_at,
+                    management_actions.c.resolution,
+                    management_actions.c.created_at,
+                    management_actions.c.updated_at,
+                )
+            )
+            row = result.mappings().one()
+            await unit.append_audit_event(
+                subject=subject,
+                action="management_action.status_changed",
+                entity_type="management_actions",
+                entity_id=action_id,
+                detail={
+                    "title": existing["title"],
+                    "before_status": existing["status"],
+                    "after_status": status,
+                },
+            )
+            return dict(row)
 
     async def investment_pipeline(
         self, tenant_id: str
@@ -2545,11 +3351,7 @@ class TenantKnowledgeRepository:
     ) -> dict[str, Any] | None:
         async with self.transaction(tenant_id) as unit:
             project = await unit.session.execute(
-                text("""
-                    SELECT id, name
-                    FROM real_estate_projects
-                    WHERE tenant_id = :tenant_id AND id = :project_id
-                """),
+                CUSTOMER_PROFILE_PROJECT_SQL,
                 {"tenant_id": tenant_id, "project_id": project_id},
             )
             project_row = project.mappings().first()
@@ -2648,6 +3450,7 @@ class TenantKnowledgeRepository:
                 "tenant_id": tenant_id,
                 "page_size": page_size,
                 "offset": (page - 1) * page_size,
+                "chat_retention_days": CHAT_HISTORY_RETENTION_DAYS,
             }
             filters = []
             if search:
@@ -2716,6 +3519,8 @@ class TenantKnowledgeRepository:
                                WHERE cm.tenant_id = cp.tenant_id
                                  AND cm.cdp_profile_id = cp.cdp_profile_id
                                  AND cm.role = 'user'
+                                 AND cm.created_at >= NOW()
+                                     - (:chat_retention_days * INTERVAL '1 day')
                            ) AS question_count,
                            GREATEST(
                                cp.updated_at,
@@ -2731,6 +3536,8 @@ class TenantKnowledgeRepository:
                                    FROM chat_messages AS cm
                                    WHERE cm.tenant_id = cp.tenant_id
                                      AND cm.cdp_profile_id = cp.cdp_profile_id
+                                     AND cm.created_at >= NOW()
+                                         - (:chat_retention_days * INTERVAL '1 day')
                                ), '-infinity'::timestamptz)
                            ) AS last_activity_at
                     FROM customer_profile AS cp
@@ -2769,19 +3576,7 @@ class TenantKnowledgeRepository:
     ) -> dict[str, Any] | None:
         async with self.transaction(tenant_id) as unit:
             profile_result = await unit.session.execute(
-                text("""
-                    SELECT cp.cdp_profile_id, cp.profile_kind, cp.profile_status,
-                           cp.full_name, cp.email, cp.phone, cp.country, cp.age,
-                           cp.gender, cp.preferred_language, cp.last_contact_at,
-                           cp.data_classification, cp.metadata, cp.created_at,
-                           cp.updated_at, rp.name AS project_name
-                    FROM customer_profile AS cp
-                    LEFT JOIN real_estate_projects AS rp
-                      ON rp.tenant_id = cp.tenant_id
-                     AND rp.id::text = cp.metadata ->> 'project_id'
-                    WHERE cp.tenant_id = :tenant_id
-                      AND cp.cdp_profile_id = :cdp_profile_id
-                """),
+                CUSTOMER_PROFILE_DETAIL_SQL,
                 {
                     "tenant_id": tenant_id,
                     "cdp_profile_id": cdp_profile_id,
@@ -2791,52 +3586,11 @@ class TenantKnowledgeRepository:
             if profile is None:
                 return None
             activity_result = await unit.session.execute(
-                text("""
-                    SELECT event_type, title, description, occurred_at, metadata
-                    FROM (
-                        SELECT 'survey'::text AS event_type,
-                               cs.name AS title,
-                               csr.response_code AS description,
-                               coalesce(csr.submitted_at, csr.started_at)
-                                   AS occurred_at,
-                               jsonb_build_object(
-                                   'survey_id', csr.survey_id::text,
-                                   'response_id', csr.id::text,
-                                   'survey_type', cs.survey_type,
-                                   'status', csr.status
-                               ) AS metadata
-                        FROM customer_survey_responses AS csr
-                        JOIN customer_surveys AS cs
-                          ON cs.tenant_id = csr.tenant_id
-                         AND cs.id = csr.survey_id
-                        WHERE csr.tenant_id = :tenant_id
-                          AND csr.customer_profile_id = :cdp_profile_id
-
-                        UNION ALL
-
-                        SELECT CASE cm.touchpoint_id
-                                   WHEN 'document_agent' THEN 'document_query'
-                                   ELSE 'knowledge_question'
-                               END AS event_type,
-                               left(cm.message, 180) AS title,
-                               cm.channel AS description,
-                               cm.created_at AS occurred_at,
-                               jsonb_build_object(
-                                   'session_id', cm.chat_session_id,
-                                   'touchpoint_id', cm.touchpoint_id,
-                                   'intent', cm.last_intent_label
-                               ) AS metadata
-                        FROM chat_messages AS cm
-                        WHERE cm.tenant_id = :tenant_id
-                          AND cm.cdp_profile_id = :cdp_profile_id
-                          AND cm.role = 'user'
-                    ) AS profile_activity
-                    ORDER BY occurred_at DESC
-                    LIMIT 30
-                """),
+                CUSTOMER_PROFILE_ACTIVITY_SQL,
                 {
                     "tenant_id": tenant_id,
                     "cdp_profile_id": cdp_profile_id,
+                    "chat_retention_days": CHAT_HISTORY_RETENTION_DAYS,
                 },
             )
         return {
@@ -2926,7 +3680,8 @@ class TenantKnowledgeRepository:
                 """),
                 parameters,
             )
-            row = result.mappings().one_or_none()
+            result_row = result.mappings().one_or_none()
+            row = dict(result_row) if result_row is not None else None
             if row is not None:
                 await unit.append_audit_event(
                     subject=subject,

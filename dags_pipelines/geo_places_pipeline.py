@@ -6,6 +6,8 @@ import json
 import logging
 import math
 import re
+import requests
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Generator
@@ -321,6 +323,62 @@ class BraveSearchConfig(PlaceRunScopeConfig):
     search_lang: str = "vi"
 
 
+TRANSIENT_BRAVE_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+BRAVE_SEARCH_RETRY_ATTEMPTS = 3
+
+
+async def _search_context_with_retry(
+    client: BraveAgentSearch,
+    query: str,
+    *,
+    count: int,
+    search_lang: str,
+) -> list[dict[str, Any]]:
+    for attempt in range(BRAVE_SEARCH_RETRY_ATTEMPTS):
+        try:
+            return await client.search(
+                query,
+                count=count,
+                search_lang=search_lang,
+            )
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            if (
+                status_code not in TRANSIENT_BRAVE_HTTP_STATUS_CODES
+                or attempt + 1 >= BRAVE_SEARCH_RETRY_ATTEMPTS
+            ):
+                raise
+        except (httpx.TimeoutException, httpx.TransportError):
+            if attempt + 1 >= BRAVE_SEARCH_RETRY_ATTEMPTS:
+                raise
+        await asyncio.sleep(0.25 * (2 ** attempt))
+    raise RuntimeError("Brave Search retry loop exhausted")
+
+
+def _search_places_with_retry(
+    client: BravePlaceSearchClient,
+    query: str,
+    *,
+    count: int,
+) -> dict[str, Any]:
+    for attempt in range(BRAVE_SEARCH_RETRY_ATTEMPTS):
+        try:
+            return client.search(query, count=count)
+        except requests.HTTPError as exc:
+            response = exc.response
+            status_code = response.status_code if response is not None else None
+            if (
+                status_code not in TRANSIENT_BRAVE_HTTP_STATUS_CODES
+                or attempt + 1 >= BRAVE_SEARCH_RETRY_ATTEMPTS
+            ):
+                raise
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt + 1 >= BRAVE_SEARCH_RETRY_ATTEMPTS:
+                raise
+        time.sleep(0.25 * (2 ** attempt))
+    raise RuntimeError("Brave Place Search retry loop exhausted")
+
+
 class MassScheduleConfig(PlaceRunScopeConfig):
     refresh_days: int = 60
     min_confidence: float = 0.6
@@ -524,6 +582,10 @@ class BraveSearchRepository:
                     place.get("name"),
                 )
                 continue
+            cursor.execute(
+                DELETE_KNOWLEDGE_CHUNKS,
+                (self.TENANT_ID, str(source_id)),
+            )
 
             metadata = {
                 "geo_place_id": str(place_id),
@@ -562,7 +624,10 @@ class BraveSearchRepository:
                     )
                 chunk_rows.append(
                     (
-                        str(uuid5(source_id, str(sequence))),
+                        str(uuid5(
+                            source_id,
+                            f"{result_index}:{url}:{sequence}:{snippet}",
+                        )),
                         self.TENANT_ID,
                         str(source_id),
                         snippet,
@@ -640,7 +705,10 @@ def process_brave_search(
                 if place.get("latitude") is None or place.get("longitude") is None:
                     try:
                         place_results = await asyncio.to_thread(
-                            place_client.search, query, count=5
+                            _search_places_with_retry,
+                            place_client,
+                            query,
+                            count=5,
                         )
                         for candidate in place_results.get("results", []):
                             try:
@@ -672,13 +740,14 @@ def process_brave_search(
                                 )
                             coordinates_updated += 1
                             break
-                    except (httpx.HTTPError, ValueError) as exc:
+                    except (requests.RequestException, httpx.HTTPError, ValueError) as exc:
                         context.log.warning(
                             "Could not recover coordinates for %s; continuing enrichment: %s",
                             place["name"],
                             exc,
                         )
-                generic_results = await client.search(
+                generic_results = await _search_context_with_retry(
+                    client,
                     query,
                     count=config.count,
                     search_lang=config.search_lang,
@@ -693,20 +762,27 @@ def process_brave_search(
                     )
                 sources_saved += source_count
                 chunks_saved += chunk_count
+            except GenAIClientError as exc:
+                code = getattr(exc, "code", None)
+                if str(code).casefold() not in {"429", "resource_exhausted"}:
+                    failed_places.append(str(place["name"]))
+                    context.log.error(
+                        "Embedding enrichment failed for %s; continuing with remaining places: %s",
+                        place["name"],
+                        exc,
+                    )
+                else:
+                    rate_limited_places.append(str(place["name"]))
+                    context.log.warning(
+                        "Google embedding quota exhausted for %s; skipping this place "
+                        "without marking it checked: %s",
+                        place["name"],
+                        exc,
+                    )
             except (httpx.HTTPError, ValueError, RuntimeError, psycopg2.Error) as exc:
                 failed_places.append(str(place["name"]))
                 context.log.error(
-                    "Brave Search enrichment failed for %s; prior places remain committed: %s",
-                    place["name"],
-                    exc,
-                )
-            except GenAIClientError as exc:
-                if exc.code != 429:
-                    raise
-                rate_limited_places.append(str(place["name"]))
-                context.log.error(
-                    "Google embedding quota exhausted for %s; skipping this place "
-                    "without marking it checked: %s",
+                    "Brave Search enrichment failed for %s; continuing with remaining places: %s",
                     place["name"],
                     exc,
                 )
@@ -732,10 +808,11 @@ def process_brave_search(
         coordinates_updated,
     ) = asyncio.run(run_search())
     if failed:
-        sample = ", ".join(failed_places[:10])
-        suffix = "..." if len(failed_places) > 10 else ""
-        raise RuntimeError(
-            f"Brave Search enrichment failed for {failed} place(s): {sample}{suffix}"
+        context.log.warning(
+            "Brave Search enrichment completed partially: %d place(s) failed: %s",
+            failed,
+            ", ".join(failed_places[:10])
+            + ("..." if len(failed_places) > 10 else ""),
         )
     context.log.info(
         "Stored %d Brave Search sources and %d snippet chunks for %d places",
@@ -748,6 +825,8 @@ def process_brave_search(
             "checked": len(places),
             "sources": sources_saved,
             "knowledge_chunks": chunks_saved,
+            "failed": failed,
+            "failed_places": failed_places[:100],
             "rate_limited": len(rate_limited_places),
             "coordinates_updated": coordinates_updated,
         }
@@ -1362,18 +1441,23 @@ def process_knowledge(
             )
 
     if failed_places:
-        sample = ", ".join(failed_places[:10])
-        suffix = "..." if len(failed_places) > 10 else ""
-        raise RuntimeError(
-            f"Knowledge enrichment failed for {len(failed_places)} place(s): "
-            f"{sample}{suffix}"
+        context.log.warning(
+            "Knowledge enrichment completed partially: %d place(s) failed: %s",
+            len(failed_places),
+            ", ".join(failed_places[:10])
+            + ("..." if len(failed_places) > 10 else ""),
         )
 
     context.log.info(
         "Enriched %d places into %d knowledge chunks", enriched, total_chunks
     )
     return MaterializeResult(
-        metadata={"enriched": enriched, "knowledge_chunks": total_chunks}
+        metadata={
+            "enriched": enriched,
+            "knowledge_chunks": total_chunks,
+            "failed": len(failed_places),
+            "failed_places": failed_places[:100],
+        }
     )
 
 

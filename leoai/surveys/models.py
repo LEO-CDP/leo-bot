@@ -2,8 +2,9 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     Integer,
@@ -26,6 +27,9 @@ customer_surveys = Table(
     Column("name", String(255), nullable=False),
     Column("description", Text),
     Column("survey_type", String(50), nullable=False),
+    Column("public_slug", String(120)),
+    Column("qr_enabled", Boolean, nullable=False),
+    Column("qr_label", String(255)),
     Column("status", String(30), nullable=False),
     Column("current_version", Integer, nullable=False),
     Column("draft_version_id", PGUUID(as_uuid=True)),
@@ -121,6 +125,9 @@ class SurveyCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     survey_type: SurveyType = "assessment"
+    public_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    qr_enabled: bool = True
+    qr_label: str | None = Field(default=None, max_length=255)
     markdown_content: str
 
     @field_validator("code")
@@ -131,16 +138,47 @@ class SurveyCreateRequest(BaseModel):
             raise ValueError("Code may contain only letters, numbers, '_' and '-'.")
         return code
 
+    @field_validator("public_slug")
+    @classmethod
+    def normalize_public_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug or not all(character.isalnum() or character in "-_" for character in slug):
+            raise ValueError("Public slug may contain only letters, numbers, '_' and '-'.")
+        return slug
+
 
 class SurveyUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     survey_type: SurveyType | None = None
+    public_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    qr_enabled: bool | None = None
+    qr_label: str | None = Field(default=None, max_length=255)
     markdown_content: str | None = None
+
+    @field_validator("public_slug")
+    @classmethod
+    def normalize_public_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug or not all(character.isalnum() or character in "-_" for character in slug):
+            raise ValueError("Public slug may contain only letters, numbers, '_' and '-'.")
+        return slug
 
 
 class SurveyMarkdownRequest(BaseModel):
-    markdown_content: str
+    markdown_content: str = Field(
+        validation_alias=AliasChoices(
+            "markdown_content",
+            "markdown",
+            "content",
+        ),
+        min_length=1,
+        max_length=500_000,
+    )
 
 
 class SurveySessionRequest(BaseModel):
@@ -161,6 +199,9 @@ class SurveyListItem(BaseModel):
     name: str
     description: str | None
     survey_type: str
+    public_slug: str | None = None
+    qr_enabled: bool = True
+    qr_label: str | None = None
     status: str
     current_version: int
     has_draft: bool
@@ -188,6 +229,9 @@ class SurveyDetail(BaseModel):
     name: str
     description: str | None
     survey_type: str
+    public_slug: str | None = None
+    qr_enabled: bool = True
+    qr_label: str | None = None
     status: str
     current_version: int
     draft_version_id: UUID | None
@@ -209,6 +253,9 @@ class PublicSurvey(BaseModel):
     name: str
     description: str | None
     survey_type: str
+    public_slug: str | None = None
+    qr_enabled: bool = True
+    qr_label: str | None = None
     version: int
     survey_schema: SurveySchema = Field(alias="schema")
 

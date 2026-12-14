@@ -27,7 +27,25 @@ if [ -f "$ENV_FILE" ]; then
   source "$ENV_FILE"
   set +a
 else
-  echo -e "\e[33m⚠️  No keycloak.env file found — using default values\e[0m"
+  echo "Missing $ENV_FILE; copy keycloak.env.example and set deployment secrets." >&2
+  exit 1
+fi
+
+if [[ -z "${KC_BOOTSTRAP_ADMIN_USERNAME:-}" || "${KC_BOOTSTRAP_ADMIN_USERNAME}" == "change-me" ]]; then
+  echo "KC_BOOTSTRAP_ADMIN_USERNAME is missing or is a placeholder." >&2
+  exit 1
+fi
+if [[ -z "${KC_BOOTSTRAP_ADMIN_PASSWORD:-}" || "${KC_BOOTSTRAP_ADMIN_PASSWORD}" == "change-me" ]]; then
+  echo "KC_BOOTSTRAP_ADMIN_PASSWORD is missing or is a placeholder." >&2
+  exit 1
+fi
+if [[ -z "${PG_USERNAME:-}" || "${PG_USERNAME}" == "change-me" ]]; then
+  echo "PG_USERNAME is missing or is a placeholder." >&2
+  exit 1
+fi
+if [[ -z "${PG_PASSWORD:-}" || "${PG_PASSWORD}" == "change-me" ]]; then
+  echo "PG_PASSWORD is missing or is a placeholder." >&2
+  exit 1
 fi
 
 # ==========================================
@@ -95,8 +113,8 @@ docker run -d \
   -v "$PROJECT_ROOT/dockers/keycloak/themes/leobot:/opt/keycloak/themes/leobot" \
   -v "$VOLUME_NAME":/opt/keycloak/data \
   \
-  -e KC_BOOTSTRAP_ADMIN_USERNAME=${KC_BOOTSTRAP_ADMIN_USERNAME:-admin} \
-  -e KC_BOOTSTRAP_ADMIN_PASSWORD=${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin} \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME="$KC_BOOTSTRAP_ADMIN_USERNAME" \
+  -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" \
   \
   -e KC_PROXY=${KC_PROXY:-edge} \
   -e KC_PROXY_HEADERS=${KC_PROXY_HEADERS:-xforwarded} \
@@ -108,8 +126,8 @@ docker run -d \
   \
   -e KC_DB=postgres \
   -e KC_DB_URL="jdbc:postgresql://${PG_HOST:-pgsql18_vector}:${PG_PORT:-5432}/${PG_DATABASE:-keycloak}" \
-  -e KC_DB_USERNAME=${PG_USERNAME:-postgres} \
-  -e KC_DB_PASSWORD=${PG_PASSWORD:-password} \
+  -e KC_DB_USERNAME="$PG_USERNAME" \
+  -e KC_DB_PASSWORD="$PG_PASSWORD" \
   \
   quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.4.2} \
   start

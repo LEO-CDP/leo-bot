@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from leoai.infrastructure.database import get_pg_conn, get_async_pg_conn, to_pgvector
 from leoai.chat.storage import ChatDBManager
+from leobot_apps.main_config import CHAT_HISTORY_RETENTION_DAYS
 
 logger = logging.getLogger("ContextManager")
 DELTA_TO_REFRESH_CONTEXT = timedelta(seconds=10)
@@ -189,10 +190,11 @@ class ContextManager:
                 SELECT message_hash, role, message, created_at FROM chat_messages
                 WHERE tenant_id = $1 AND user_id = $2 AND touchpoint_id = $3
                   AND chat_session_id = $4
+                  AND created_at >= NOW() - ($6 * INTERVAL '1 day')
                 ORDER BY created_at DESC
                 LIMIT $5;
             """, tenant_id, user_id, touchpoint_id, chat_session_id,
-                min(10, limit))
+                min(10, limit), CHAT_HISTORY_RETENTION_DAYS)
             matches = await conn.fetch("""
                 SELECT cm.message_hash, cm.role, cm.message, cm.created_at
                 FROM chat_messages AS cm
@@ -202,10 +204,11 @@ class ContextManager:
                 WHERE cm.tenant_id = $1 AND cm.user_id = $2
                   AND cm.touchpoint_id = $3
                   AND cm.chat_session_id = $4
+                  AND cm.created_at >= NOW() - ($7 * INTERVAL '1 day')
                 ORDER BY ce.embedding <#> ($5)::vector ASC
                 LIMIT $6;
             """, tenant_id, user_id, touchpoint_id, chat_session_id,
-                vector_str, limit)
+                vector_str, limit, CHAT_HISTORY_RETENTION_DAYS)
 
         rows = {row["message_hash"]: row for row in [*matches, *recent]}
         ordered = sorted(rows.values(), key=lambda row: row["created_at"])
@@ -226,8 +229,15 @@ class ContextManager:
             cur.execute("""
                 SELECT context_data, updated_at FROM conversational_context
                 WHERE tenant_id=%s AND user_id=%s AND touchpoint_id=%s
-                  AND chat_session_id=%s;
-            """, (tenant_id, user_id, touchpoint_id, chat_session_id))
+                  AND chat_session_id=%s
+                  AND updated_at >= NOW() - (%s * INTERVAL '1 day');
+            """, (
+                tenant_id,
+                user_id,
+                touchpoint_id,
+                chat_session_id,
+                CHAT_HISTORY_RETENTION_DAYS,
+            ))
             row = cur.fetchone()
             if not row:
                 return None

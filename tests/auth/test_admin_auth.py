@@ -1,7 +1,9 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
+import json
 import pytest
+from types import SimpleNamespace
 
 pytest.importorskip("fastapi_keycloak")
 
@@ -45,6 +47,98 @@ def test_admin_session_uses_sliding_thirty_minute_ttl(monkeypatch):
     assert stored["setex"][1] == 30 * 60
     assert stored["expire"] == (session_id, 30 * 60)
     assert session["user"]["preferred_username"] == "ceo"
+    assert session["expires_at"] - session["issued_at"] == 30 * 60
+
+
+def test_oidc_claims_verify_issuer_audience_and_nonce(monkeypatch):
+    monkeypatch.setenv("KEYCLOAK_URL", "https://id.example.com")
+    monkeypatch.setenv("KEYCLOAK_REALM", "enterprise")
+    monkeypatch.setattr(admin, "keycloak_client_id", "leo")
+    monkeypatch.setattr(
+        admin,
+        "keycloak_openid",
+        SimpleNamespace(
+            algorithms=["RS256"],
+            _decode_token=lambda **_kwargs: {
+                "iss": "https://id.example.com/realms/enterprise",
+                "aud": "leo",
+                "nonce": "expected",
+                "sub": "user-1",
+            },
+        ),
+    )
+
+    claims = admin._validate_oidc_claims("token", expected_nonce="expected")
+    assert claims["sub"] == "user-1"
+    monkeypatch.setattr(
+        admin.keycloak_openid,
+        "_decode_token",
+        lambda **_kwargs: {
+            "iss": "https://attacker.example.com/realms/enterprise",
+            "aud": "leo",
+            "nonce": "expected",
+        },
+    )
+    with pytest.raises(ValueError, match="issuer"):
+        admin._validate_oidc_claims("token", expected_nonce="expected")
+
+
+def test_login_uri_uses_state_nonce_and_pkce(monkeypatch):
+    monkeypatch.setattr(
+        admin,
+        "keycloak_openid",
+        SimpleNamespace(
+            login_uri=(
+                "https://id.example.com/auth?client_id=leo&response_type=code"
+            )
+        ),
+    )
+    uri = admin._keycloak_login_uri("state", "nonce", "challenge")
+    assert "state=state" in uri
+    assert "nonce=nonce" in uri
+    assert "code_challenge=challenge" in uri
+    assert "code_challenge_method=S256" in uri
+
+
+def test_oauth_state_is_single_use(monkeypatch):
+    values = {
+        "admin-oauth-state:state": json.dumps({
+            "nonce": "nonce",
+            "code_verifier": "verifier",
+        })
+    }
+    redis = SimpleNamespace(
+        getdel=lambda key: values.pop(key, None)
+    )
+    monkeypatch.setattr(admin, "REDIS_CLIENT", redis)
+
+    assert admin._consume_oauth_state("state") == ("nonce", "verifier")
+    with pytest.raises(ValueError, match="replayed"):
+        admin._consume_oauth_state("state")
+
+
+def test_production_api_mutations_require_matching_csrf(monkeypatch):
+    from leobot_apps import main_app
+
+    monkeypatch.setattr(main_app, "LEOBOT_DEV_MODE", False)
+    client = TestClient(main_app.create_app())
+
+    public_shape = client.post("/api/v1/public-mutation", json={})
+    client.cookies.set("leobot_admin_session", "session")
+    client.cookies.set("leobot_admin_csrf", "csrf-value")
+    rejected = client.post(
+        "/api/v1/tenant-knowledge/missing",
+        json={},
+    )
+    accepted_shape = client.post(
+        "/api/v1/tenant-knowledge/missing",
+        json={},
+        headers={"X-CSRF-Token": "csrf-value"},
+    )
+
+    assert public_shape.status_code != 403
+    assert rejected.status_code == 403
+    assert accepted_shape.status_code != 403
 
 
 def configure_session(monkeypatch, user):
@@ -58,6 +152,22 @@ def configure_session(monkeypatch, user):
             "token": {},
         } if session_id == "valid-session" else None,
     )
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda _tenant_id, _provider, subject: {
+            "id": 1,
+            "tenant_id": "enterprise",
+            "display_name": "SSO Executive",
+            "email": "admin@example.test",
+            "username": "admin",
+            "role": "CEO / Executive",
+            "permissions": normalize_executive_permissions(
+                "CEO / Executive", None
+            ),
+            "disabled": False,
+        },
+    )
 
 
 def test_admin_principal_requires_role_tenant_and_subject(monkeypatch):
@@ -68,12 +178,12 @@ def test_admin_principal_requires_role_tenant_and_subject(monkeypatch):
     })
 
     principal = admin.require_authenticated_admin(
-        sid="valid-session", authorization=None
+        sid=None, authorization=None, admin_session="valid-session"
     )
 
     assert principal["subject"] == "user-123"
     assert principal["tenant_id"] == "enterprise"
-    assert principal["roles"] == ["leo-admin"]
+    assert principal["roles"] == ["CEO / Executive", "leo-admin"]
 
 
 @pytest.mark.parametrize("user", [
@@ -96,7 +206,7 @@ def test_admin_principal_rejects_incomplete_authorization(monkeypatch, user):
 
     with pytest.raises(HTTPException) as exc_info:
         admin.require_authenticated_admin(
-            sid="valid-session", authorization=None
+            sid=None, authorization=None, admin_session="valid-session"
         )
 
     assert exc_info.value.status_code == 403
@@ -113,11 +223,142 @@ def test_admin_principal_rejects_missing_or_expired_session(monkeypatch):
         admin.require_authenticated_admin(sid=None, authorization=None)
     with pytest.raises(HTTPException) as expired:
         admin.require_authenticated_admin(
-            sid="expired-session", authorization=None
+            sid=None, authorization=None, admin_session="expired-session"
         )
 
     assert missing.value.status_code == 401
     assert expired.value.status_code == 401
+
+
+def test_local_principal_refreshes_database_role_permissions(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "local:7",
+        "auth_provider": "local",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+        "dashboard_permissions": {
+            "enterprise-chat": {"view": True, "manage": False},
+        },
+    })
+    monkeypatch.setattr(admin, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_local_authorization",
+        lambda tenant_id, user_id: {
+            "id": user_id,
+            "tenant_id": tenant_id,
+            "display_name": "Updated Sales User",
+            "email": "sales@example.test",
+            "username": "sales",
+            "role": "Finance",
+            "permissions": normalize_executive_permissions("Finance", None),
+        },
+    )
+
+    principal = admin.require_authenticated_admin(
+        sid="valid-session", authorization=None
+    )
+
+    assert principal["roles"] == ["Finance", "leo-admin"]
+    assert principal["permissions"]["metrics"]["manage"] is True
+    assert principal["user"]["name"] == "Updated Sales User"
+
+
+def test_local_principal_rejects_deactivated_account(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "local:7",
+        "auth_provider": "local",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(admin, "LEOBOT_DEV_MODE", True)
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_local_authorization",
+        lambda _tenant_id, _user_id: None,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        admin.require_authenticated_admin(
+            sid="valid-session", authorization=None
+        )
+
+    assert exc_info.value.status_code == 403
+
+
+def test_sso_principal_uses_database_authorization_when_user_is_provisioned(
+    monkeypatch,
+):
+    configure_session(monkeypatch, {
+        "sub": "keycloak-sales-123",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda tenant_id, provider, subject: {
+            "id": 42,
+            "tenant_id": tenant_id,
+            "display_name": "Database Finance User",
+            "email": "finance@example.test",
+            "username": "finance-user",
+            "role": "Finance",
+            "permissions": normalize_executive_permissions("Finance", None),
+            "disabled": False,
+        },
+    )
+
+    principal = admin.require_authenticated_admin(
+        sid=None, authorization=None, admin_session="valid-session"
+    )
+
+    assert principal["roles"] == ["Finance", "leo-admin"]
+    assert principal["permissions"]["metrics"]["manage"] is True
+    assert principal["user"]["name"] == "Database Finance User"
+
+
+def test_sso_principal_rejects_disabled_provisioned_user(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "keycloak-sales-123",
+        "realm_access": {"roles": ["leo-admin", "Sales"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda _tenant_id, _provider, _subject: {
+            "id": 42,
+            "disabled": True,
+        },
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        admin.require_authenticated_admin(
+            sid=None, authorization=None, admin_session="valid-session"
+        )
+
+    assert exc_info.value.status_code == 403
+
+
+def test_sso_principal_rejects_unprovisioned_user(monkeypatch):
+    configure_session(monkeypatch, {
+        "sub": "keycloak-unknown",
+        "realm_access": {"roles": ["leo-admin"]},
+        "tenant_id": "enterprise",
+    })
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "refresh_external_authorization",
+        lambda *_args: None,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        admin.require_authenticated_admin(
+            sid=None, authorization=None, admin_session="valid-session"
+        )
+
+    assert exc_info.value.status_code == 403
 
 
 def test_dashboard_executive_roles_are_normalized():

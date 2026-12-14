@@ -39,11 +39,69 @@ BEGIN
     -- Type of knowledge source (book, report, dataset, ...)
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'knowledge_source_type') THEN
         CREATE TYPE knowledge_source_type AS ENUM (
-            'book_summary', 'report_analytics', 'uploaded_document', 'web_page',
-            'research_paper', 'knowledge_base_article', 'dataset', 'code_repository',
+            'book_summary', 'ebook', 'report_analytics', 'uploaded_document', 'web_page',
+            'research_paper', 'knowledge_base_article', 'textbook', 'white_paper',
+            'news_article', 'manual', 'faq', 'policy_document', 'course_lecture',
+            'presentation_slides', 'property_listing', 'project_brochure', 'floor_plan',
+            'property_valuation', 'market_analysis', 'sales_contract', 'lease_agreement',
+            'zoning_approval', 'construction_spec', 'handover_document', 'dataset', 'code_repository',
+            'hotel_property_profile', 'room_inventory', 'travel_itinerary', 'tour_package',
+            'reservation_policy', 'guest_review', 'hospitality_sop', 'destination_guide',
+            'homestay_guesthouse_profile', 'restaurant_profile', 'cafe_bar_profile',
+            'banquet_service', 'travel_agency_profile', 'travel_transport',
+            'amusement_park_profile', 'spa_wellness_profile', 'cruise_profile', 'event_service',
+            'course_syllabus', 'lesson_plan', 'lecture_notes', 'exam_paper',
+            'student_handbook', 'admissions_guide', 'curriculum', 'training_material',
             'api_documentation', 'system_log', 'conversation_log', 'meeting_transcript',
-            'social_media_post', 'video_transcript', 'audio_transcript', 'other'
+            'social_media_post', 'image', 'video_transcript', 'audio_transcript', 'other'
         );
+    ELSE
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'ebook';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'textbook';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'white_paper';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'news_article';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'manual';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'faq';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'policy_document';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'course_lecture';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'presentation_slides';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'property_listing';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'project_brochure';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'floor_plan';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'property_valuation';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'market_analysis';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'sales_contract';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'lease_agreement';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'zoning_approval';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'construction_spec';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'handover_document';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'hotel_property_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'room_inventory';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'travel_itinerary';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'tour_package';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'reservation_policy';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'guest_review';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'hospitality_sop';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'destination_guide';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'homestay_guesthouse_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'restaurant_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'cafe_bar_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'banquet_service';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'travel_agency_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'travel_transport';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'amusement_park_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'spa_wellness_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'cruise_profile';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'event_service';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'course_syllabus';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'lesson_plan';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'lecture_notes';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'exam_paper';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'student_handbook';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'admissions_guide';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'curriculum';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'training_material';
+        ALTER TYPE knowledge_source_type ADD VALUE IF NOT EXISTS 'image';
     END IF;
 
     -- State of a document in the ingestion pipeline
@@ -404,6 +462,8 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_recent
     ON chat_sessions (tenant_id, user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_retention
+    ON chat_sessions (tenant_id, created_at);
 
 CREATE OR REPLACE FUNCTION ensure_chat_session_before_message()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -497,6 +557,8 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_tenant_role
     ON chat_messages (tenant_id, role);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_tsv
     ON chat_messages USING GIN (to_tsvector('english', message));
+CREATE INDEX IF NOT EXISTS idx_chat_messages_retention
+    ON chat_messages (tenant_id, created_at);
 
 -- ---------------------------------------------------------------------------
 -- chat_message_embeddings
@@ -554,6 +616,8 @@ CREATE INDEX IF NOT EXISTS idx_context_cdp_profile
     ON conversational_context (tenant_id, cdp_profile_id);
 CREATE INDEX IF NOT EXISTS idx_context_session
     ON conversational_context (tenant_id, user_id, chat_session_id, touchpoint_id);
+CREATE INDEX IF NOT EXISTS idx_context_retention
+    ON conversational_context (tenant_id, updated_at);
 -- (the old idx_context_user (user_id) is dropped: the PK now covers tenant+user lookups)
 
 -- Unchanged: vector index, filtered to rows that have an embedding.
@@ -679,13 +743,21 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     user_id     VARCHAR(255) NOT NULL,
     source_type knowledge_source_type DEFAULT 'other',
     name        TEXT NOT NULL,            -- e.g. 'Q3 Financial Report.pdf'
+    summary     VARCHAR(500),
     code_name   VARCHAR(50) DEFAULT '',
     uri         TEXT,                     -- original file location (e.g. s3://bucket/file.md)
+    public_slug VARCHAR(120),
+    qr_enabled  BOOLEAN NOT NULL DEFAULT TRUE,
+    qr_label    VARCHAR(255),
     status      processing_status NOT NULL DEFAULT 'pending',
     visibility_scope TEXT NOT NULL DEFAULT 'internal',
     approval_status  TEXT NOT NULL DEFAULT 'draft',
     owner_unit       TEXT,
     content_version  INT NOT NULL DEFAULT 1,
+    chunk_count      INT NOT NULL DEFAULT 0,
+    logical_source_id UUID NOT NULL DEFAULT uuidv7(),
+    supersedes_source_id UUID,
+    is_current       BOOLEAN NOT NULL DEFAULT TRUE,
     effective_from   TIMESTAMPTZ,
     effective_until  TIMESTAMPTZ,
     approved_by      TEXT,
@@ -705,10 +777,19 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     )),
     CONSTRAINT knowledge_sources_tenant_nonempty_chk CHECK (btrim(tenant_id) <> ''),
     CHECK (content_version > 0),
+    CHECK (chunk_count >= 0),
     CONSTRAINT knowledge_sources_checksum_sha256_chk CHECK (
         checksum_sha256 IS NULL
         OR checksum_sha256 ~ '^[0-9a-fA-F]{64}$'
     ),
+    CONSTRAINT knowledge_sources_summary_length_chk CHECK (
+        summary IS NULL OR length(summary) <= 500
+    ),
+    CONSTRAINT knowledge_sources_logical_version_key
+        UNIQUE (tenant_id, logical_source_id, content_version),
+    CONSTRAINT knowledge_sources_current_source_fk
+        FOREIGN KEY (tenant_id, supersedes_source_id)
+        REFERENCES knowledge_sources (tenant_id, id),
     CHECK (effective_until IS NULL OR effective_from IS NULL OR effective_until > effective_from),
     CHECK (
         approval_status <> 'approved'
@@ -718,6 +799,27 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_user_tenant ON knowledge_sources (tenant_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_status      ON knowledge_sources (tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_owner_recent
+    ON knowledge_sources (tenant_id, user_id, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_overview
+    ON knowledge_sources (tenant_id)
+    INCLUDE (
+        approval_status, visibility_scope, status, content_version,
+        source_record_id, effective_from, effective_until, chunk_count
+    );
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_scope_recent
+    ON knowledge_sources (
+        tenant_id, approval_status, visibility_scope, status,
+        updated_at DESC, id DESC
+    )
+    WHERE status = 'active' AND approval_status = 'approved';
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_record_latest
+    ON knowledge_sources (
+        tenant_id, logical_source_id, content_version DESC, id DESC
+    );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_current
+    ON knowledge_sources (tenant_id, logical_source_id)
+    WHERE is_current;
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_retrieval_scope
     ON knowledge_sources (
         tenant_id, status, visibility_scope, approval_status,
@@ -734,14 +836,45 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_sources_public_scope
 CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_source_version
     ON knowledge_sources (tenant_id, source_record_id, content_version)
     WHERE source_record_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_checksum_version
-    ON knowledge_sources (tenant_id, checksum_sha256, content_version)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_checksum_unique
+    ON knowledge_sources (tenant_id, checksum_sha256)
     WHERE checksum_sha256 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_knowledge_sources_fts
     ON knowledge_sources USING GIN (
         to_tsvector('simple'::regconfig,
-            coalesce(name, '') || ' ' || coalesce(code_name, '') || ' ' || coalesce(metadata::text, ''))
+            coalesce(name, '') || ' ' || coalesce(summary, '') || ' ' ||
+            coalesce(code_name, '') || ' ' || coalesce(metadata::text, ''))
     );
+
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS summary VARCHAR(500);
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS public_slug VARCHAR(120);
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS qr_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE knowledge_sources
+    ADD COLUMN IF NOT EXISTS qr_label VARCHAR(255);
+UPDATE knowledge_sources
+SET public_slug = 'knowledge-' || replace(id::text, '-', '')
+WHERE public_slug IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_sources_public_slug
+    ON knowledge_sources (tenant_id, public_slug)
+    WHERE public_slug IS NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'knowledge_sources'::regclass
+          AND conname = 'knowledge_sources_summary_length_chk'
+    ) THEN
+        ALTER TABLE knowledge_sources
+            ADD CONSTRAINT knowledge_sources_summary_length_chk
+            CHECK (summary IS NULL OR length(summary) <= 500);
+    END IF;
+END
+$$;
 
 -- ---------------------------------------------------------------------------
 -- knowledge_chunks: text chunks + embeddings
@@ -750,15 +883,16 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_sources_fts
 -- tenant_id plus a composite FK to the parent source.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS knowledge_chunks (
-    id             UUID PRIMARY KEY DEFAULT uuidv7(),
+    id             UUID NOT NULL DEFAULT uuidv7(),
     tenant_id      VARCHAR(50) NOT NULL,                 -- [TENANT FIX]
     source_id      UUID NOT NULL,
     content        TEXT NOT NULL,
     embedding      VECTOR(768) NOT NULL,
     chunk_sequence INT,                                  -- order within the document
+    retrievable    BOOLEAN NOT NULL DEFAULT FALSE,
     metadata       JSONB,                                -- page number, section headers, ...
     created_at     TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT knowledge_chunks_tenant_id_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT knowledge_chunks_tenant_id_id_key PRIMARY KEY (tenant_id, id),
     CONSTRAINT knowledge_chunks_source_sequence_key
         UNIQUE NULLS NOT DISTINCT (tenant_id, source_id, chunk_sequence),
     FOREIGN KEY (tenant_id, source_id)
@@ -768,22 +902,472 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
     CHECK (chunk_sequence IS NULL OR chunk_sequence >= 0),
     CONSTRAINT knowledge_chunks_metadata_object_chk
         CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object')
-);
+)
+PARTITION BY HASH (tenant_id);
+
+-- Sixteen hash partitions provide tenant-key pruning without requiring a
+-- tenant-specific DDL operation whenever a connector is created.
+DO $$
+DECLARE
+    partition_number INTEGER;
+BEGIN
+    FOR partition_number IN 0..15 LOOP
+        EXECUTE format(
+            'CREATE TABLE IF NOT EXISTS knowledge_chunks_p%s '
+            'PARTITION OF knowledge_chunks '
+            'FOR VALUES WITH (MODULUS 16, REMAINDER %s)',
+            lpad(partition_number::text, 2, '0'),
+            partition_number
+        );
+    END LOOP;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source
-    ON knowledge_chunks (tenant_id, source_id);
--- Similarity search. Always add "WHERE tenant_id = :t" in queries. ivfflat cannot
--- pre-filter, so for big multi-tenant corpora consider HNSW or per-tenant partitions.
+    ON knowledge_chunks (tenant_id, source_id, chunk_sequence, id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_retrievable_scope
+    ON knowledge_chunks (
+        tenant_id, source_id, retrievable, chunk_sequence, id
+    )
+    WHERE retrievable;
+-- Build HNSW only for retrieval-eligible chunks so staging and historical
+-- versions do not consume ANN candidates.
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding
-    ON knowledge_chunks USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+    ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64)
+    WHERE retrievable;
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_metadata
     ON knowledge_chunks USING GIN (metadata jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_fts
     ON knowledge_chunks USING GIN (to_tsvector('simple', content));
 
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_count_insert()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    WITH affected AS (
+        SELECT DISTINCT tenant_id, source_id
+        FROM new_knowledge_chunks
+    ),
+    counts AS (
+        SELECT affected.tenant_id,
+               affected.source_id,
+               count(chunk.id)::integer AS chunk_count
+        FROM affected
+        LEFT JOIN knowledge_chunks AS chunk
+          ON chunk.tenant_id = affected.tenant_id
+         AND chunk.source_id = affected.source_id
+        GROUP BY affected.tenant_id, affected.source_id
+    )
+    UPDATE knowledge_sources AS source
+    SET chunk_count = counts.chunk_count,
+        updated_at = NOW()
+    FROM counts
+    WHERE source.tenant_id = counts.tenant_id
+      AND source.id = counts.source_id;
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_count_delete()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    WITH affected AS (
+        SELECT DISTINCT tenant_id, source_id
+        FROM old_knowledge_chunks
+    ),
+    counts AS (
+        SELECT affected.tenant_id,
+               affected.source_id,
+               count(chunk.id)::integer AS chunk_count
+        FROM affected
+        LEFT JOIN knowledge_chunks AS chunk
+          ON chunk.tenant_id = affected.tenant_id
+         AND chunk.source_id = affected.source_id
+        GROUP BY affected.tenant_id, affected.source_id
+    )
+    UPDATE knowledge_sources AS source
+    SET chunk_count = counts.chunk_count,
+        updated_at = NOW()
+    FROM counts
+    WHERE source.tenant_id = counts.tenant_id
+      AND source.id = counts.source_id;
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_count_update()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    WITH affected AS (
+        SELECT tenant_id, source_id FROM old_knowledge_chunks
+        UNION
+        SELECT tenant_id, source_id FROM new_knowledge_chunks
+    ),
+    counts AS (
+        SELECT affected.tenant_id,
+               affected.source_id,
+               count(chunk.id)::integer AS chunk_count
+        FROM affected
+        LEFT JOIN knowledge_chunks AS chunk
+          ON chunk.tenant_id = affected.tenant_id
+         AND chunk.source_id = affected.source_id
+        GROUP BY affected.tenant_id, affected.source_id
+    )
+    UPDATE knowledge_sources AS source
+    SET chunk_count = counts.chunk_count,
+        updated_at = NOW()
+    FROM counts
+    WHERE source.tenant_id = counts.tenant_id
+      AND source.id = counts.source_id;
+    RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_count_insert ON knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_count_insert
+    AFTER INSERT ON knowledge_chunks
+    REFERENCING NEW TABLE AS new_knowledge_chunks
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION sync_knowledge_chunk_count_insert();
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_count_delete ON knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_count_delete
+    AFTER DELETE ON knowledge_chunks
+    REFERENCING OLD TABLE AS old_knowledge_chunks
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION sync_knowledge_chunk_count_delete();
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_count_update ON knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_count_update
+    AFTER UPDATE ON knowledge_chunks
+    REFERENCING OLD TABLE AS old_knowledge_chunks
+                NEW TABLE AS new_knowledge_chunks
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION sync_knowledge_chunk_count_update();
+
+DO $$
+BEGIN
+    IF to_regclass('knowledge_chunks') IS NOT NULL THEN
+        UPDATE knowledge_sources AS source
+        SET summary = left(
+            regexp_replace(
+                coalesce(
+                    (
+                        SELECT chunk.content
+                        FROM knowledge_chunks AS chunk
+                        WHERE chunk.tenant_id = source.tenant_id
+                          AND chunk.source_id = source.id
+                        ORDER BY chunk.chunk_sequence, chunk.created_at
+                        LIMIT 1
+                    ),
+                    source.name
+                ),
+                '[\s\n\r]+',
+                ' ',
+                'g'
+            ),
+            500
+        )
+        WHERE source.summary IS NULL;
+    END IF;
+END
+$$;
 
 -- ============================================================================
--- 7. SHARED REFERENCE DATA  (tenant_id = 'global' means "visible to every tenant")
+-- 7. CONNECTOR CONTROL PLANE
+-- ============================================================================
+
+CREATE SCHEMA IF NOT EXISTS connector_metadata;
+
+CREATE TABLE IF NOT EXISTS connector_metadata.data_connectors (
+    id              UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id       VARCHAR(50) NOT NULL,
+    connector_key   VARCHAR(150) NOT NULL,
+    name            VARCHAR(255) NOT NULL,
+    connector_type  VARCHAR(50) NOT NULL,
+    description     TEXT,
+    secret_ref      VARCHAR(500),
+    enabled         BOOLEAN NOT NULL DEFAULT TRUE,
+    status          VARCHAR(30) NOT NULL DEFAULT 'active',
+    metadata        JSONB NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT data_connectors_tenant_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT data_connectors_tenant_key UNIQUE (tenant_id, connector_key),
+    CONSTRAINT data_connectors_tenant_nonempty_chk CHECK (btrim(tenant_id) <> ''),
+    CONSTRAINT data_connectors_status_chk
+        CHECK (status IN ('active', 'disabled', 'error')),
+    CONSTRAINT data_connectors_metadata_object_chk
+        CHECK (jsonb_typeof(metadata) = 'object')
+);
+
+CREATE TABLE IF NOT EXISTS connector_metadata.connector_resources (
+    id                    UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id             VARCHAR(50) NOT NULL,
+    connector_id          UUID NOT NULL,
+    resource_key          VARCHAR(150) NOT NULL,
+    name                  VARCHAR(255) NOT NULL,
+    source_kind           VARCHAR(30) NOT NULL,
+    extraction_revision   BIGINT NOT NULL DEFAULT 1,
+    extraction_hash       TEXT,
+    connection_config     JSONB NOT NULL DEFAULT '{}',
+    extraction_config     JSONB NOT NULL DEFAULT '{}',
+    mapping_config        JSONB NOT NULL DEFAULT '{}',
+    approval_status       VARCHAR(30) NOT NULL DEFAULT 'draft',
+    approved_by           TEXT,
+    approved_at           TIMESTAMPTZ,
+    enabled               BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT connector_resources_tenant_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT connector_resources_tenant_resource_key
+        UNIQUE (tenant_id, connector_id, resource_key),
+    CONSTRAINT connector_resources_connector_fk
+        FOREIGN KEY (tenant_id, connector_id)
+        REFERENCES connector_metadata.data_connectors (tenant_id, id)
+        ON DELETE CASCADE,
+    CONSTRAINT connector_resources_revision_positive_chk
+        CHECK (extraction_revision > 0),
+    CONSTRAINT connector_resources_source_kind_chk
+        CHECK (source_kind IN ('query', 'api', 'webhook', 'object_storage')),
+    CONSTRAINT connector_resources_approval_chk
+        CHECK (approval_status IN (
+            'draft', 'pending_review', 'approved', 'rejected', 'withdrawn'
+        )),
+    CONSTRAINT connector_resources_approved_by_chk CHECK (
+        approval_status <> 'approved'
+        OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)
+    ),
+    CONSTRAINT connector_resources_hash_chk CHECK (
+        extraction_hash IS NULL
+        OR extraction_hash ~ '^[0-9a-fA-F]{64}$'
+    ),
+    CONSTRAINT connector_resources_configs_object_chk CHECK (
+        jsonb_typeof(connection_config) = 'object'
+        AND jsonb_typeof(extraction_config) = 'object'
+        AND jsonb_typeof(mapping_config) = 'object'
+    )
+);
+
+CREATE TABLE IF NOT EXISTS connector_metadata.connector_resource_revisions (
+    id                    UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id             VARCHAR(50) NOT NULL,
+    resource_id           UUID NOT NULL,
+    revision              BIGINT NOT NULL,
+    extraction_hash       VARCHAR(64) NOT NULL,
+    extraction_config     JSONB NOT NULL,
+    mapping_config        JSONB NOT NULL,
+    approval_status       VARCHAR(30) NOT NULL DEFAULT 'draft',
+    created_by            TEXT NOT NULL,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    approved_by           TEXT,
+    approved_at           TIMESTAMPTZ,
+    CONSTRAINT connector_resource_revisions_tenant_id_key
+        UNIQUE (tenant_id, id),
+    CONSTRAINT connector_resource_revisions_revision_key
+        UNIQUE (tenant_id, resource_id, revision),
+    CONSTRAINT connector_resource_revisions_resource_fk
+        FOREIGN KEY (tenant_id, resource_id)
+        REFERENCES connector_metadata.connector_resources (tenant_id, id)
+        ON DELETE CASCADE,
+    CONSTRAINT connector_resource_revisions_revision_chk
+        CHECK (revision > 0),
+    CONSTRAINT connector_resource_revisions_hash_chk
+        CHECK (extraction_hash ~ '^[0-9a-fA-F]{64}$'),
+    CONSTRAINT connector_resource_revisions_approval_chk
+        CHECK (approval_status IN (
+            'draft', 'pending_review', 'approved', 'rejected', 'withdrawn'
+        )),
+    CONSTRAINT connector_resource_revisions_approved_by_chk CHECK (
+        approval_status <> 'approved'
+        OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)
+    ),
+    CONSTRAINT connector_resource_revisions_configs_object_chk CHECK (
+        jsonb_typeof(extraction_config) = 'object'
+        AND jsonb_typeof(mapping_config) = 'object'
+    )
+);
+
+CREATE TABLE IF NOT EXISTS connector_metadata.connector_schedules (
+    id                  UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    resource_id         UUID NOT NULL,
+    schedule_type       VARCHAR(30) NOT NULL DEFAULT 'manual',
+    cron_expression     VARCHAR(100),
+    interval_seconds    INTEGER,
+    timezone            VARCHAR(100) NOT NULL DEFAULT 'UTC',
+    batch_size          INTEGER NOT NULL DEFAULT 500,
+    max_concurrency     INTEGER NOT NULL DEFAULT 1,
+    enabled             BOOLEAN NOT NULL DEFAULT TRUE,
+    next_run_at         TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT connector_schedules_tenant_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT connector_schedules_resource_fk
+        FOREIGN KEY (tenant_id, resource_id)
+        REFERENCES connector_metadata.connector_resources (tenant_id, id)
+        ON DELETE CASCADE,
+    CONSTRAINT connector_schedules_type_chk
+        CHECK (schedule_type IN ('cron', 'interval', 'manual')),
+    CONSTRAINT connector_schedules_batch_chk CHECK (batch_size > 0),
+    CONSTRAINT connector_schedules_concurrency_chk
+        CHECK (max_concurrency > 0),
+    CONSTRAINT connector_schedules_interval_chk
+        CHECK (interval_seconds IS NULL OR interval_seconds > 0)
+);
+
+CREATE TABLE IF NOT EXISTS connector_metadata.connector_sync_runs (
+    id                  UUID NOT NULL DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    resource_id         UUID NOT NULL,
+    schedule_id         UUID,
+    dagster_run_id      VARCHAR(255),
+    sync_mode           VARCHAR(30) NOT NULL,
+    extraction_revision BIGINT NOT NULL,
+    status              VARCHAR(30) NOT NULL DEFAULT 'pending',
+    records_extracted   BIGINT NOT NULL DEFAULT 0,
+    records_processed   BIGINT NOT NULL DEFAULT 0,
+    records_skipped     BIGINT NOT NULL DEFAULT 0,
+    records_failed      BIGINT NOT NULL DEFAULT 0,
+    started_at          TIMESTAMPTZ,
+    completed_at        TIMESTAMPTZ,
+    error_message       TEXT,
+    execution_metadata  JSONB NOT NULL DEFAULT '{}',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT connector_sync_runs_tenant_id_key PRIMARY KEY (tenant_id, id),
+    CONSTRAINT connector_sync_runs_dagster_key UNIQUE (tenant_id, dagster_run_id),
+    CONSTRAINT connector_sync_runs_resource_fk
+        FOREIGN KEY (tenant_id, resource_id)
+        REFERENCES connector_metadata.connector_resources (tenant_id, id),
+    CONSTRAINT connector_sync_runs_schedule_fk
+        FOREIGN KEY (tenant_id, schedule_id)
+        REFERENCES connector_metadata.connector_schedules (tenant_id, id)
+        ON DELETE SET NULL,
+    CONSTRAINT connector_sync_runs_status_chk CHECK (
+        status IN ('pending', 'claimed', 'running', 'completed', 'failed', 'cancelled')
+    ),
+    CONSTRAINT connector_sync_runs_mode_chk
+        CHECK (sync_mode IN ('initial', 'incremental', 'manual')),
+    CONSTRAINT connector_sync_runs_counters_chk CHECK (
+        records_extracted >= 0
+        AND records_processed >= 0
+        AND records_skipped >= 0
+        AND records_failed >= 0
+    ),
+    CONSTRAINT connector_sync_runs_metadata_object_chk
+        CHECK (jsonb_typeof(execution_metadata) = 'object')
+)
+PARTITION BY HASH (tenant_id);
+
+CREATE TABLE IF NOT EXISTS connector_metadata.connector_sync_batches (
+    id                  UUID NOT NULL DEFAULT uuidv7(),
+    tenant_id           VARCHAR(50) NOT NULL,
+    run_id              UUID NOT NULL,
+    batch_number        INTEGER NOT NULL,
+    record_count        INTEGER NOT NULL DEFAULT 0,
+    status              VARCHAR(30) NOT NULL DEFAULT 'pending',
+    processing_request_id VARCHAR(255),
+    acknowledged_at     TIMESTAMPTZ,
+    started_at          TIMESTAMPTZ,
+    completed_at        TIMESTAMPTZ,
+    error_message       TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT connector_sync_batches_tenant_id_key PRIMARY KEY (tenant_id, id),
+    CONSTRAINT connector_sync_batches_run_batch_key
+        UNIQUE (tenant_id, run_id, batch_number),
+    CONSTRAINT connector_sync_batches_run_fk
+        FOREIGN KEY (tenant_id, run_id)
+        REFERENCES connector_metadata.connector_sync_runs (tenant_id, id)
+        ON DELETE CASCADE,
+    CONSTRAINT connector_sync_batches_status_chk CHECK (
+        status IN ('pending', 'processing', 'acknowledged', 'failed')
+    ),
+    CONSTRAINT connector_sync_batches_count_chk
+        CHECK (batch_number > 0 AND record_count >= 0)
+)
+PARTITION BY HASH (tenant_id);
+
+DO $$
+DECLARE
+    partition_number INTEGER;
+BEGIN
+    FOR partition_number IN 0..15 LOOP
+        EXECUTE format(
+            'CREATE TABLE IF NOT EXISTS connector_metadata.connector_sync_runs_p%s '
+            'PARTITION OF connector_metadata.connector_sync_runs '
+            'FOR VALUES WITH (MODULUS 16, REMAINDER %s)',
+            lpad(partition_number::text, 2, '0'),
+            partition_number
+        );
+        EXECUTE format(
+            'CREATE TABLE IF NOT EXISTS connector_metadata.connector_sync_batches_p%s '
+            'PARTITION OF connector_metadata.connector_sync_batches '
+            'FOR VALUES WITH (MODULUS 16, REMAINDER %s)',
+            lpad(partition_number::text, 2, '0'),
+            partition_number
+        );
+    END LOOP;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS connector_metadata.connector_sync_checkpoints (
+    tenant_id             VARCHAR(50) NOT NULL,
+    resource_id           UUID NOT NULL,
+    extraction_revision   BIGINT NOT NULL,
+    extraction_hash       VARCHAR(64),
+    watermark             JSONB,
+    primary_key_cursor    JSONB,
+    object_cursor         JSONB,
+    last_success_run_id   UUID,
+    last_success_at       TIMESTAMPTZ,
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT connector_sync_checkpoints_pk PRIMARY KEY (tenant_id, resource_id),
+    CONSTRAINT connector_sync_checkpoints_resource_fk
+        FOREIGN KEY (tenant_id, resource_id)
+        REFERENCES connector_metadata.connector_resources (tenant_id, id)
+        ON DELETE CASCADE,
+    CONSTRAINT connector_sync_checkpoints_run_fk
+        FOREIGN KEY (tenant_id, last_success_run_id)
+        REFERENCES connector_metadata.connector_sync_runs (tenant_id, id)
+        ON DELETE SET NULL,
+    CONSTRAINT connector_sync_checkpoints_revision_positive_chk
+        CHECK (extraction_revision > 0),
+    CONSTRAINT connector_sync_checkpoints_hash_chk CHECK (
+        extraction_hash IS NULL
+        OR extraction_hash ~ '^[0-9a-fA-F]{64}$'
+    )
+);
+
+CREATE INDEX IF NOT EXISTS connector_resources_enabled_due_ix
+    ON connector_metadata.connector_resources (
+        tenant_id, connector_id, enabled, approval_status, updated_at DESC
+    );
+CREATE INDEX IF NOT EXISTS connector_resource_revisions_recent_ix
+    ON connector_metadata.connector_resource_revisions (
+        tenant_id, resource_id, revision DESC
+    );
+CREATE INDEX IF NOT EXISTS connector_schedules_due_ix
+    ON connector_metadata.connector_schedules (
+        tenant_id, enabled, next_run_at
+    )
+    WHERE enabled;
+CREATE INDEX IF NOT EXISTS connector_sync_runs_resource_recent_ix
+    ON connector_metadata.connector_sync_runs (
+        tenant_id, resource_id, created_at DESC, id DESC
+    );
+CREATE INDEX IF NOT EXISTS connector_sync_runs_active_ix
+    ON connector_metadata.connector_sync_runs (tenant_id, resource_id, status)
+    WHERE status IN ('pending', 'claimed', 'running');
+CREATE INDEX IF NOT EXISTS connector_sync_batches_pending_ix
+    ON connector_metadata.connector_sync_batches (
+        tenant_id, run_id, batch_number
+    )
+    WHERE status IN ('pending', 'processing', 'failed');
+
+
+-- ============================================================================
+-- 8. SHARED REFERENCE DATA  (tenant_id = 'global' means "visible to every tenant")
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -952,6 +1536,182 @@ CREATE INDEX IF NOT EXISTS idx_system_users_custom_data
 CREATE UNIQUE INDEX IF NOT EXISTS idx_system_users_external_subject
     ON system_users (tenant_id, auth_provider, external_subject)
     WHERE external_subject IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_system_users_tenant_id
+    ON system_users (tenant_id, id);
+
+
+-- Global authorization registry. The legacy numeric role remains on
+-- system_users for compatibility; these tables are the canonical RBAC model.
+CREATE TABLE IF NOT EXISTS enterprise_roles (
+    code              INTEGER PRIMARY KEY,
+    name              VARCHAR(100) NOT NULL UNIQUE,
+    description       TEXT,
+    is_system_role    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_permissions (
+    code              VARCHAR(120) PRIMARY KEY,
+    data_entity       VARCHAR(80) NOT NULL,
+    action            VARCHAR(20) NOT NULL,
+    description       TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (data_entity, action),
+    CHECK (action IN ('view', 'manage', 'approve', 'export'))
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_role_permissions (
+    role_code         INTEGER NOT NULL REFERENCES enterprise_roles (code) ON DELETE CASCADE,
+    permission_code   VARCHAR(120) NOT NULL REFERENCES enterprise_permissions (code) ON DELETE CASCADE,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (role_code, permission_code)
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_user_roles (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    user_id           INTEGER NOT NULL,
+    role_code         INTEGER NOT NULL REFERENCES enterprise_roles (code),
+    is_primary        BOOLEAN NOT NULL DEFAULT TRUE,
+    assigned_by       TEXT,
+    valid_from        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until       TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, user_id, role_code),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, user_id)
+        REFERENCES system_users (tenant_id, id) ON DELETE CASCADE,
+    CHECK (valid_until IS NULL OR valid_until > valid_from),
+    CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_user_permissions (
+    id                UUID PRIMARY KEY DEFAULT uuidv7(),
+    tenant_id         VARCHAR(50) NOT NULL,
+    user_id           INTEGER NOT NULL,
+    permission_code   VARCHAR(120) NOT NULL REFERENCES enterprise_permissions (code),
+    allowed           BOOLEAN NOT NULL,
+    granted_by        TEXT,
+    valid_from        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until       TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, user_id, permission_code),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, user_id)
+        REFERENCES system_users (tenant_id, id) ON DELETE CASCADE,
+    CHECK (valid_until IS NULL OR valid_until > valid_from),
+    CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
+);
+
+CREATE INDEX IF NOT EXISTS idx_enterprise_user_roles_active
+    ON enterprise_user_roles (tenant_id, user_id, role_code, valid_from)
+    WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_enterprise_user_permissions_active
+    ON enterprise_user_permissions (tenant_id, user_id, permission_code, valid_from)
+    WHERE revoked_at IS NULL;
+
+INSERT INTO enterprise_roles (code, name, description)
+VALUES
+    (1000, 'Super Admin', 'Full platform and security administration'),
+    (900, 'CEO / Executive', 'Executive tenant-wide decision access'),
+    (700, 'Business Director', 'Business leadership and operational access'),
+    (600, 'Sales', 'Sales and customer access'),
+    (550, 'PR, Branding & Marketing', 'Marketing and public content access'),
+    (500, 'HR', 'Human resources and workforce access'),
+    (450, 'IT & Security', 'Infrastructure and security administration'),
+    (400, 'Finance', 'Financial and investment access'),
+    (350, 'Accounting', 'Accounting and reconciliation access'),
+    (300, 'Legal & Compliance', 'Legal review and compliance access'),
+    (250, 'Office Administration', 'Office administration access'),
+    (200, 'Business Partner', 'Scoped partner access')
+ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name,
+                                description = EXCLUDED.description,
+                                is_system_role = TRUE;
+
+INSERT INTO enterprise_permissions (code, data_entity, action, description)
+SELECT
+    entity.data_entity || ':' || permitted_action.action,
+    entity.data_entity,
+    permitted_action.action,
+    'Enterprise ' || permitted_action.action || ' access for ' || entity.data_entity
+FROM (
+    VALUES
+        ('enterprise-chat'), ('work-runs'), ('overview'), ('executive-brief'),
+        ('investment-pipeline'), ('project-performance'), ('legal-entities'),
+        ('projects'), ('units'), ('opportunities'), ('metrics'),
+        ('knowledge-sources'), ('customer-profiles'), ('surveys'),
+        ('audit-events'), ('user-management')
+) AS entity(data_entity)
+CROSS JOIN (
+    VALUES ('view'), ('manage'), ('approve'), ('export')
+) AS permitted_action(action)
+ON CONFLICT (code) DO UPDATE SET
+    data_entity = EXCLUDED.data_entity,
+    action = EXCLUDED.action;
+
+-- Backfill existing legacy users during schema re-application. Fresh installs
+-- populate this again after seeding system_users.
+INSERT INTO enterprise_user_roles (
+    tenant_id, user_id, role_code, is_primary, assigned_by
+)
+SELECT tenant_id, id, role, TRUE, 'schema-migration'
+FROM system_users
+WHERE role IN (1000, 900, 700, 600, 550, 500, 450, 400, 350, 300, 250, 200)
+ON CONFLICT (tenant_id, user_id, role_code) DO UPDATE SET
+    is_primary = TRUE,
+    valid_from = CASE
+        WHEN enterprise_user_roles.revoked_at IS NULL
+            THEN enterprise_user_roles.valid_from
+        ELSE NOW()
+    END,
+    valid_until = NULL,
+    revoked_at = NULL,
+    updated_at = NOW();
+
+WITH role_defaults (role_code, view_entities, manage_entities) AS (
+    VALUES
+        (1000, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[], ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[]),
+        (900, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[], ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events','user-management']::text[]),
+        (700, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys','audit-events']::text[], ARRAY['projects','units','opportunities','metrics','knowledge-sources','customer-profiles','surveys']::text[]),
+        (600, ARRAY['enterprise-chat','work-runs','overview','executive-brief','project-performance','projects','units','metrics','knowledge-sources','customer-profiles','surveys']::text[], ARRAY['projects','units','customer-profiles']::text[]),
+        (550, ARRAY['enterprise-chat','overview','project-performance','projects','metrics','knowledge-sources','customer-profiles','surveys']::text[], ARRAY[]::text[]),
+        (500, ARRAY['enterprise-chat','work-runs','overview','knowledge-sources','surveys','audit-events','user-management']::text[], ARRAY['user-management']::text[]),
+        (450, ARRAY['work-runs','overview','audit-events','user-management']::text[], ARRAY['user-management']::text[]),
+        (400, ARRAY['enterprise-chat','overview','executive-brief','investment-pipeline','project-performance','projects','opportunities','metrics','knowledge-sources','audit-events']::text[], ARRAY['metrics']::text[]),
+        (350, ARRAY['overview','project-performance','projects','units','opportunities','metrics','knowledge-sources','audit-events']::text[], ARRAY[]::text[]),
+        (300, ARRAY['enterprise-chat','work-runs','overview','executive-brief','investment-pipeline','project-performance','legal-entities','projects','units','opportunities','knowledge-sources','audit-events']::text[], ARRAY['legal-entities','knowledge-sources']::text[]),
+        (250, ARRAY['overview','projects','units','knowledge-sources','surveys']::text[], ARRAY[]::text[]),
+        (200, ARRAY['enterprise-chat','project-performance','projects','units','opportunities','knowledge-sources','surveys']::text[], ARRAY[]::text[])
+),
+grants AS (
+    SELECT role_code, data_entity, 'view'::text AS action
+    FROM role_defaults
+    CROSS JOIN LATERAL unnest(view_entities) AS data_entity
+    UNION ALL
+    SELECT role_code, data_entity, 'manage'::text AS action
+    FROM role_defaults
+    CROSS JOIN LATERAL unnest(manage_entities) AS data_entity
+    UNION ALL
+    SELECT role_code, 'knowledge-sources'::text, 'approve'::text
+    FROM role_defaults
+    WHERE role_code IN (1000, 900, 700, 300)
+    UNION ALL
+    SELECT role_code, data_entity, 'export'::text
+    FROM role_defaults
+    CROSS JOIN LATERAL unnest(view_entities) AS data_entity
+    WHERE role_code IN (1000, 900, 700, 400, 300)
+)
+INSERT INTO enterprise_role_permissions (role_code, permission_code)
+SELECT grants.role_code, permissions.code
+FROM grants
+JOIN enterprise_permissions AS permissions
+  ON permissions.data_entity = grants.data_entity
+ AND permissions.action = grants.action
+ON CONFLICT DO NOTHING;
 
 
 -- ============================================================================
@@ -1335,6 +2095,12 @@ CREATE TABLE IF NOT EXISTS real_estate_units (
     gross_area_m2     NUMERIC(12, 2),
     orientation       TEXT,
     view_description  TEXT,
+    address           TEXT,
+    district          TEXT,
+    city              TEXT,
+    latitude          NUMERIC(9, 6),
+    longitude         NUMERIC(9, 6),
+    geom              GEOMETRY(Point, 4326),
     list_price        NUMERIC(18, 2),
     currency          VARCHAR(10) NOT NULL DEFAULT 'VND',
     price_version     INT NOT NULL DEFAULT 1,
@@ -1356,24 +2122,63 @@ CREATE TABLE IF NOT EXISTS real_estate_units (
     CHECK (gross_area_m2 IS NULL OR gross_area_m2 > 0),
     CHECK (list_price IS NULL OR list_price >= 0),
     CHECK (price_version > 0 AND version > 0),
+    CONSTRAINT real_estate_units_coordinates_check CHECK (
+        (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
+        OR (latitude IS NOT NULL AND longitude IS NOT NULL AND geom IS NOT NULL)
+    ),
     CHECK (inventory_status IN (
         'draft', 'available', 'hold', 'reserved', 'booking',
         'contracted', 'sold', 'blocked', 'withdrawn'
     ))
 );
 
+ALTER TABLE real_estate_units
+    ADD COLUMN IF NOT EXISTS address TEXT,
+    ADD COLUMN IF NOT EXISTS district TEXT,
+    ADD COLUMN IF NOT EXISTS city TEXT,
+    ADD COLUMN IF NOT EXISTS latitude NUMERIC(9, 6),
+    ADD COLUMN IF NOT EXISTS longitude NUMERIC(9, 6),
+    ADD COLUMN IF NOT EXISTS geom GEOMETRY(Point, 4326);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'real_estate_units'::regclass
+          AND conname = 'real_estate_units_coordinates_check'
+    ) THEN
+        ALTER TABLE real_estate_units
+            ADD CONSTRAINT real_estate_units_coordinates_check CHECK (
+                (latitude IS NULL AND longitude IS NULL AND geom IS NULL)
+                OR (
+                    latitude IS NOT NULL
+                    AND longitude IS NOT NULL
+                    AND geom IS NOT NULL
+                )
+            );
+    END IF;
+END
+$$;
+
 CREATE INDEX IF NOT EXISTS idx_real_estate_units_public
     ON real_estate_units (tenant_id, project_id, inventory_status, status_as_of)
     WHERE is_public;
 CREATE INDEX IF NOT EXISTS idx_real_estate_units_code
     ON real_estate_units (tenant_id, unit_code);
+CREATE INDEX IF NOT EXISTS idx_real_estate_units_inventory_count
+    ON real_estate_units (tenant_id, inventory_status);
+CREATE INDEX IF NOT EXISTS idx_real_estate_units_geom
+    ON real_estate_units USING GIST (geom);
 
 CREATE TABLE IF NOT EXISTS access_grants (
     id                    UUID PRIMARY KEY DEFAULT uuidv7(),
     tenant_id             VARCHAR(50) NOT NULL,
+    principal_type        VARCHAR(20) NOT NULL DEFAULT 'user',
     principal_subject     TEXT NOT NULL,
     resource_type         VARCHAR(50) NOT NULL,
     resource_id           UUID,
+    resource_key          TEXT,
     legal_entity_code VARCHAR(100),
     project_id            UUID,
     role                  VARCHAR(50) NOT NULL,
@@ -1382,6 +2187,7 @@ CREATE TABLE IF NOT EXISTS access_grants (
     valid_until           TIMESTAMPTZ,
     granted_by            TEXT,
     revoked_at            TIMESTAMPTZ,
+    revoked_by            TEXT,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, project_id)
@@ -1392,6 +2198,36 @@ CREATE TABLE IF NOT EXISTS access_grants (
     CHECK (valid_until IS NULL OR valid_until > valid_from),
     CHECK (revoked_at IS NULL OR revoked_at >= valid_from)
 );
+
+ALTER TABLE access_grants
+    ADD COLUMN IF NOT EXISTS revoked_by TEXT;
+ALTER TABLE access_grants
+    ADD COLUMN IF NOT EXISTS principal_type VARCHAR(20);
+ALTER TABLE access_grants
+    ADD COLUMN IF NOT EXISTS resource_key TEXT;
+UPDATE access_grants
+SET principal_type = CASE
+    WHEN principal_subject LIKE 'role:%' THEN 'role'
+    ELSE 'user'
+END
+WHERE principal_type IS NULL;
+ALTER TABLE access_grants
+    ALTER COLUMN principal_type SET DEFAULT 'user',
+    ALTER COLUMN principal_type SET NOT NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'access_grants_principal_type_chk'
+          AND conrelid = 'access_grants'::regclass
+    ) THEN
+        ALTER TABLE access_grants
+            ADD CONSTRAINT access_grants_principal_type_chk
+            CHECK (principal_type IN ('user', 'role'));
+    END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_access_grants_principal
     ON access_grants (
@@ -1831,6 +2667,8 @@ CREATE INDEX IF NOT EXISTS idx_domain_audit_events_entity
     ON domain_audit_events (tenant_id, entity_type, entity_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_domain_audit_events_actor
     ON domain_audit_events (tenant_id, actor_subject, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_domain_audit_events_recent
+    ON domain_audit_events (tenant_id, occurred_at DESC, id DESC);
 
 -- ---------------------------------------------------------------------------
 -- Customer survey management, immutable published versions and lead responses.
@@ -1842,6 +2680,9 @@ CREATE TABLE IF NOT EXISTS customer_surveys (
     name              VARCHAR(255) NOT NULL,
     description       TEXT,
     survey_type       VARCHAR(50) NOT NULL DEFAULT 'assessment',
+    public_slug       VARCHAR(120),
+    qr_enabled        BOOLEAN NOT NULL DEFAULT TRUE,
+    qr_label          VARCHAR(255),
     status            VARCHAR(30) NOT NULL DEFAULT 'draft',
     current_version   INTEGER NOT NULL DEFAULT 0,
     draft_version_id  UUID,
@@ -1857,6 +2698,19 @@ CREATE TABLE IF NOT EXISTS customer_surveys (
     CHECK (status IN ('draft', 'published', 'archived')),
     CHECK (current_version >= 0)
 );
+
+ALTER TABLE customer_surveys
+    ADD COLUMN IF NOT EXISTS public_slug VARCHAR(120);
+ALTER TABLE customer_surveys
+    ADD COLUMN IF NOT EXISTS qr_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE customer_surveys
+    ADD COLUMN IF NOT EXISTS qr_label VARCHAR(255);
+UPDATE customer_surveys
+SET public_slug = lower(code)
+WHERE public_slug IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_surveys_public_slug
+    ON customer_surveys (tenant_id, public_slug)
+    WHERE public_slug IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS customer_survey_versions (
     id                UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -2001,7 +2855,8 @@ SELECT
     u.block_code, u.floor_number, u.unit_type, u.bedroom_count,
     u.bathroom_count, u.net_area_m2, u.gross_area_m2, u.orientation,
     u.view_description, u.list_price, u.currency, u.price_version,
-    u.inventory_status, u.status_as_of, u.source_updated_at, u.attributes
+    u.inventory_status, u.status_as_of, u.source_updated_at, u.attributes,
+    u.address, u.district, u.city, u.latitude, u.longitude
 FROM real_estate_units AS u
 JOIN public_real_estate_projects AS p
   ON p.tenant_id = u.tenant_id AND p.id = u.project_id
@@ -2032,6 +2887,8 @@ FROM knowledge_sources AS ks
 JOIN knowledge_chunks AS kc
   ON kc.tenant_id = ks.tenant_id AND kc.source_id = ks.id
 WHERE ks.status = 'active'
+  AND ks.is_current
+  AND kc.retrievable
   AND ks.visibility_scope = 'public'
   AND ks.approval_status = 'approved'
   AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
@@ -2108,6 +2965,29 @@ $$;
 -- ============================================================================
 -- 11. updated_at / last_updated TRIGGERS
 -- ============================================================================
+CREATE OR REPLACE FUNCTION sync_knowledge_chunk_retrievability()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE knowledge_chunks
+    SET retrievable = (
+        NEW.is_current
+        AND NEW.status = 'active'
+        AND NEW.approval_status = 'approved'
+    )
+    WHERE tenant_id = NEW.tenant_id
+      AND source_id = NEW.id;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_knowledge_sources_retrievability ON knowledge_sources;
+CREATE TRIGGER trg_knowledge_sources_retrievability
+    AFTER UPDATE OF
+        status, approval_status, visibility_scope, is_current
+    ON knowledge_sources
+    FOR EACH ROW
+    EXECUTE FUNCTION sync_knowledge_chunk_retrievability();
+
 DROP TRIGGER IF EXISTS trg_chat_messages_timestamp ON chat_messages;
 CREATE TRIGGER trg_chat_messages_timestamp          -- [FIX] uses set_last_updated()
     BEFORE UPDATE ON chat_messages
@@ -2121,6 +3001,31 @@ CREATE TRIGGER trg_chat_sessions_timestamp
 DROP TRIGGER IF EXISTS trg_places_timestamp ON geo_places;
 CREATE TRIGGER trg_places_timestamp
     BEFORE UPDATE ON geo_places
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+
+DROP TRIGGER IF EXISTS trg_data_connectors_timestamp ON connector_metadata.data_connectors;
+CREATE TRIGGER trg_data_connectors_timestamp
+    BEFORE UPDATE ON connector_metadata.data_connectors
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+
+DROP TRIGGER IF EXISTS trg_connector_resources_timestamp ON connector_metadata.connector_resources;
+CREATE TRIGGER trg_connector_resources_timestamp
+    BEFORE UPDATE ON connector_metadata.connector_resources
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+
+DROP TRIGGER IF EXISTS trg_connector_schedules_timestamp ON connector_metadata.connector_schedules;
+CREATE TRIGGER trg_connector_schedules_timestamp
+    BEFORE UPDATE ON connector_metadata.connector_schedules
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+
+DROP TRIGGER IF EXISTS trg_connector_sync_runs_timestamp ON connector_metadata.connector_sync_runs;
+CREATE TRIGGER trg_connector_sync_runs_timestamp
+    BEFORE UPDATE ON connector_metadata.connector_sync_runs
+    FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+
+DROP TRIGGER IF EXISTS trg_connector_checkpoints_timestamp ON connector_metadata.connector_sync_checkpoints;
+CREATE TRIGGER trg_connector_checkpoints_timestamp
+    BEFORE UPDATE ON connector_metadata.connector_sync_checkpoints
     FOR EACH ROW EXECUTE FUNCTION update_timestamp();
 
 DROP TRIGGER IF EXISTS trg_system_users_timestamp ON system_users;
@@ -2206,6 +3111,7 @@ SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
   'system_users','persona_schemas','persona_consents','persona_goals',
   'persona_evidence','persona_states','persona_gap_snapshots','persona_contexts',
   'recommendation_items','recommendation_decisions','recommendation_outcomes',
+  'enterprise_user_roles','enterprise_user_permissions',
   'real_estate_projects','real_estate_units','access_grants','ai_work_runs',
   'investment_opportunities','investment_scenarios','investment_reports',
   'business_metric_definitions','business_metric_values','executive_briefs',
@@ -2218,6 +3124,53 @@ SELECT enable_tenant_rls('geo_places', TRUE);
 SELECT enable_tenant_rls('weather_data', TRUE);
 SELECT enable_tenant_rls('knowledge_sources', TRUE);
 SELECT enable_tenant_rls('knowledge_chunks', TRUE);
+SELECT enable_tenant_rls(t::regclass) FROM unnest(ARRAY[
+  'connector_metadata.data_connectors',
+  'connector_metadata.connector_resources',
+  'connector_metadata.connector_resource_revisions',
+  'connector_metadata.connector_schedules',
+  'connector_metadata.connector_sync_runs',
+  'connector_metadata.connector_sync_batches',
+  'connector_metadata.connector_sync_checkpoints'
+]::text[]) AS t;
+
+-- Global knowledge is not an implicit read-all escape hatch. Only governed,
+-- public, effective, active sources (and their chunks) may cross tenants.
+DROP POLICY IF EXISTS tenant_isolation ON knowledge_sources;
+CREATE POLICY tenant_isolation ON knowledge_sources
+USING (
+    tenant_id = current_setting('app.tenant_id', true)
+    OR (
+        tenant_id = 'global'
+        AND status = 'active'
+        AND is_current
+        AND approval_status = 'approved'
+        AND visibility_scope = 'public'
+        AND (effective_from IS NULL OR effective_from <= NOW())
+        AND (effective_until IS NULL OR effective_until >= NOW())
+    )
+)
+WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON knowledge_chunks;
+CREATE POLICY tenant_isolation ON knowledge_chunks
+USING (
+    tenant_id = current_setting('app.tenant_id', true)
+    OR EXISTS (
+        SELECT 1
+        FROM knowledge_sources AS ks
+        WHERE ks.tenant_id = 'global'
+          AND ks.id = knowledge_chunks.source_id
+          AND ks.status = 'active'
+          AND ks.is_current
+          AND ks.approval_status = 'approved'
+          AND ks.visibility_scope = 'public'
+          AND knowledge_chunks.retrievable
+          AND (ks.effective_from IS NULL OR ks.effective_from <= NOW())
+          AND (ks.effective_until IS NULL OR ks.effective_until >= NOW())
+    )
+)
+WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 
 -- Prevent future application changes from accidentally exporting private data
 -- through the public views. These checks also document the public contract.

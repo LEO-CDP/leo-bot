@@ -31,6 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from leoai.enterprise.auth import executive_role_code, hash_password
 from leoai.enterprise.models import default_executive_permissions
+from leoai.surveys.parser import SurveyParseError, parse_survey_markdown
 
 # The generated sample data must cover Demo use cases 1, 2, and 3 in
 # docs/enterprise-ai-agents/use_case_demo.md. All seeded people and
@@ -225,6 +226,14 @@ def stable_uuid(name: str) -> uuid.UUID:
     return uuid.uuid5(namespace, name)
 
 
+def synthetic_profile_user_id(profile_id: str) -> str:
+    return re.sub(
+        r"^real-estate-profile-",
+        "real-estate-user-",
+        profile_id,
+    )
+
+
 def quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
@@ -241,6 +250,21 @@ def nullable(value: Any) -> str:
 
 def jsonb(value: Any) -> str:
     return quote(json.dumps(value, ensure_ascii=False, sort_keys=True)) + "::jsonb"
+
+
+def content_summary(value: str, limit: int = 500) -> str:
+    normalized = " ".join(value.split())
+    if len(normalized) <= limit:
+        return normalized
+    truncated = normalized[:limit].rstrip()
+    sentence_end = max(
+        truncated.rfind("."),
+        truncated.rfind("!"),
+        truncated.rfind("?"),
+    )
+    if sentence_end >= limit // 2:
+        return truncated[: sentence_end + 1]
+    return truncated[: limit - 1].rstrip() + "…"
 
 
 def text_array(values: Iterable[str]) -> str:
@@ -278,6 +302,20 @@ def insert(
     if conflict:
         sql += "\n" + conflict
     return sql.rstrip() + ";\n"
+
+
+def _knowledge_chunk_count_update_sql() -> str:
+    tenant = quote(TENANT_ID)
+    return f"""UPDATE knowledge_sources AS source
+SET chunk_count = counts.chunk_count
+FROM (
+    SELECT source_id, count(*)::integer AS chunk_count
+    FROM knowledge_chunks
+    WHERE tenant_id = {tenant}
+    GROUP BY source_id
+) AS counts
+WHERE source.tenant_id = {tenant}
+  AND source.id = counts.source_id;"""
 
 
 def section(title: str, body: str) -> str:
@@ -587,6 +625,89 @@ def users_and_profiles_sql() -> str:
     return user_sql + "\n" + profile_sql
 
 
+def role_access_grants_sql() -> str:
+    roles = (
+        "Sales",
+        "PR, Branding & Marketing",
+        "HR",
+        "Finance",
+        "Accounting",
+        "Legal & Compliance",
+        "Office Administration",
+        "Business Partner",
+    )
+    rows = [
+        [
+            quote(str(stable_uuid(f"demo:role-access:{role}"))),
+            quote(TENANT_ID),
+            quote("role"),
+            quote(f"role:{role}"),
+            quote("tenant"),
+            "NULL",
+            "NULL",
+            "NULL",
+            quote(role),
+            text_array(["view"]),
+            quote("2026-01-01T00:00:00+07:00"),
+            quote("demo-seed-admin"),
+        ]
+        for role in roles
+    ]
+    return insert(
+        "access_grants",
+        (
+            "id",
+            "tenant_id",
+            "principal_type",
+            "principal_subject",
+            "resource_type",
+            "resource_id",
+            "legal_entity_code",
+            "project_id",
+            "role",
+            "permissions",
+            "valid_from",
+            "granted_by",
+        ),
+        rows,
+        """ON CONFLICT (id) DO UPDATE SET
+  principal_type = EXCLUDED.principal_type,
+  principal_subject = EXCLUDED.principal_subject,
+  resource_type = EXCLUDED.resource_type,
+  resource_id = EXCLUDED.resource_id,
+  legal_entity_code = EXCLUDED.legal_entity_code,
+  project_id = EXCLUDED.project_id,
+  role = EXCLUDED.role,
+  permissions = EXCLUDED.permissions,
+  valid_from = EXCLUDED.valid_from,
+  granted_by = EXCLUDED.granted_by,
+  valid_until = NULL,
+  revoked_at = NULL,
+  revoked_by = NULL""",
+    )
+
+
+def role_assignments_sql() -> str:
+    return f"""INSERT INTO enterprise_user_roles (
+    tenant_id, user_id, role_code, is_primary, assigned_by
+)
+SELECT tenant_id, id, role, TRUE, 'demo-seed'
+FROM system_users
+WHERE tenant_id = {quote(TENANT_ID)}
+  AND role IN (1000, 900, 700, 600, 550, 500, 450, 400, 350, 300, 250, 200)
+ON CONFLICT (tenant_id, user_id, role_code) DO UPDATE SET
+  is_primary = TRUE,
+  assigned_by = EXCLUDED.assigned_by,
+  valid_from = CASE
+    WHEN enterprise_user_roles.revoked_at IS NULL
+      THEN enterprise_user_roles.valid_from
+    ELSE NOW()
+  END,
+  valid_until = NULL,
+  revoked_at = NULL,
+  updated_at = NOW();"""
+
+
 def project_and_units_sql() -> str:
     project_id = stable_uuid("project:river-park")
     project = insert(
@@ -892,12 +1013,14 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             quote("demo-knowledge-admin"),
             quote(str(doc["type"])),
             quote(str(doc["name"])),
+            quote(content_summary(str(doc["content"]))),
             quote(str(doc["record"])),
             quote(f"demo://real-estate/{doc['record']}"),
             quote("active"),
             quote(str(doc["scope"])),
             quote("approved"),
             quote("Business Director"),
+            str(1),
             str(1),
             quote("2026-01-01T00:00:00+07:00"),
             quote("2027-12-31T23:59:59+07:00"),
@@ -926,6 +1049,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             quote(str(doc["content"])),
             f"seed_vec768('knowledge-{index}')",
             "0",
+            "TRUE",
             jsonb({
                 "project_id": str(doc["project_id"]) if doc["project_id"] else None,
                 "opportunity_id": str(doc["opportunity_id"]) if doc["opportunity_id"] else None,
@@ -951,6 +1075,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             "user_id",
             "source_type",
             "name",
+            "summary",
             "code_name",
             "uri",
             "status",
@@ -958,6 +1083,7 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             "approval_status",
             "owner_unit",
             "content_version",
+            "chunk_count",
             "effective_from",
             "effective_until",
             "approved_by",
@@ -981,12 +1107,19 @@ def knowledge_sql(ai_client: Any | None = None) -> str:
             "content",
             "embedding",
             "chunk_sequence",
+            "retrievable",
             "metadata",
         ),
         chunk_rows,
-        "ON CONFLICT (id) DO NOTHING",
+        "ON CONFLICT (tenant_id, id) DO NOTHING",
     )
-    return sources + "\n" + chunks
+    return (
+        sources
+        + "\n"
+        + chunks
+        + "\n"
+        + _knowledge_chunk_count_update_sql()
+    )
 
 
 def investment_sql() -> str:
@@ -2287,9 +2420,14 @@ def portfolio_sql() -> str:
             request_id=f"portfolio-investment-request-{key}", detail={"synthetic": True})
         add("knowledge_sources", id=source, user_id="demo-knowledge-admin",
             source_type="knowledge_base_article", name=f"Hồ sơ giới thiệu {project_name}",
+            summary=content_summary(content),
             code_name=doc_code, uri=f"demo://real-estate/{doc_code}", status="active",
+            public_slug=f"public-project-{key.lower()}",
+            qr_enabled=True,
+            qr_label=f"Tài liệu dự án {project_name}",
             visibility_scope="public", approval_status="approved", owner_unit="Business Director",
-            content_version=1, effective_from="2026-01-01T00:00:00+07:00",
+            content_version=1, chunk_count=1,
+            effective_from="2026-01-01T00:00:00+07:00",
             effective_until="2027-12-31T23:59:59+07:00", approved_by="demo-reviewer",
             approved_at=AS_OF, source_record_id=doc_code,
             legal_entity_code=entity, project_id=project, checksum_sha256=checksum,
@@ -2297,6 +2435,7 @@ def portfolio_sql() -> str:
                       "embedding_status": "pending_semantic"})
         add("knowledge_chunks", id=chunk, source_id=source, content=content,
             embedding=("embedding", f"portfolio-knowledge-{key}"), chunk_sequence=0,
+            retrievable=True,
             metadata={"project_id": str(project), "document_id": str(source),
                       "visibility_scope": "public", "approval_status": "approved",
                       "source_url": f"demo://real-estate/{doc_code}", "synthetic": True,
@@ -2469,18 +2608,20 @@ def portfolio_sql() -> str:
         if any(row.keys() != rows[0].keys() for row in rows):
             raise ValueError(f"Inconsistent seed columns for {table}")
 
-    return "\n".join(
+    statements = "\n".join(
         insert(table, tuple(rows[0]), [
             [sql_value(row[column]) for column in rows[0]] for row in rows
         ], "ON CONFLICT DO NOTHING")
         for table, rows in tables.items()
     )
+    return statements + "\n" + _knowledge_chunk_count_update_sql()
 
 
 
 def customer_project_profiles_sql() -> str:
     """Seed diverse Faker personas linked to real projects, units and leads."""
     rng = random.Random(20261207)
+    Faker.seed(20261207)
     fake = Faker(["vi_VN", "en_US"])
     fake.seed_instance(20261207)
     kinds = (
@@ -2686,10 +2827,11 @@ def customer_project_profiles_sql() -> str:
 
         if profile_kind in {"lead", "customer"}:
             consent_id = stable_uuid(f"profile-sales-consent:{index:04d}")
+            profile_user_id = synthetic_profile_user_id(profile_id)
             consent_rows.append([
                 quote(str(consent_id)),
                 quote(TENANT_ID),
-                quote(profile_id),
+                quote(profile_user_id),
                 quote(profile_id),
                 quote("interaction"),
                 quote("sales_handoff"),
@@ -2806,22 +2948,44 @@ def customer_project_profiles_sql() -> str:
     return profiles_sql + "\n" + consents_sql + "\n" + sales_leads_sql
 
 
+SURVEY_SEED_DIR = Path(__file__).with_name("surveys")
+
+
+def _load_seed_survey(filename: str) -> tuple[str, dict[str, Any]]:
+    path = SURVEY_SEED_DIR / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing seeded survey definition: {path}")
+    markdown = path.read_text(encoding="utf-8")
+    try:
+        schema = parse_survey_markdown(markdown)
+    except SurveyParseError as error:
+        raise ValueError(
+            f"Invalid seeded survey Markdown '{path.name}': {error}"
+        ) from error
+    return markdown, schema
+
+
 def customer_surveys_sql() -> str:
-    """Seed survey lifecycle, completion, and answer-volume cases for analytics."""
-    rng = random.Random(20261210)
+    """Seed survey lifecycle from canonical Markdown files."""
     survey_specs = [
         {
-            "key": "buyer-readiness",
-            "code": "BUYER_READINESS_2026",
-            "name": "Khảo sát nhu cầu mua bất động sản 2026",
-            "description": "Đo ngân sách, thời điểm mua và ưu tiên vị trí của khách hàng.",
+            "key": "ai-housing-needs",
+            "code": "AI_HOUSING_NEEDS_2026",
+            "name": "KHẢO SÁT NHU CẦU AI TRONG LĨNH VỰC NHÀ Ở",
+            "description": "Khảo sát nhu cầu ứng dụng AI trong tìm kiếm, mua bán, cho thuê và định giá nhà ở tại Việt Nam.",
             "type": "customer",
             "status": "published",
-            "questions": [
-                {"id": "purchase_timeline", "label": "Thời điểm dự kiến mua"},
-                {"id": "project_priority", "label": "Yếu tố ưu tiên khi chọn dự án"},
-                {"id": "budget_band", "label": "Khoảng ngân sách phù hợp"},
-            ],
+            "markdown_file": "ai-housing-needs.md",
+            "answers": {
+                "A1": ["Căn hộ chung cư", "Nhà phố / Nhà riêng"],
+                "A2": "Mua để ở",
+                "B1": ["Tìm kiếm nhà theo vị trí và ngân sách", "Tư vấn mua / thuê nhà", "So sánh giá nhà trong khu vực"],
+                "B2": ["Website", "Zalo"],
+                "C1": "3–5 tỷ VNĐ",
+                "respondent_name": "Khách khảo sát demo",
+                "respondent_email": "survey@example.invalid",
+                "respondent_phone": "0900000000",
+            },
             "responses": 48,
         },
         {
@@ -2831,11 +2995,12 @@ def customer_surveys_sql() -> str:
             "description": "Đánh giá trải nghiệm tham quan và mức độ quan tâm sau sự kiện.",
             "type": "feedback",
             "status": "published",
-            "questions": [
-                {"id": "visit_rating", "label": "Đánh giá chuyến tham quan"},
-                {"id": "next_action", "label": "Bước tiếp theo mong muốn"},
-                {"id": "improvement_note", "label": "Điểm cần cải thiện"},
-            ],
+            "markdown_file": "viewing-feedback.md",
+            "answers": {
+                "visit_rating": "4/5",
+                "next_action": "Gặp tư vấn",
+                "improvement_note": "Cần cung cấp thêm thông tin pháp lý",
+            },
             "responses": 31,
         },
         {
@@ -2845,10 +3010,11 @@ def customer_surveys_sql() -> str:
             "description": "Đo mức sẵn sàng phối hợp của kênh đối tác.",
             "type": "business",
             "status": "archived",
-            "questions": [
-                {"id": "lead_quality", "label": "Chất lượng lead từ chiến dịch"},
-                {"id": "collaboration_score", "label": "Mức độ phối hợp"},
-            ],
+            "markdown_file": "partner-pulse.md",
+            "answers": {
+                "lead_quality": "Tốt",
+                "collaboration_score": "Cao",
+            },
             "responses": 12,
         },
         {
@@ -2858,10 +3024,8 @@ def customer_surveys_sql() -> str:
             "description": "Bản nháp dành cho đội vận hành và QC dữ liệu.",
             "type": "assessment",
             "status": "draft",
-            "questions": [
-                {"id": "response_sla", "label": "SLA phản hồi"},
-                {"id": "data_issue", "label": "Vấn đề dữ liệu gặp phải"},
-            ],
+            "markdown_file": "employee-service.md",
+            "answers": {},
             "responses": 0,
         },
     ]
@@ -2886,6 +3050,9 @@ def customer_surveys_sql() -> str:
             quote(str(spec["name"])),
             quote(str(spec["description"])),
             quote(str(spec["type"])),
+            quote(str(spec["code"]).lower()),
+            "TRUE",
+            quote(str(spec["name"])),
             quote(str(spec["status"])),
             "1",
             quote(str(version_id)) if version_status == "draft" else "NULL",
@@ -2894,21 +3061,11 @@ def customer_surveys_sql() -> str:
             quote("2026-11-01T08:00:00+07:00"),
             quote(AS_OF),
         ])
-        markdown_lines = [f"# {spec['name']}", "", str(spec["description"]), ""]
-        for question in spec["questions"]:
-            markdown_lines.extend([
-                f"## {question['label']}",
-                f"- ID: `{question['id']}`",
-                "- Type: text",
-                "",
-            ])
-        schema = {
-            "title": spec["name"],
-            "sections": [{
-                "id": "main",
-                "title": "Nội dung khảo sát",
-                "questions": spec["questions"],
-            }],
+        markdown, schema = _load_seed_survey(spec["markdown_file"])
+        question_ids = {
+            question["id"]
+            for section in schema["sections"]
+            for question in section["questions"]
         }
         version_rows.append([
             quote(str(version_id)),
@@ -2916,7 +3073,7 @@ def customer_surveys_sql() -> str:
             quote(str(survey_id)),
             "1",
             quote(version_status),
-            quote("\n".join(markdown_lines)),
+            quote(markdown),
             jsonb(schema),
             published_at,
             quote("demo-survey-owner"),
@@ -2931,17 +3088,7 @@ def customer_surveys_sql() -> str:
             profile_id = f"real-estate-profile-{profile_number:04d}"
             answers: dict[str, Any] = {}
             if response_status == "submitted":
-                answers = {
-                    "purchase_timeline": rng.choice(["3 tháng", "6-12 tháng", "trên 1 năm"]),
-                    "project_priority": rng.choice(["vị trí", "pháp lý", "giá", "tiến độ"]),
-                    "budget_band": rng.choice(["2-4 tỷ", "4-6 tỷ", "6-10 tỷ"]),
-                    "visit_rating": rng.choice(["4/5", "5/5", "3/5"]),
-                    "next_action": rng.choice(["gặp tư vấn", "nhận báo giá", "chờ pháp lý"]),
-                    "improvement_note": rng.choice(["bến xe", "bảng giá", "thời gian giao nhà"]),
-                    "lead_quality": rng.choice(["tốt", "trung bình", "cần cải thiện"]),
-                    "collaboration_score": rng.choice(["cao", "trung bình"]),
-                }
-                question_ids = {item["id"] for item in spec["questions"]}
+                answers = dict(spec["answers"])
                 answers = {key: value for key, value in answers.items() if key in question_ids}
                 if response_index % 11 == 0:
                     answers = {}
@@ -2982,10 +3129,11 @@ def customer_surveys_sql() -> str:
                 consent_id = stable_uuid(
                     f"survey-lead-consent:{spec['key']}:{response_index:03d}"
                 )
+                profile_user_id = synthetic_profile_user_id(profile_id)
                 survey_consent_rows.append([
                     quote(str(consent_id)),
                     quote(TENANT_ID),
-                    quote(profile_id),
+                    quote(profile_user_id),
                     quote(profile_id),
                     quote("interaction"),
                     quote("sales_handoff"),
@@ -3031,7 +3179,8 @@ def customer_surveys_sql() -> str:
         "customer_surveys",
         (
             "id", "tenant_id", "code", "name", "description", "survey_type",
-            "status", "current_version", "draft_version_id", "created_by",
+            "public_slug", "qr_enabled", "qr_label", "status",
+            "current_version", "draft_version_id", "created_by",
             "updated_by", "created_at", "updated_at",
         ),
         survey_rows,
@@ -3097,6 +3246,8 @@ DECLARE
     invalid_project_profile_count INTEGER;
     invalid_project_unit_profile_count INTEGER;
     linked_profile_lead_count INTEGER;
+    invalid_persona_consent_count INTEGER;
+    invalid_sales_lead_source_count INTEGER;
     table_name TEXT;
     row_count INTEGER;
 BEGIN
@@ -3158,6 +3309,16 @@ BEGIN
       AND cdp_profile_id LIKE 'real-estate-profile-%'
       AND project_id IS NOT NULL
       AND unit_id IS NOT NULL;
+    SELECT count(*) INTO invalid_persona_consent_count
+    FROM persona_consents
+    WHERE tenant_id = {tenant}
+      AND (user_id IS NULL OR BTRIM(user_id) = '');
+    SELECT count(*) INTO invalid_sales_lead_source_count
+    FROM sales_leads
+    WHERE tenant_id = {tenant}
+      AND (
+          (visitor_id IS NULL) <> (chat_session_id IS NULL)
+      );
 
     IF public_project_count < 1 THEN
         RAISE EXCEPTION 'Real-estate seed has no approved public project.';
@@ -3202,6 +3363,16 @@ BEGIN
         RAISE EXCEPTION
             'Real-estate seed expected at least 700 project/unit-linked leads, found %.',
             linked_profile_lead_count;
+    END IF;
+    IF invalid_persona_consent_count <> 0 THEN
+        RAISE EXCEPTION
+            'Real-estate seed has % persona consents without a user_id.',
+            invalid_persona_consent_count;
+    END IF;
+    IF invalid_sales_lead_source_count <> 0 THEN
+        RAISE EXCEPTION
+            'Real-estate seed has % sales leads with mismatched visitor/session IDs.',
+            invalid_sales_lead_source_count;
     END IF;
     IF (SELECT count(DISTINCT profile_kind) FROM customer_profile WHERE tenant_id = {tenant}) < 5 THEN
         RAISE EXCEPTION 'Real-estate seed must cover all five profile kinds.';
@@ -3308,6 +3479,7 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("1. Legal entities", legal_entities_sql())
     body += section("2. Authorized staff and synthetic customer profiles", users_and_profiles_sql())
     body += section("3. Public project catalog and unit inventory", project_and_units_sql())
+    body += section("3.1 Approved role-group resource scopes", role_access_grants_sql())
     body += section("4. Demo 1 – investment opportunity and report", investment_sql())
     body += section(
         "5. Knowledge/evidence for Demo 1 and Demo 3",
@@ -3318,6 +3490,7 @@ SET LOCAL app.tenant_id = {quote(TENANT_ID)};
     body += section("8. Additional connected portfolio cases", portfolio_sql())
     body += section("9. Project-linked customer profiles", customer_project_profiles_sql())
     body += section("10. Survey lifecycle and response analytics", customer_surveys_sql())
+    body += section("10.1 Canonical user-role assignments", role_assignments_sql())
     body += section("11. Seed completeness checks", validation_sql())
     body += "\nDROP FUNCTION seed_vec768(TEXT);\nCOMMIT;\n"
     return body

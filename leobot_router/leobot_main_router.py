@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import secrets
 import time
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from redis.exceptions import RedisError
+import httpx
 from leoai.places.events import wait_for_geo_places_ready
 from leoai.infrastructure.cache.chat import ChatResponseCache
 from leoai.ai.intent import IntentDetector, IntentType, RequestContext
@@ -45,6 +47,7 @@ from leoai.places.utils import (
     format_nearby_places_answer,
 )
 from leoai.ai.client import is_ai_model_ready
+from leoai.infrastructure.database import get_async_pg_conn
 
 from leobot_apps.main_config import (
     CDP_TRACKING,
@@ -918,6 +921,48 @@ async def ping():
 async def is_ready():
     """Check whether the configured hosted AI provider has credentials."""
     return {"ok": is_ai_model_ready()}
+
+
+@router.get("/ready", response_class=JSONResponse)
+@router.get("/_leoai/ready", response_class=JSONResponse)
+async def readiness():
+    """Report dependency readiness for production probes and recovery checks."""
+    checks: dict[str, dict[str, Any]] = {}
+    try:
+        async with get_async_pg_conn(
+            os.getenv("LEO_DEFAULT_TENANT_ID", "default")
+        ) as conn:
+            await conn.fetchval("SELECT 1")
+        checks["postgres"] = {"ok": True}
+    except Exception as exc:
+        checks["postgres"] = {"ok": False, "error": type(exc).__name__}
+
+    try:
+        pong = await asyncio.to_thread(REDIS_CLIENT.ping)
+        checks["redis"] = {"ok": bool(pong)}
+    except Exception as exc:
+        checks["redis"] = {"ok": False, "error": type(exc).__name__}
+
+    dagster_host = os.getenv("DAGSTER_HOST", "localhost")
+    dagster_port = os.getenv("DAGSTER_WEB_PORT", "3000")
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.get(
+                f"http://{dagster_host}:{dagster_port}/server_info"
+            )
+        checks["dagster"] = {
+            "ok": response.status_code == 200,
+            "status_code": response.status_code,
+        }
+    except Exception as exc:
+        checks["dagster"] = {"ok": False, "error": type(exc).__name__}
+
+    checks["ai_provider"] = {"ok": is_ai_model_ready()}
+    ready = all(check["ok"] for check in checks.values())
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"ok": ready, "checks": checks},
+    )
 
 
 # === Visitor Info Endpoint ===

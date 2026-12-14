@@ -1,44 +1,103 @@
   <div class="modal fade" id="identity-modal" tabindex="-1"
       aria-labelledby="identity-modal-title" aria-hidden="true">
-      <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-dialog modal-dialog-centered identity-dialog">
         <div class="modal-content identity-modal-content border-0 shadow-lg">
-          <div class="modal-header">
-            <div>
-              <div class="d-flex align-items-center gap-2">
-                <h2 id="identity-modal-title" class="modal-title h5 mb-0" data-i18n="accountOrganization">Account &amp; organization</h2>
-                <span class="badge text-bg-secondary" data-i18n="demoData">Demo</span>
+          <div class="modal-header identity-modal-header">
+            <div class="identity-modal-heading">
+              <span class="identity-modal-heading-icon" aria-hidden="true"><i class="bi bi-person-badge"></i></span>
+              <div>
+                <h2 id="identity-modal-title" class="modal-title h5 mb-1" data-i18n="accountOrganization">Account &amp; organization</h2>
+                <small class="text-secondary" data-i18n="identityModalSubtitle">Identity, active role and effective access</small>
               </div>
-              <small class="text-secondary" data-i18n="demoIdentityDescription">Basic identity information for this demo workspace.</small>
             </div>
             <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close" data-i18n-aria-label="close"></button>
           </div>
           <div class="modal-body">
-            <div class="identity-profile d-flex align-items-center gap-3 mb-3">
-              <div class="identity-avatar"><i class="bi bi-person-fill" aria-hidden="true"></i></div>
-              <div class="min-w-0">
-                <strong id="identity-display-name" class="d-block text-truncate">{{ user.name or user.preferred_username or "LEO Development Admin" }}</strong>
-                <small id="identity-email" class="text-secondary d-block text-truncate">{{ user.email or "leo-admin@example.com" }}</small>
-              </div>
-            </div>
+            <div class="identity-modal-grid">
+              <aside class="identity-account-column">
+                <div class="identity-profile-card">
+                  <div class="identity-profile-card-head">
+                    <div class="identity-avatar"><i class="bi bi-person-fill" aria-hidden="true"></i></div>
+                    <span class="identity-status-badge">
+                      <span class="identity-status-dot" aria-hidden="true"></span>
+                      <span data-i18n="identityActive">Active</span>
+                    </span>
+                  </div>
+                  <div class="identity-profile-name">
+                    <strong id="identity-display-name" class="text-truncate">{{ user.name or user.preferred_username or "LEO Development Admin" }}</strong>
+                    <small id="identity-email" class="text-truncate">{{ user.email or "leo-admin@example.com" }}</small>
+                  </div>
+                </div>
 
-            <dl class="identity-details mb-0">
-              <div>
-                <dt data-i18n="identityUsername">Username</dt>
-                <dd id="identity-username">{{ user.preferred_username or user.username or "leo-dev-admin" }}</dd>
-              </div>
-              <div>
-                <dt data-i18n="identityOrganization">Organization</dt>
-                <dd id="identity-organization">{{ tenant_id or "enterprise_demo" }}</dd>
-              </div>
-              <div>
-                <dt data-i18n="identityRole">Role</dt>
-                <dd id="identity-role"><span data-current-user-role>CEO</span></dd>
-              </div>
-              <div>
-                <dt data-i18n="identityStatus">Status</dt>
-                <dd><span class="identity-status-dot" aria-hidden="true"></span><span data-i18n="identityActive">Active</span></dd>
-              </div>
-            </dl>
+                <div class="identity-info-grid">
+                  <div class="identity-info-card">
+                    <span class="identity-info-icon" aria-hidden="true"><i class="bi bi-at"></i></span>
+                    <span>
+                      <small data-i18n="identityUsername">Username</small>
+                      <strong id="identity-username">{{ user.preferred_username or user.username or "leo-dev-admin" }}</strong>
+                    </span>
+                  </div>
+                  <div class="identity-info-card">
+                    <span class="identity-info-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span>
+                    <span>
+                      <small data-i18n="identityOrganization">Organization</small>
+                      <strong id="identity-organization">{{ tenant_id or "enterprise_demo" }}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="identity-role-card">
+                  <div class="d-flex align-items-center justify-content-between gap-2">
+                    <span class="identity-role-card-label">
+                      <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                      <span data-i18n="activeRoleGroup">Active role group</span>
+                    </span>
+                    <span class="identity-role-type" data-i18n="roleBasedAccess">Role-based access</span>
+                  </div>
+                  <label class="visually-hidden" for="identity-role-select" data-i18n="switchLoginRole">Switch login role</label>
+                  <select id="identity-role-select" class="form-select identity-role-select"></select>
+                  <p id="identity-role-description" class="identity-role-description"></p>
+                </div>
+              </aside>
+
+              <section class="identity-access-panel" aria-label="Effective permissions">
+                <div class="identity-access-header">
+                  <div>
+                    <span class="eyebrow" data-i18n="effectiveAccess">Effective access</span>
+                    <h3 class="h6 mb-0" data-i18n="roleCapabilities">What this role can do</h3>
+                  </div>
+                  <div class="identity-capability-summary">
+                    <div>
+                      <strong id="identity-view-count">0</strong>
+                      <span data-i18n="canView">View</span>
+                    </div>
+                    <div>
+                      <strong id="identity-manage-count">0</strong>
+                      <span data-i18n="canManage">Manage</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="identity-capability-block">
+                  <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <h4 class="h6 mb-0" data-i18n="viewCapabilities">You can access</h4>
+                    <span class="identity-inherited-badge" data-i18n="inheritedFromRole">Inherited from role</span>
+                  </div>
+                  <div id="identity-view-capabilities" class="identity-capability-chips"></div>
+                </div>
+
+                <div class="identity-capability-block mt-3">
+                  <h4 class="h6 mb-2" data-i18n="manageCapabilities">You can manage</h4>
+                  <div id="identity-manage-capabilities" class="identity-capability-chips"></div>
+                </div>
+
+                <button id="identity-open-role-permissions"
+                  class="btn btn-outline-primary btn-sm identity-review-button d-none" type="button">
+                  <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                  <span data-i18n="reviewRolePermissions">Review role permissions</span>
+                </button>
+              </section>
+            </div>
           </div>
           <div class="modal-footer">
             <button class="btn btn-light border" type="button" data-bs-dismiss="modal" data-i18n="close">Close</button>

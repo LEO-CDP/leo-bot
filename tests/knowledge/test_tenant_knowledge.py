@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -18,16 +19,21 @@ from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
 
 from leoai.enterprise.models import (
     CustomerProfileCreateRequest,
+    ExecutiveQuestionPreferences,
     GovernanceAction,
     GovernanceTransitionRequest,
     TenantIdentity,
+    UnitCreateRequest,
     UnitUpdateRequest,
     MetricCreateRequest,
     MetricUpdateRequest,
     default_executive_permissions,
     normalize_executive_permissions,
 )
-from leoai.enterprise.errors import TenantKnowledgeValidationError
+from leoai.enterprise.errors import (
+    TenantKnowledgePermissionError,
+    TenantKnowledgeValidationError,
+)
 from leoai.enterprise.cache import EnterpriseChatCache
 from leoai.enterprise.overview_cache import DashboardOverviewCache
 from leoai.enterprise.repository import (
@@ -58,7 +64,10 @@ from leoai.enterprise.data.entity_sql_queries import (
     load_entity_sql_query_data,
 )
 from leobot_router import leobot_admin_router as admin_routes
-from leobot_router.leobot_tenant_knowledge_router import router
+from leobot_router.leobot_tenant_knowledge_router import (
+    public_knowledge_router,
+    router,
+)
 from leobot_router.leobot_admin_router import require_authenticated_admin
 
 
@@ -620,6 +629,7 @@ async def test_executive_question_with_selected_sources_still_runs_analytics():
     assert captured["source_ids"] == [str(source_id)]
     assert captured["analytics_entity"] == "customer_profile"
     assert captured["cache_payload"]["question_id"] == "profile-mix"
+    assert captured["cache_payload"]["subject"] == "admin@example.test"
     assert "**Customers:** 3" in result.answer
     assert "**Total:** 10" in result.answer
     assert any(
@@ -848,6 +858,233 @@ def test_enterprise_chat_api_uses_authenticated_identity(monkeypatch):
     assert response.json()["evidence"][0]["reference"] == "E1"
 
 
+def test_enterprise_chat_sources_merge_authorized_data_and_documents(monkeypatch):
+    document_id = uuid4()
+
+    async def fake_list(_identity, resource, **kwargs):
+        assert resource == "knowledge-sources"
+        assert kwargs["filters"] == {
+            "status": "active",
+            "approval_status": "approved",
+        }
+        return SimpleNamespace(items=[{
+            "id": document_id,
+            "name": "Approved annual plan",
+            "source_type": "uploaded_document",
+        }])
+
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.list_records",
+        fake_list,
+    )
+
+    response = TestClient(make_app()).get(
+        "/api/v1/tenant-knowledge/enterprise-chat/sources"
+    )
+
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    payload = response.json()
+    data_sources = [
+        item for item in payload["items"] if item["kind"] == "data"
+    ]
+    documents = [
+        item for item in payload["items"] if item["kind"] == "document"
+    ]
+    assert [item["name"] for item in data_sources] == [
+        "Projects & Inventory",
+        "Unit inventory",
+        "Land & Investment Deals",
+        "Business KPIs",
+        "Customer Profile",
+        "Surveys",
+    ]
+    assert documents[0]["id"] == str(document_id)
+
+
+def test_public_knowledge_source_api_and_qr(monkeypatch):
+    source = {
+        "id": str(uuid4()),
+        "name": "Public project guide",
+        "summary": "Approved public content",
+        "source_type": "project_brochure",
+        "code_name": "DOCUMENT",
+        "uri": None,
+        "updated_at": datetime.now(timezone.utc),
+        "data_quality": {
+            "source_updated_at": datetime.now(timezone.utc),
+        },
+        "public_slug": "public-project-guide",
+        "qr_enabled": True,
+        "qr_label": "Scan project guide",
+        "chunk_count": 1,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "chunks": [{"content": "Approved content", "chunk_sequence": 0}],
+    }
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.public_knowledge_source",
+        AsyncMock(return_value=source),
+    )
+    app = FastAPI()
+    app.include_router(public_knowledge_router)
+    client = TestClient(app)
+
+    response = client.get(
+        "/api/v1/public/knowledge/public-project-guide",
+        params={"tenant": "enterprise"},
+    )
+    qr = client.get(
+        "/api/v1/public/knowledge/public-project-guide/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 200
+    assert "chunks" not in response.json()
+    assert "no-store" in response.headers["cache-control"]
+    assert qr.status_code == 200
+    assert qr.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_public_knowledge_qr_hides_when_disabled(monkeypatch):
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.service.public_knowledge_source",
+        AsyncMock(return_value={"qr_enabled": False}),
+    )
+    app = FastAPI()
+    app.include_router(public_knowledge_router)
+
+    response = TestClient(app).get(
+        "/api/v1/public/knowledge/private-qr/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_public_knowledge_chat_rate_limits(monkeypatch):
+    monkeypatch.setattr(
+        "leobot_router.leobot_tenant_knowledge_router.REDIS_CLIENT.eval",
+        Mock(return_value=0),
+    )
+    app = FastAPI()
+    app.include_router(public_knowledge_router)
+
+    response = TestClient(app).post(
+        "/api/v1/public/knowledge/public-project-guide/chat",
+        params={"tenant": "enterprise"},
+        json={"question": "What is this?", "language": "en"},
+    )
+
+    assert response.status_code == 429
+    assert response.headers["retry-after"]
+
+
+@pytest.mark.asyncio
+async def test_public_knowledge_chat_is_scoped_to_public_source(monkeypatch):
+    source = {
+        "id": uuid4(),
+        "name": "Public project guide",
+        "public_slug": "public-project-guide",
+        "chunks": [],
+    }
+    chunk = {
+        "id": uuid4(),
+        "source_id": source["id"],
+        "content": "Approved payment schedule [evidence].",
+        "source_name": source["name"],
+        "source_type": "project_brochure",
+        "code_name": "DOCUMENT",
+        "uri": None,
+    }
+    repository = SimpleNamespace(
+        get_public_knowledge_source=AsyncMock(return_value=source),
+        retrieve_public_knowledge_chunks=AsyncMock(return_value=[chunk]),
+    )
+    client = SimpleNamespace(
+        generate_content=Mock(return_value="The payment schedule is approved [E1].")
+    )
+    embedding = SimpleNamespace(
+        dimensions=768,
+        encode=Mock(return_value=[0.1] * 768),
+    )
+    service = EnterpriseChatService(
+        repository=repository,
+        embedding_model=embedding,
+        ai_client=client,
+    )
+
+    response = await service.public_document_answer(
+        "enterprise", "public-project-guide", "What is the payment schedule?", "en"
+    )
+
+    assert response.source_id == source["id"]
+    assert "[E1]" in response.answer
+    repository.retrieve_public_knowledge_chunks.assert_awaited_once()
+    args = repository.retrieve_public_knowledge_chunks.await_args.args
+    assert args[1] == source["id"]
+
+
+def test_public_knowledge_mobile_css_keeps_only_messages_scrollable():
+    css = (
+        Path(__file__).parents[2] / "resources/css/public-knowledge.css"
+    ).read_text()
+
+    assert "--public-knowledge-viewport-height" in css
+    assert ".public-knowledge-messages" in css
+    assert "overflow: hidden" in css
+    assert "-webkit-line-clamp: 2" in css
+    assert "line-clamp: 2" in css
+    assert ".public-knowledge-welcome-state" in css
+    assert ".public-knowledge-composer-shell" in css
+    assert ".public-knowledge-evidence" in css
+    assert "public-knowledge-keyboard-open" in css
+    assert "max-height: 620px" in css
+    assert "font-size: 16px" in css
+    assert "touch-action: pan-y" in css
+    assert "-webkit-overflow-scrolling: touch" in css
+    assert "overscroll-behavior-y: contain" in css
+    assert "body.public-knowledge-keyboard-open {\n    position: fixed" not in css
+    template = (
+        Path(__file__).parents[2]
+        / "resources/templates/public/knowledge.html"
+    ).read_text()
+    assert 'rows="1"' in template
+    assert 'public-knowledge-welcome-state' in template
+    assert 'public-knowledge-composer-shell' in template
+    assert 'marked/lib/marked.umd.js' in template
+    assert 'jquery@3.7.1/dist/jquery.min.js' in template
+    assert 'public-knowledge.css?v=20261214-5w1h' in template
+    assert 'public-knowledge.js?v=20261214-5w1h' in template
+    assert 'public-knowledge-home' not in template
+    assert 'Nội dung chính của tài liệu này là gì?' in template
+    assert 'Liên quan ai?' in template
+    assert 'Khi nào?' in template
+    assert 'Ở đâu?' in template
+    assert 'Tại sao?' in template
+    assert 'Bằng cách nào?' in template
+    assert 'id="public-knowledge-brand"' in template
+    assert 'href=""' in template
+    assert 'aria-label="Reload LEO knowledge page"' in template
+
+    script = (
+        Path(__file__).parents[2] / "resources/js/public-knowledge.js"
+    ).read_text()
+    assert 'window.jQuery' in script
+    assert '$language.on("change",applyLanguage)' in script
+    assert 'localStorage.setItem(storageKey, $language.val())' in script
+    assert 'marked.parse' in script
+    assert 'public-knowledge-evidence' in script
+    assert 'whatQuestion' in script
+    assert 'whoQuestion' in script
+    assert 'whenQuestion' in script
+    assert 'whereQuestion' in script
+    assert 'whyQuestion' in script
+    assert 'howQuestion' in script
+    assert "public-knowledge-keyboard-open" in script
+    assert "public-knowledge-conversation-active" in script
+    assert 'window.addEventListener("orientationchange",fitMobileViewport)' in script
+
+
 @pytest.mark.asyncio
 async def test_executive_questions_cover_all_domains_in_role_order():
     class Cache:
@@ -882,6 +1119,100 @@ async def test_executive_questions_cover_all_domains_in_role_order():
         if group["domain"] == "business_kpis"
     )
     assert kpi["questions"][0]["use_count"] == 3
+    assert kpi["permission"] == {
+        "view": "metrics",
+        "granted": True,
+        "scope": "tenant",
+        "resources": ["metrics"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_executive_question_id_must_match_permitted_agent_domain():
+    repository = SimpleNamespace()
+
+    class Cache:
+        async def get(self, *_args):
+            return None
+
+    service = EnterpriseChatService(repository=repository, cache=Cache())
+
+    with pytest.raises(TenantKnowledgeValidationError, match="specialist agent"):
+        await service.answer(
+            tenant_identity(),
+            "Show the KPI scorecard.",
+            "en",
+            "projects_inventory",
+            "CEO",
+            (),
+            "kpi-scorecard",
+        )
+
+    with pytest.raises(TenantKnowledgeValidationError, match="not available"):
+        await service.answer(
+            tenant_identity(),
+            "Show hidden question.",
+            "en",
+            "projects_inventory",
+            "CEO",
+            (),
+            "unknown-question",
+        )
+
+
+@pytest.mark.asyncio
+async def test_question_preferences_reject_domains_not_in_effective_permissions():
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["Sales"],
+        permissions=normalize_executive_permissions(
+            "Sales",
+            {"metrics": {"view": False, "manage": False}},
+        ),
+    )
+
+    with pytest.raises(TenantKnowledgeValidationError, match="permissions"):
+        await EnterpriseChatService().save_question_preferences(
+            identity,
+            "Sales",
+            ExecutiveQuestionPreferences(
+                pinned_ids=["kpi-scorecard"],
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_question_catalog_uses_custom_effective_permissions():
+    class Cache:
+        async def get_preferences(self, *_args):
+            return {}
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["Sales"],
+        permissions=normalize_executive_permissions(
+            "Sales",
+            {
+                "metrics": {"view": False, "manage": False},
+                "surveys": {"view": True, "manage": False},
+            },
+        ),
+    )
+
+    catalog = await EnterpriseChatService(cache=Cache()).question_catalog(
+        identity, "Sales"
+    )
+    domains = {group["domain"] for group in catalog["domains"]}
+
+    assert "business_kpis" not in domains
+    assert "surveys" in domains
+    assert all(group["permission"]["granted"] for group in catalog["domains"])
+    assert all(
+        group["permission"]["scope"] == "scoped"
+        for group in catalog["domains"]
+    )
 
 
 def test_executive_question_catalog_is_validated_json_package_data():
@@ -907,6 +1238,7 @@ def test_enterprise_chat_configuration_is_validated_json_package_data():
     assert document.version >= 1
     assert document.system_instruction.strip()
     assert document.document_instruction.strip()
+    assert "copy that value exactly" in document.document_instruction
     assert ENTERPRISE_CHAT_SYSTEM_INSTRUCTION == document.system_instruction
     assert len(ENTERPRISE_AGENT_CONFIG) == len(document.agents) == 9
     assert ENTERPRISE_AGENT_CONFIG["business_kpis"]["resources"] == ("metrics",)
@@ -1042,6 +1374,343 @@ def test_deterministic_profile_count_answer_uses_sql_rows():
 
 
 @pytest.mark.asyncio
+async def test_sales_profile_mix_uses_tenant_wide_profile_analytics():
+    captured: dict[str, Any] = {}
+
+    class Embedding:
+        dimensions = 768
+
+        def encode(self, *_args, **_kwargs):
+            return SimpleNamespace(tolist=lambda: [1.0] + [0.0] * 767)
+
+    class Repository:
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            captured["role_names"] = role_names
+            return [{
+                "id": uuid4(),
+                "principal_subject": "role:Sales",
+                "resource_type": "tenant",
+                "resource_id": None,
+                "resource_key": None,
+                "legal_entity_code": None,
+                "project_id": None,
+                "role": "Sales",
+                "permissions": ["view"],
+                "valid_from": datetime.now(timezone.utc),
+                "valid_until": None,
+            }]
+
+        async def retrieve_enterprise_chunks(
+            self, tenant_id, embedding, query, *, source_ids=()
+        ):
+            return []
+
+        async def overview(self, tenant_id):
+            return SimpleNamespace(counts={})
+
+        async def enterprise_analytics(self, tenant_id, query):
+            captured["analytics_entity"] = query.data_entity
+            return {
+                "entity": query.data_entity,
+                "title": query.title,
+                "rows": [
+                    {"segment": "customer", "record_count": 327},
+                    {"segment": "lead", "record_count": 544},
+                    {"segment": "partner", "record_count": 59},
+                    {"segment": "employee", "record_count": 47},
+                    {"segment": "anonymous", "record_count": 36},
+                ],
+            }
+
+        async def search_enterprise_records(self, *_args, **_kwargs):
+            return []
+
+        async def customer_profiles(self, *_args, **_kwargs):
+            return {
+                "items": [],
+                "total": 1013,
+                "kind_counts": {},
+                "status_counts": {},
+                "has_next": False,
+            }
+
+    class Client:
+        def generate_content(self, *_args, **_kwargs):
+            raise AssertionError(
+                "deterministic Sales profile count answer should run"
+            )
+
+    class Cache:
+        async def get(self, tenant_id, payload):
+            return None
+
+        async def set(self, *_args):
+            return True
+
+        async def get_preferences(self, *_args):
+            return {}
+
+        async def set_preferences(self, *_args):
+            return True
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["CEO / Executive", "Sales"],
+        permissions=normalize_executive_permissions("CEO / Executive", None),
+    )
+    result = await EnterpriseChatService(
+        Repository(), Embedding(), Client(), Cache()
+    ).answer(
+        identity,
+        "Tóm tắt số lượng hồ sơ theo khách hàng, lead, đối tác, nhân viên và khách ẩn danh.",
+        "vi",
+        "profiles",
+        "Sales",
+        (),
+        "profile-mix",
+    )
+
+    assert captured["role_names"] == ("Sales",)
+    assert captured["analytics_entity"] == "customer_profile"
+    assert "**Khách hàng:** 327" in result.answer
+    assert "**Lead:** 544" in result.answer
+    assert "**Tổng cộng:** 1,013" in result.answer
+
+
+@pytest.mark.asyncio
+async def test_project_grant_does_not_unblock_tenant_profile_aggregates():
+    class Repository:
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            return [{
+                "id": uuid4(),
+                "principal_subject": "role:Sales",
+                "resource_type": "project",
+                "resource_id": None,
+                "resource_key": None,
+                "legal_entity_code": None,
+                "project_id": uuid4(),
+                "role": "Sales",
+                "permissions": ["view"],
+                "valid_from": datetime.now(timezone.utc),
+                "valid_until": None,
+            }]
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="sales@example.test",
+        roles=["Sales"],
+        permissions=normalize_executive_permissions("Sales", None),
+    )
+
+    service = EnterpriseChatService(repository=Repository())
+    assert not await service._has_unrestricted_tenant_grant(identity)
+
+
+@pytest.mark.asyncio
+async def test_tenant_grant_keeps_hr_analytics_within_role_permissions():
+    captured_entities: list[str] = []
+
+    class Repository:
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            return [{
+                "id": uuid4(),
+                "principal_subject": "role:HR",
+                "resource_type": "tenant",
+                "resource_id": None,
+                "resource_key": None,
+                "legal_entity_code": None,
+                "project_id": None,
+                "role": "HR",
+                "permissions": ["view"],
+                "valid_from": datetime.now(timezone.utc),
+                "valid_until": None,
+            }]
+
+        async def overview(self, tenant_id):
+            return SimpleNamespace(counts={
+                "legal_entities": 5,
+                "customer_profiles": 100,
+                "surveys": 3,
+            })
+
+        async def enterprise_analytics(self, tenant_id, query):
+            captured_entities.append(query.data_entity)
+            return {
+                "entity": query.data_entity,
+                "title": query.title,
+                "rows": [],
+            }
+
+        async def executive_brief(self, tenant_id):
+            return None, []
+
+        async def investment_pipeline(self, tenant_id):
+            return []
+
+        async def project_performance(self, tenant_id):
+            return []
+
+        async def enterprise_metric_values(self, tenant_id):
+            return []
+
+        async def customer_profiles(self, *args, **kwargs):
+            return {
+                "items": [],
+                "total": 100,
+                "kind_counts": {"lead": 100},
+                "status_counts": {"active": 100},
+                "has_next": False,
+            }
+
+        async def enterprise_survey_summary(self, tenant_id):
+            return {
+                "surveys": [{
+                    "id": uuid4(),
+                    "name": "Employee pulse",
+                    "response_count": 10,
+                    "submitted_count": 8,
+                }],
+                "survey_count": 1,
+                "response_count": 10,
+                "submitted_count": 8,
+            }
+
+        async def search_enterprise_records(self, *args, **kwargs):
+            return []
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="hr@example.test",
+        roles=["HR"],
+        permissions=normalize_executive_permissions("HR", None),
+    )
+    loaded = await EnterpriseChatService(
+        repository=Repository()
+    )._load_agent_data(
+        identity,
+        "executive_overview",
+        ["overview"],
+    )
+
+    assert captured_entities == ["customer_survey_responses"]
+    assert loaded["overview"].counts == {"surveys": 3}
+    assert loaded["analytics"][0]["entity"] == "customer_survey_responses"
+    assert loaded["profiles"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "resource", "method_name"),
+    [
+        ("Sales", "metrics", "metric_related_reports"),
+        ("Legal & Compliance", "legal-entities", "legal_entity_relationships"),
+    ],
+)
+async def test_related_record_services_require_scoped_record_access(
+    role, resource, method_name
+):
+    record_id = uuid4()
+
+    class Repository:
+        async def get_record(self, tenant_id, requested_resource, requested_id):
+            assert tenant_id == "enterprise"
+            assert requested_resource == resource
+            assert requested_id == record_id
+            return {"id": record_id, "tenant_id": tenant_id}
+
+        async def effective_access_grants(
+            self, tenant_id, subject, role_names=()
+        ):
+            return []
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="user@example.test",
+        roles=[role],
+        permissions=normalize_executive_permissions(role, None),
+    )
+    service = TenantKnowledgeService(repository=Repository())
+
+    with pytest.raises(TenantKnowledgePermissionError):
+        await getattr(service, method_name)(identity, record_id)
+
+
+@pytest.mark.asyncio
+async def test_project_customer_profiles_require_profile_permission_before_query():
+    queried = False
+
+    class Repository:
+        async def project_customer_profiles(self, *args, **kwargs):
+            nonlocal queried
+            queried = True
+            return None
+
+    identity = TenantIdentity(
+        tenant_id="enterprise",
+        subject="partner@example.test",
+        roles=["Business Partner"],
+        permissions=normalize_executive_permissions(
+            "Business Partner", None
+        ),
+    )
+
+    with pytest.raises(TenantKnowledgePermissionError):
+        await TenantKnowledgeService(
+            repository=Repository()
+        ).project_customer_profiles(identity, uuid4())
+
+    assert queried is False
+
+
+def test_profile_prompt_summary_excludes_personal_sample_rows():
+    summary = EnterpriseChatService._profile_prompt_summary({
+        "items": [{
+            "cdp_profile_id": "customer-secret-1",
+            "full_name": "Nguyen Secret",
+            "email": "secret@example.invalid",
+            "phone": "0900000001",
+            "profile_kind": "lead",
+            "profile_status": "active",
+            "project_name": "River Park",
+            "last_activity_at": datetime(2026, 12, 12, tzinfo=timezone.utc),
+            "metadata": {
+                "budget": "private",
+                "project_id": "private-project-id",
+            },
+        }],
+        "total": 1,
+        "kind_counts": {"lead": 1},
+        "status_counts": {"active": 1},
+        "data_scope": "tenant",
+    })
+
+    assert summary == {
+        "total": 1,
+        "authorized_record_count": 1,
+        "kind_counts": {"lead": 1},
+        "status_counts": {"active": 1},
+        "sample_size": 1,
+        "project_counts": {"River Park": 1},
+        "latest_activity_at": datetime(
+            2026, 12, 12, tzinfo=timezone.utc
+        ),
+        "counts_complete": True,
+        "data_scope": "tenant",
+    }
+    serialized = json.dumps(summary, default=str)
+    assert "Nguyen Secret" not in serialized
+    assert "secret@example.invalid" not in serialized
+    assert "customer-secret-1" not in serialized
+
+
+@pytest.mark.asyncio
 async def test_tenant_list_rejects_injected_identifiers_and_binds_search():
     builder = ResourceQueryBuilder()
     injected_search = "' OR 1=1; DROP TABLE legal_entities; --"
@@ -1081,6 +1750,16 @@ async def test_tenant_list_rejects_injected_identifiers_and_binds_search():
         )
 
 
+def test_governance_chunk_retrievable_sync_is_persisted():
+    repository_source = (
+        Path(__file__).parents[2] / "leoai/enterprise/repository.py"
+    ).read_text()
+    assert (
+        '.values(retrievable=(approval_status == "approved"))'
+        in repository_source
+    )
+
+
 def test_knowledge_source_enum_filters_bind_as_postgres_enum_values():
     query = ResourceQueryBuilder().build_list_query(
         "knowledge-sources",
@@ -1101,6 +1780,28 @@ def test_knowledge_source_enum_filters_bind_as_postgres_enum_values():
         "knowledge_sources.source_type = "
         "$3::knowledge_source_type"
     ) in compiled
+
+
+def test_knowledge_source_list_uses_one_chunk_count_column():
+    definition = RESOURCE_CATALOG["knowledge-sources"]
+    chunk_count_fields = [
+        field for field in definition.selected_fields
+        if field.key == "chunk_count"
+    ]
+
+    assert len(chunk_count_fields) == 1
+
+    query = ResourceQueryBuilder().build_list_query(
+        "knowledge-sources",
+        "enterprise",
+        page=1,
+        page_size=20,
+        search=None,
+        filters=None,
+    )
+    selected = str(query.rows_statement)
+
+    assert selected.count("knowledge_sources.chunk_count") == 1
 
 
 @pytest.mark.asyncio
@@ -1135,6 +1836,10 @@ async def test_governance_transition_is_tenant_scoped_and_audited():
                 "approved_at": values["approved_at"],
                 "updated_at": values["updated_at"],
             }
+
+        async def source_ingestion_ready(self, requested_source_id):
+            assert requested_source_id == source_id
+            return True
 
         async def append_audit_event(self, **values):
             captured["audits"].append(values)
@@ -1225,6 +1930,7 @@ def test_tenant_api_uses_authenticated_identity_and_live_service(monkeypatch):
 
 def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     monkeypatch.setattr(admin_routes, "keycloak_openid", None)
+    monkeypatch.setattr(admin_routes, "keycloak_enabled", False)
     monkeypatch.setattr(admin_routes, "LEOBOT_DEV_MODE", True)
     monkeypatch.setattr(
         admin_routes,
@@ -1252,6 +1958,27 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     response = client.get("/dashboard?sid=test-session")
 
     assert response.status_code == 200
+    assert 'action="/admin/logout"' in response.text
+    assert 'action="/_leoai/sso/logout"' not in response.text
+    registered_paths = set(app.openapi()["paths"])
+    assert "/admin/logout" in registered_paths
+    assert "/_leoai/sso/login" not in registered_paths
+    assert "/_leoai/sso/me" not in registered_paths
+    assert "/_leoai/sso/logout" not in registered_paths
+    deleted_sessions = []
+    monkeypatch.setattr(
+        admin_routes.REDIS_CLIENT,
+        "delete",
+        deleted_sessions.append,
+    )
+    logout_response = client.post(
+        "/admin/logout",
+        data={"sid": "test-session"},
+        follow_redirects=False,
+    )
+    assert logout_response.status_code == 303
+    assert logout_response.headers["location"] == "/admin/login"
+    assert deleted_sessions == ["test-session"]
     assert "Real Estate Data &amp; Knowledge" in response.text
     assert "Portfolio Data" in response.text
     assert "Knowledge Source Health" in response.text
@@ -1283,12 +2010,46 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="customer-profile-modal"' in response.text
     assert 'id="customer-profiles-new"' in response.text
     assert 'id="customer-profiles-import"' in response.text
+    assert 'data-view-link="role-permissions"' in response.text
+    assert 'id="role-permissions-view"' in response.text
+    assert 'id="role-groups-list"' in response.text
+    assert 'id="identity-role-select"' in response.text
+    assert 'id="identity-view-capabilities"' in response.text
+    assert 'id="identity-manage-capabilities"' in response.text
     assert 'id="new-record"' in response.text
     assert 'id="import-records"' in response.text
     assert 'id="data-import-modal"' in response.text
     assert 'id="knowledge-source-upload-modal"' in response.text
+    assert 'id="public-share-modal"' in response.text
+    assert 'id="knowledge-source-upload-slug"' in response.text
+    assert 'value="ebook"' in response.text
+    assert 'value="image"' in response.text
+    assert 'value="course_lecture"' in response.text
+    assert 'value="presentation_slides"' in response.text
+    assert 'value="property_listing"' in response.text
+    assert 'value="project_brochure"' in response.text
+    assert 'value="floor_plan"' in response.text
+    assert 'value="property_valuation"' in response.text
+    assert 'value="hotel_property_profile"' in response.text
+    assert 'value="travel_itinerary"' in response.text
+    assert 'value="homestay_guesthouse_profile"' in response.text
+    assert 'value="restaurant_profile"' in response.text
+    assert 'value="travel_agency_profile"' in response.text
+    assert 'value="amusement_park_profile"' in response.text
+    assert 'value="course_syllabus"' in response.text
+    assert 'value="lecture_notes"' in response.text
+    assert 'data-i18n-label="realEstateKnowledgeTypeGroup"' in response.text
+    assert 'data-i18n-label="lodgingKnowledgeTypeGroup"' in response.text
+    assert 'data-i18n-label="foodBeverageKnowledgeTypeGroup"' in response.text
+    assert 'data-i18n-label="toursTransportKnowledgeTypeGroup"' in response.text
+    assert 'data-i18n-label="entertainmentEventsKnowledgeTypeGroup"' in response.text
+    assert 'data-i18n-label="educationKnowledgeTypeGroup"' in response.text
     assert 'id="knowledge-source-workspace"' in response.text
     assert 'id="knowledge-upload-progress-panel"' in response.text
+    assert 'id="knowledge-source-upload-body"' in response.text
+    assert 'knowledgeUploadLockedHint' in response.text
+    progress_panel = response.text[response.text.index('id="knowledge-upload-progress-panel"'):response.text.index('id="knowledge-upload-dropzone"')]
+    assert 'id="knowledge-source-upload-result"' in progress_panel
     assert 'data-upload-step="upload"' in response.text
     assert 'data-upload-step="extract"' in response.text
     assert 'data-upload-step="embed"' in response.text
@@ -1368,7 +2129,27 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "knowledgeSourceAnalytics" in dashboard_js
     assert "overview-module-card {{variantClass}}" in dashboard_templates
     assert "performance-project-select" in dashboard_js
+    assert "chart-utils.js" in response.text
+    assert "chartjs-chart-funnel@4.2.5" in response.text
+    assert "renderSalesFunnel" in dashboard_js
+    assert "data-sales-funnel-chart" in dashboard_templates
+    assert dashboard_templates.index("data-sales-funnel-chart") < (
+        dashboard_templates.index("performance-metric-grid")
+    )
+    assert dashboard_templates.count("data-sales-funnel-chart") == 1
+    chart_utils_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/chart-utils.js"
+    ).read_text()
+    assert 'type: "funnel"' in chart_utils_js
+    assert "ChartDataLabels" in chart_utils_js
     assert "performanceProjectId" in dashboard_js
+    assert ".slice(0, 10)" in dashboard_js
+    assert 'data-performance-action="{{action}}"' in dashboard_templates
+    assert 'aria-label="{{buttonLabel}}: {{text}}"' in dashboard_templates
+    assert "showView(action, {quickFilters})" in dashboard_js
+    assert "performanceActionContracted" in dashboard_js
+    assert "performanceActionOpportunities" in dashboard_js
     assert "metricName" in dashboard_js
     assert '"X-Dashboard-Role": state.role' in dashboard_js
     assert (
@@ -1393,6 +2174,8 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     dashboard_css = (
         Path(__file__).parents[2] / "resources/css/dashboard.css"
     ).read_text()
+    assert "performance-action-list" in dashboard_css
+    assert "align-items: stretch;" in dashboard_css
     assert "body.enterprise-chat-active .hero {\n  display: none;" in dashboard_css
     assert "height: calc(100dvh - 100px);" in dashboard_css
     assert "min-height: calc(100dvh - 68px);" in dashboard_css
@@ -1449,18 +2232,127 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "frame-src 'self' https://www.google.com https://maps.google.com" in response.headers[
         "content-security-policy"
     ]
+    assert "style-src 'self' 'unsafe-inline'" in response.headers[
+        "content-security-policy"
+    ]
+    assert "worker-src 'self' blob:" in response.headers[
+        "content-security-policy"
+    ]
+    assert "font-src 'self' data:" in response.headers[
+        "content-security-policy"
+    ]
+    style_csp = next(
+        part
+        for part in response.headers["content-security-policy"].split(";")
+        if part.strip().startswith("style-src ")
+    )
+    assert "nonce-" not in style_csp
     assert "const appendAction = " in dashboard_js
     assert "knowledge-source-footer-actions" in dashboard_js
     assert "window.LeoDashboardApplication = DashboardApplication" in dashboard_js
+    dom_helper_declaration = dashboard_js.index(
+        "const $ = window.LeoAdminDom.byId.bind(window.LeoAdminDom)"
+    )
+    logout_csrf_use = dashboard_js.index('$("admin-logout-csrf")')
+    assert dom_helper_declaration >= 0
+    assert dom_helper_declaration < logout_csrf_use
     assert "Handlebars.templates" in dashboard_js
     assert "Handlebars.compile" not in dashboard_js
     assert "/resources/js/admin/templates.precompiled.js" in response.text
     assert 'render("overview-stats"' in dashboard_js
+    assert "|| valueTexts[state.language]?.[key]" in dashboard_js
+    i18n_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/i18n.js"
+    ).read_text()
+    assert "|| this.valueTexts[language]?.[key]" in i18n_js
+    i18n_vi = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/i18n-texts-vi.js"
+    ).read_text()
+    assert '"units": "căn"' in i18n_vi
     assert re.search(r"`\s*<", dashboard_js) is None
     assert re.search(r"""["']\s*<\s*[A-Za-z!]""", dashboard_js) is None
     assert "{% raw %}" in dashboard_templates
     assert 'id="dashboard-template-overview-stats"' in dashboard_templates
     assert 'id="dashboard-template-project-performance"' in dashboard_templates
+    assert 'id="dashboard-template-knowledge-content-summary"' in dashboard_templates
+    assert 'id="dashboard-template-opportunity-detail"' in dashboard_templates
+    assert "opportunity-analysis-summary" in dashboard_templates
+    assert "opportunity-scenario-columns" in dashboard_templates
+    assert "investment-opportunity-name-button" in dashboard_templates
+    assert "investment-opportunity-row-icon" in dashboard_templates
+    assert "investment-pipeline-counts" in dashboard_templates
+    assert "opportunity-scenario-card-{{tone}}" in dashboard_templates
+    assert 'id="dashboard-template-executive-actions"' in dashboard_templates
+    assert "data-create-management-action" in dashboard_templates
+    assert "data-management-action-status" in dashboard_templates
+    assert "executive-action-toolbar" in dashboard_templates
+    assert "executive-action-filter" in dashboard_templates
+    sidebar_template = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/sidebar.html"
+    ).read_text()
+    assert 'data-i18n="portfolioSales"' in sidebar_template
+    assert 'data-i18n="customerKnowledge"' in sidebar_template
+    assert 'data-i18n="insightsOperations"' in sidebar_template
+    assert sidebar_template.index("view=projects") < sidebar_template.index("view=units")
+    assert sidebar_template.index("view=units") < sidebar_template.index("view=opportunities")
+    assert sidebar_template.index("view=customer-profiles") < sidebar_template.index("view=surveys")
+    assert sidebar_template.index("view=knowledge-sources") < sidebar_template.index('id="administration-nav-toggle"')
+    assert "[data-sidebar-nav-group]" in dashboard_js
+    assert "management-action-modal" in (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/modals/management-action.html"
+    ).read_text()
+    assert "openManagementActionModal" in dashboard_js
+    assert "submitManagementAction" in dashboard_js
+    assert "changeManagementActionStatus" in dashboard_js
+    dashboard_css = (
+        Path(__file__).parents[2]
+        / "resources/css/dashboard.css"
+    ).read_text()
+    assert "#record-modal.opportunity-analysis-modal .modal-dialog" in dashboard_css
+    assert "width: min(1320px, calc(100vw - 3rem))" in dashboard_css
+    assert "#record-modal.opportunity-analysis-modal .opportunity-scenario-columns" in dashboard_css
+    assert "/resources/js/admin/mathjax-config.js" in response.text
+    assert "https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js" in response.text
+    enterprise_service_py = (
+        Path(__file__).parents[2]
+        / "leoai/enterprise/service.py"
+    ).read_text()
+    assert "MathJax-compatible LaTeX" in enterprise_service_py
+    assert "window.MathJax" in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/mathjax-config.js"
+    ).read_text()
+    assert "versionWarnings: false" in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/mathjax-config.js"
+    ).read_text()
+    assert "enterprise-response-entity-detail" in enterprise_chat_js
+    assert "entityMatchConfidence" in enterprise_chat_js
+    assert '"$"' in (
+        Path(__file__).parents[2]
+        / "resources/js/admin/mathjax-config.js"
+    ).read_text()
+    assert "typesetPromise" in enterprise_chat_js
+    assert "mathRenderQueue" in enterprise_chat_js
+    assert "linkEvidenceCitations" in enterprise_chat_js
+    assert 'link.href = `#${messageId}-evidence-${reference}`' in enterprise_chat_js
+    assert "details.open = true" in enterprise_chat_js
+    assert 'target.classList.add("is-highlighted")' in enterprise_chat_js
+    assert "targetId" in dashboard_templates
+    precompiled_templates = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/templates.precompiled.js"
+    ).read_text()
+    assert 'n["dashboard-template-knowledge-content-summary"]' in precompiled_templates
+    assert "dashboard-template-opportunity-detail" in precompiled_templates
+    assert "opportunity-scenario-columns" in precompiled_templates
+    assert "investment-opportunity-name-button" in precompiled_templates
+    assert "dashboard-template-executive-action-toolbar" in precompiled_templates
+    assert "dashboard-template-executive-actions" in precompiled_templates
     assert response.text.index("handlebars@latest/dist/handlebars.runtime.min.js") < response.text.index(
         "/resources/js/admin/dashboard/app.js"
     )
@@ -1482,11 +2374,34 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     ).read_text()
     assert "XMLHttpRequest" in dashboard_js
     assert "updateKnowledgeUploadProgress" in dashboard_js
+    assert "knowledgeUploadMaxProgress" in dashboard_js
+    assert "if (requestedPercent < knowledgeUploadMaxProgress)" in dashboard_js
+    assert "progress: compactNumber(displayedPercent)" in dashboard_js
+    assert "await enterpriseSources.refresh()" in dashboard_js
+    assert "knowledge-public-qr" in (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
+    assert "/api/v1/public/knowledge/${encodeURIComponent(record.public_slug)}/qr.png" in dashboard_js
+    assert "freezeKnowledgeUploadForm" in dashboard_js
+    assert "restoreKnowledgeUploadForm" in dashboard_js
+    assert 'form.getAttribute("aria-busy") === "true"' in dashboard_js
+    assert 'hide.bs.modal' in dashboard_js
+    assert "extractingKnowledgeSource" in dashboard_js
+    assert "Math.round(Math.min(percent, 100) * 0.25)" in dashboard_js
+    knowledge_sources_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/knowledge-sources.js"
+    ).read_text()
+    assert "async load({force = false, preserveSelection = true} = {})" in knowledge_sources_js
+    assert "async refresh()" in knowledge_sources_js
     dashboard_config_js = (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/config.js"
     ).read_text()
     assert '"knowledge-sources": {' in dashboard_config_js
+    assert 'label: t("summary")' in dashboard_js
+    assert "record.summary" in dashboard_js
 
     assert "openRecordDeleteModal" in dashboard_js
     assert "editRecordAction" in dashboard_js
@@ -1498,7 +2413,9 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'data-i18n="navCustomers"' not in response.text
     assert "font-awesome" not in response.text.casefold()
     assert "nonce-" in response.headers["content-security-policy"]
-    assert "unsafe-inline" not in response.headers["content-security-policy"]
+    csp_parts = response.headers["content-security-policy"].split(";")
+    script_csp = next(part for part in csp_parts if part.strip().startswith("script-src "))
+    assert "unsafe-inline" not in script_csp
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
 
@@ -1704,7 +2621,11 @@ def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     async def fake_list(identity, resource, **_kwargs):
         assert identity.tenant_id == "enterprise"
         return {
-            "items": [{"id": uuid4(), "name": malicious}],
+            "items": [{
+                "id": uuid4(),
+                "name": malicious,
+                "summary": "A concise source summary.",
+            }],
             "total": 1,
             "page": 1,
             "page_size": 25,
@@ -1723,6 +2644,7 @@ def test_tenant_api_serializes_html_payload_as_json(monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["items"][0]["name"] == malicious
+    assert response.json()["items"][0]["summary"] == "A concise source summary."
     assert "onerror=" in response.text
     assert "text/html" not in response.headers["content-type"]
 
@@ -2409,6 +3331,183 @@ def test_unit_update_accepts_frontend_version_alias():
 
     assert payload.expected_version == 4
     assert payload.model_dump(exclude_unset=True)["expected_version"] == 4
+
+
+def test_unit_editor_places_type_beside_name_and_hides_standalone_layout():
+    app_js = (
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    template_html = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
+
+    assert '["unit_code", "unit_type", "project_id", "block_code", "floor_number"]' in app_js
+    assert 'const standaloneTypes = new Set([' in app_js
+    assert '"house"' in app_js
+    assert 'const residentialTypes = new Set([' in app_js
+    assert 'const hospitalityTypes = new Set(["hotel_room"])' in app_js
+    assert 'setFieldActive("bedroom_count", !hasType || residential)' in app_js
+    assert 'setFieldActive("orientation", !hasType || !land)' in app_js
+    assert 'control.dataset.unitTypeInactive = active ? "false" : "true"' in app_js
+    assert 'payload[key] = null' in app_js
+    assert 'data-record-field-name="{{name}}"' in template_html
+
+
+def test_real_estate_editors_use_consistent_tab_cards():
+    app_js = (
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    template_html = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/dashboard-templates.html"
+    ).read_text()
+    dashboard_css = (
+        Path(__file__).parents[2] / "resources/css/dashboard.css"
+    ).read_text()
+
+    assert 'function realEstateEditorTab' in app_js
+    assert '"unitBasicsIntro"' in app_js
+    assert '"locationMapIntro"' in app_js
+    assert 'dashboard-template-record-editor-tab-card' in template_html
+    assert '.record-editor-tab-card {' in dashboard_css
+    assert '.record-editor-tab-card-heading {' in dashboard_css
+
+
+def test_administration_navigation_uses_requested_order():
+    sidebar = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/sidebar.html"
+    ).read_text()
+    content_header = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/content-header.html"
+    ).read_text()
+    administration = sidebar.split(
+        'id="administration-nav-children"',
+        1,
+    )[1].split("</div>", 1)[0]
+    business = sidebar.split(
+        'id="tenant-nav-children"',
+        1,
+    )[1].split("</div>", 1)[0]
+
+    expected = [
+        "knowledge-sources",
+        "work-runs",
+        "audit-events",
+        "role-permissions",
+        "user-management",
+    ]
+    positions = [administration.index(f'data-view-link="{view}"') for view in expected]
+    assert positions == sorted(positions)
+    assert 'data-view-link="knowledge-sources"' not in business
+    assert 'data-view-link="overview"' not in business
+    assert 'data-view-link="overview" data-nav-exclude="true"' not in sidebar
+    assert 'data-view="overview"' not in content_header
+
+
+def test_management_tables_default_to_last_updated_desc():
+    for resource in (
+        "legal-entities",
+        "projects",
+        "units",
+        "opportunities",
+        "metrics",
+        "knowledge-sources",
+    ):
+        definition = RESOURCE_CATALOG[resource]
+        assert any("updated_at DESC" in str(order)
+                   for order in definition.order_by)
+
+    config_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/config.js"
+    ).read_text()
+    assert '["unit_code","unit"]' in config_js
+    assert '["updated_at","updated"]' in config_js
+
+    survey_repository = (
+        Path(__file__).parents[2]
+        / "leoai/surveys/repository.py"
+    ).read_text()
+    customer_repository = (
+        Path(__file__).parents[2]
+        / "leoai/enterprise/repository.py"
+    ).read_text()
+    assert "customer_surveys.c.updated_at.desc()" in survey_repository
+    assert "ORDER BY last_activity_at DESC" in customer_repository
+
+
+def test_unit_editor_includes_global_real_estate_categories():
+    app_js = (
+        Path(__file__).parents[2] / "resources/js/admin/dashboard/app.js"
+    ).read_text()
+    config_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/config.js"
+    ).read_text()
+
+    for unit_type in (
+        "single_family_home",
+        "condominium",
+        "loft",
+        "co_living",
+        "bungalow",
+        "mixed_use_building",
+        "coworking_space",
+        "medical_office",
+        "resort_villa",
+        "logistics_center",
+        "data_center",
+        "agricultural_land",
+        "development_site",
+        "parking_space",
+    ):
+        assert f'"{unit_type}"' in config_js
+        assert f'"{unit_type}"' in app_js
+
+    assert '["hospitalityUnits"' in app_js
+    assert '["industrialUnits"' in app_js
+    assert "standaloneTypes.has(unitType.value) || land" in app_js
+
+
+def test_unit_supports_house_address_and_coordinates():
+    payload = UnitCreateRequest.model_validate({
+        "project_id": str(uuid4()),
+        "unit_code": "HOUSE-01",
+        "unit_type": "house",
+        "address": "123 Nguyen Hue, District 1",
+        "city": "Ho Chi Minh City",
+        "latitude": "10.776900",
+        "longitude": "106.700900",
+    })
+
+    assert payload.unit_type == "house"
+    assert payload.address == "123 Nguyen Hue, District 1"
+    assert str(payload.latitude) == "10.776900"
+    assert str(payload.longitude) == "106.700900"
+
+
+def test_unit_rejects_partial_coordinates():
+    with pytest.raises(
+        ValidationError,
+        match="latitude and longitude must be provided together",
+    ):
+        UnitCreateRequest.model_validate({
+            "project_id": str(uuid4()),
+            "unit_code": "HOUSE-02",
+            "latitude": "10.776900",
+        })
+
+    with pytest.raises(
+        ValidationError,
+        match="latitude and longitude must be updated together",
+    ):
+        UnitUpdateRequest.model_validate({
+            "version": 1,
+            "longitude": "106.700900",
+        })
 
 
 def test_customer_profile_patch_ignores_identifier_and_rejects_tenant():

@@ -1,0 +1,84 @@
+<div class="modal fade" id="management-action-modal" tabindex="-1"
+  aria-labelledby="management-action-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg management-action-modal">
+      <form id="management-action-form">
+        <div class="modal-header">
+          <div>
+            <span class="management-action-eyebrow" id="management-action-modal-eyebrow">Executive action</span>
+            <h2 id="management-action-modal-title" class="modal-title h5 mb-0">Create management action</h2>
+          </div>
+          <button class="btn-close" type="button" data-bs-dismiss="modal"
+            aria-label="Close" data-i18n-aria-label="close"></button>
+        </div>
+        <div class="modal-body">
+          <input id="management-action-id" type="hidden">
+          <input id="management-action-mode" type="hidden" value="create">
+          <input id="management-action-source-kind" type="hidden" value="executive-brief">
+
+          <div id="management-action-edit-fields">
+            <div class="mb-3">
+              <label class="form-label fw-semibold" for="management-action-title" data-i18n="actionTitle">Action title</label>
+              <input id="management-action-title" class="form-control" type="text"
+                maxlength="300" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold" for="management-action-description" data-i18n="actionDescription">Description</label>
+              <textarea id="management-action-description" class="form-control"
+                rows="3" maxlength="4000"></textarea>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label fw-semibold" for="management-action-owner" data-i18n="actionOwner">Owner</label>
+                <input id="management-action-owner" class="form-control" type="text"
+                  maxlength="255" placeholder="Name or subject">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label fw-semibold" for="management-action-owner-unit" data-i18n="actionOwnerUnit">Owner unit</label>
+                <input id="management-action-owner-unit" class="form-control" type="text"
+                  maxlength="100" placeholder="Finance, Legal, Operations">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label fw-semibold" for="management-action-priority" data-i18n="actionPriority">Priority</label>
+                <select id="management-action-priority" class="form-select">
+                  <option value="low">Low</option>
+                  <option value="medium" selected>Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label fw-semibold" for="management-action-due" data-i18n="actionDue">Due date</label>
+                <input id="management-action-due" class="form-control" type="datetime-local">
+              </div>
+            </div>
+          </div>
+
+          <div id="management-action-resolution-fields" class="d-none">
+            <div class="management-action-resolution-context">
+              <i class="bi bi-check2-circle" aria-hidden="true"></i>
+              <div>
+                <strong id="management-action-resolution-title"></strong>
+                <small id="management-action-resolution-copy"></small>
+              </div>
+            </div>
+            <label class="form-label fw-semibold mt-3" for="management-action-resolution" data-i18n="resolutionSummary">
+              Resolution summary
+            </label>
+            <textarea id="management-action-resolution" class="form-control"
+              rows="4" maxlength="4000"
+              placeholder="Describe the outcome, evidence, or reason"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-light border" type="button"
+            data-bs-dismiss="modal" data-i18n="close">Close</button>
+          <button id="management-action-submit" class="btn btn-primary" type="submit">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+            <span>Create action</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

@@ -78,7 +78,47 @@ def test_shared_initializer_applies_sql_in_order_and_stops_on_failure(
         ).read_text()
 
 
-@pytest.mark.parametrize("missing", ["leo360_schema.sql", "geo_places_search_indexes.sql"])
+def test_initializer_bootstraps_app_role_without_secret_command_arguments(
+    mock_docker,
+):
+    log, environment = mock_docker
+    password = "generated-application-role-secret"
+    environment.update({
+        "LEOBOT_DEV_MODE": "false",
+        "PGSQL_DB_URL": (
+            f"postgresql://leo_app:{password}@localhost:5433/test_leo360"
+        ),
+        "LEOBOT_DB_APP_ROLE": "leo_app",
+        "LEOBOT_DB_APP_PASSWORD": password,
+    })
+    result = subprocess.run(
+        ["bash", str(ROOT / "dockers/pgsql/start_pgsql_pgvector.sh")],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert calls[-1]["sql"] == (
+        ROOT / "sql_scripts/leo360_app_role.sql"
+    ).read_text()
+    assert all(password not in " ".join(call["args"]) for call in calls)
+    assert "-e" in calls[-1]["args"]
+    assert password not in result.stdout
+    assert password not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "leo360_schema.sql",
+        "geo_places_search_indexes.sql",
+        "leo360_app_role.sql",
+    ],
+)
 def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, missing):
     script_dir = tmp_path / "dockers" / "pgsql"
     script_dir.mkdir(parents=True)
@@ -86,7 +126,11 @@ def test_initializer_checks_both_sql_files_before_touching_docker(tmp_path, miss
     script.write_text((ROOT / "dockers/pgsql/start_pgsql_pgvector.sh").read_text())
     sql_dir = tmp_path / "sql_scripts"
     sql_dir.mkdir()
-    for name in ("leo360_schema.sql", "geo_places_search_indexes.sql"):
+    for name in (
+        "leo360_schema.sql",
+        "geo_places_search_indexes.sql",
+        "leo360_app_role.sql",
+    ):
         if name != missing:
             (sql_dir / name).write_text("")
     result = subprocess.run(
@@ -100,8 +144,15 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     production = (ROOT / "start_app.sh").read_text()
     development = (ROOT / "dev_start.sh").read_text()
     requirements = (ROOT / "requirements.txt").read_text()
+    development_requirements = (ROOT / "requirements-dev.txt").read_text()
     assert "sqlalchemy[asyncio]==2.1.10" in requirements
     assert "greenlet>=3.2,<4" in requirements
+    assert "pytest>=7.4,<9" not in requirements
+    assert "-r requirements.txt" in development_requirements
+    assert "pytest>=7.4,<9" in development_requirements
+    assert 'env/bin/python -m pip install -r "$SCRIPT_DIR/requirements-dev.txt"' in development
+    assert 'requirements-dev.txt' not in production
+    assert 'requirements.txt' in production
     assert 'APP_STARTUP_TIMEOUT="${LEOBOT_STARTUP_TIMEOUT:-60}"' in production
     assert 'from sqlalchemy.ext.asyncio import create_async_engine' in production
     assert "Installing missing SQLAlchemy asyncio/runtime dependencies..." in production
@@ -117,7 +168,22 @@ def test_both_startup_paths_initialize_sql_before_application_launch():
     execution = development.split("# EXECUTION FLOW", 1)[1]
     assert execution.index("git pull --quiet") < execution.index("wait_for_postgres")
     assert execution.index("wait_for_postgres") < execution.index('uvicorn "${UVICORN_ARGS[@]}"')
+    assert execution.index("Precompiling admin dashboard templates.") < execution.index(
+        'uvicorn "${UVICORN_ARGS[@]}"'
+    )
+    assert "scripts/precompile_admin_templates.py" in development
     assert development.count("bash ./dockers/pgsql/start_pgsql_pgvector.sh") == 2
+
+
+def test_schema_backfills_knowledge_summaries_after_chunks_table():
+    schema = (ROOT / "sql_scripts" / "leo360_schema.sql").read_text()
+
+    chunks_table = schema.index("CREATE TABLE IF NOT EXISTS knowledge_chunks")
+    summary_backfill = schema.index("UPDATE knowledge_sources AS source")
+
+    assert summary_backfill > chunks_table
+    assert "FROM knowledge_chunks AS chunk" in schema[summary_backfill:]
+    assert "coalesce(summary, '')" in schema
 
 
 def test_dagster_uses_one_persistent_home_for_dev_and_cluster_modes():
@@ -217,6 +283,62 @@ def test_real_estate_seed_contains_twelve_role_specific_demo_users():
         assert role in seed
         assert f", {role_code}, 200," in seed
     assert "SELECT (count(*) = 12)::int" in seeding
+    assert "APP_ROLE_SQL_FILE" in seeding
+    assert 'LEOBOT_DB_APP_ROLE' in seeding
+    assert '-v DBNAME="$DATABASE_NAME"' in seeding
+
+
+def test_keycloak_startup_rejects_missing_secret_file_and_placeholders(tmp_path):
+    script_dir = tmp_path / "dockers" / "keycloak"
+    script_dir.mkdir(parents=True)
+    script = script_dir / "start_keycloak.sh"
+    script.write_text(
+        (ROOT / "dockers/keycloak/start_keycloak.sh").read_text()
+    )
+    script.chmod(0o755)
+
+    missing = subprocess.run(
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert missing.returncode != 0
+    assert "copy keycloak.env.example" in missing.stderr
+
+    (script_dir / "keycloak.env").write_text(
+        "KC_BOOTSTRAP_ADMIN_USERNAME=admin\n"
+        "KC_BOOTSTRAP_ADMIN_PASSWORD=change-me\n"
+        "PG_USERNAME=postgres\n"
+        "PG_PASSWORD=change-me\n"
+    )
+    placeholder = subprocess.run(
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert placeholder.returncode != 0
+    assert "placeholder" in placeholder.stderr
+
+
+def test_real_estate_seed_grants_scoped_chat_roles_explicit_tenant_scope():
+    seed = (ROOT / "data_seeding/real_estate_seed_all_tables.sql").read_text()
+    expected_roles = (
+        "Sales",
+        "PR, Branding & Marketing",
+        "HR",
+        "Finance",
+        "Accounting",
+        "Legal & Compliance",
+        "Office Administration",
+        "Business Partner",
+    )
+
+    for role in expected_roles:
+        assert f"'role:{role}'" in seed
+    assert "Approved role-group resource scopes" in seed
+    assert "principal_type, principal_subject" in seed
 
 
 def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
@@ -229,6 +351,9 @@ def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
         "        REFERENCES knowledge_sources (tenant_id, id)"
     ) in schema
     assert "SELECT enable_tenant_rls('knowledge_sources', TRUE);" in schema
+    assert "public_slug VARCHAR(120)" in schema
+    assert "idx_knowledge_sources_public_slug" in schema
+    assert "idx_customer_surveys_public_slug" in schema
     assert "SELECT enable_tenant_rls('knowledge_chunks', TRUE);" in schema
 
     public_view = schema.split(
@@ -240,6 +365,89 @@ def test_schema_preserves_tenant_to_source_chunk_retrieval_contract():
     assert "ks.visibility_scope = 'public'" in public_view
     assert "ks.approval_status = 'approved'" in public_view
     assert "ks.status = 'active'" in public_view
+
+
+def test_schema_scales_knowledge_and_connector_tables():
+    from leoai.enterprise.models import (
+        connector_resources,
+        connector_resource_revisions,
+        connector_sync_batches,
+        knowledge_chunks,
+        knowledge_sources,
+    )
+    from leoai.enterprise.repository import RETRIEVE_ENTERPRISE_CHUNKS_SQL
+
+    schema = (ROOT / "sql_scripts" / "leo360_schema.sql").read_text()
+
+    assert "PARTITION BY HASH (tenant_id)" in schema
+    assert "knowledge_chunks_p15" in schema or "partition_number IN 0..15" in schema
+    assert "USING hnsw (embedding vector_cosine_ops)" in schema
+    assert "WHERE retrievable" in schema
+    assert "logical_source_id UUID NOT NULL" in schema
+    assert "supersedes_source_id UUID" in schema
+    assert "is_current       BOOLEAN NOT NULL" in schema
+
+    connector_tables = (
+        "data_connectors",
+        "connector_resources",
+        "connector_resource_revisions",
+        "connector_schedules",
+        "connector_sync_runs",
+        "connector_sync_batches",
+        "connector_sync_checkpoints",
+    )
+    for table in connector_tables:
+        assert f"CREATE TABLE IF NOT EXISTS connector_metadata.{table}" in schema
+        assert (
+            f"'connector_metadata.{table}'" in schema
+        ), f"{table} is not enabled for tenant RLS"
+
+    assert {
+        "logical_source_id",
+        "supersedes_source_id",
+        "is_current",
+        "chunk_count",
+    } <= set(knowledge_sources.columns.keys())
+    assert {
+        "retrievable",
+        "tenant_id",
+        "source_id",
+        "chunk_sequence",
+    } <= set(knowledge_chunks.columns.keys())
+    assert set(knowledge_chunks.primary_key.columns.keys()) == {
+        "tenant_id",
+        "id",
+    }
+    assert connector_resources.schema == "connector_metadata"
+    assert connector_resource_revisions.schema == "connector_metadata"
+    assert connector_sync_batches.schema == "connector_metadata"
+    assert "idx_knowledge_sources_overview" in schema
+    assert "idx_domain_audit_events_recent" in schema
+    assert "idx_knowledge_sources_checksum_unique" in schema
+    assert "sync_knowledge_chunk_count_insert" in schema
+    assert "sync_knowledge_chunk_count_delete" in schema
+    assert "sync_knowledge_chunk_count_update" in schema
+    assert "tenant_id IN (:tenant_id, 'global')" in str(
+        RETRIEVE_ENTERPRISE_CHUNKS_SQL
+    )
+    assert "GROUPING SETS" in (
+        ROOT / "leoai" / "enterprise" / "repository.py"
+    ).read_text()
+    retrievability_function = schema.split(
+        "CREATE OR REPLACE FUNCTION sync_knowledge_chunk_retrievability",
+        1,
+    )[1].split("DROP TRIGGER", 1)[0]
+    assert "effective_from" not in retrievability_function
+    assert "effective_until" not in retrievability_function
+    repository_source = (
+        ROOT / "leoai" / "enterprise" / "repository.py"
+    ).read_text()
+    assert repository_source
+    vector_cte = repository_source.split(
+        "WITH vector_candidates AS", 1
+    )[1].split("lexical_chunk_candidates AS", 1)[0]
+    assert "JOIN knowledge_sources" in vector_cte
+    assert "effective_from <= NOW()" in vector_cte
 
 
 def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
@@ -255,6 +463,7 @@ def test_demo_real_estate_option_applies_all_seed_files_in_order(tmp_path):
     script.write_text((ROOT / "start-seeding-data.sh").read_text())
     script.chmod(0o755)
     (project / ".env").write_text(
+        "LEOBOT_DEV_MODE=true\n"
         "PGSQL_DB_NAME=leo360\n"
         "PGSQL_DB_URL=postgresql://postgres:password@localhost:5433/leo360\n"
     )
@@ -318,3 +527,39 @@ else:
         str(project / "data_seeding/real_estate_seed_all_tables.sql"),
     ]
     assert "Real-estate demo seed applied and validated." in result.stdout
+
+
+def test_seeding_rejects_database_name_mismatch_before_reset(tmp_path):
+    project = tmp_path / "leo-bot"
+    (project / "sql_scripts").mkdir(parents=True)
+    (project / "data_seeding").mkdir()
+    (project / "env/bin").mkdir(parents=True)
+    (project / "env/bin/activate").write_text("")
+    fake_python = project / "env/bin/python"
+    fake_python.write_text("#!/bin/sh\nexit 0\n")
+    fake_python.chmod(0o755)
+    script = project / "start-seeding-data.sh"
+    script.write_text((ROOT / "start-seeding-data.sh").read_text())
+    script.chmod(0o755)
+    (project / ".env").write_text(
+        "LEOBOT_DEV_MODE=true\n"
+        "PGSQL_DB_NAME=leo360\n"
+        "PGSQL_DB_URL=postgresql://postgres:password@localhost:5433/another_db\n"
+    )
+    for relative in (
+        "sql_scripts/leo360_schema.sql",
+        "sql_scripts/sample_places.sql",
+        "data_seeding/real_estate_seed_all_tables.sql",
+    ):
+        (project / relative).write_text("-- test\n")
+
+    result = subprocess.run(
+        ["bash", str(script), "--drop-db-and-start-new", "yes", "--demo-real-estate"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode != 0
+    assert "does not match the database in PGSQL_DB_URL" in result.stderr

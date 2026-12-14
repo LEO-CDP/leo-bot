@@ -7,6 +7,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "database_ops.sh"
+RECOVERY_SCRIPT = ROOT / "scripts" / "verify_database_restore.sh"
 
 
 @pytest.fixture
@@ -124,7 +125,7 @@ def test_database_health_reports_schema_and_size(database_tools):
 
     assert result.returncode == 0, result.stderr
     assert "Database health: OK" in result.stdout
-    assert "Schema: 42 required tables present" in result.stdout
+    assert "Schema: 48 required tables present" in result.stdout
     assert "Search indexes: 3 required indexes present" in result.stdout
     assert "Database size: 32 MB" in result.stdout
     assert "chat_messages" in result.stdout
@@ -239,3 +240,60 @@ elif args[:1] == ["exec"]:
     assert "pg_restore --exit-on-error --clean --if-exists --single-transaction" in commands
     assert "pg_restore --exit-on-error" in commands
     assert "pg_restore --list -" not in commands
+
+
+def test_isolated_recovery_verifier_restores_and_drops_temporary_database(
+    database_tools, tmp_path
+):
+    backup_dir, environment, command_log = database_tools
+    result = run_script(["--backup"], environment)
+    assert result.returncode == 0
+    backup = next(backup_dir.glob("leobot-leo360-*.dump"))
+    bin_dir = Path(environment["PATH"].split(":", 1)[0])
+
+    for name in ("createdb", "dropdb"):
+        executable = bin_dir / name
+        executable.write_text(
+            f"""#!/usr/bin/env python3
+import os
+import sys
+with open(os.environ["MOCK_DB_COMMAND_LOG"], "a") as log:
+    log.write("{name} " + " ".join(sys.argv[1:]) + "\\n")
+"""
+        )
+        executable.chmod(0o755)
+
+    psql = bin_dir / "psql"
+    psql.write_text(
+        """#!/usr/bin/env python3
+import sys
+if "-Atc" in sys.argv:
+    print("leobot_verify_test|t|t|t|t|t")
+"""
+    )
+    psql.chmod(0o755)
+
+    environment["LEOBOT_RECOVERY_ADMIN_URL"] = (
+        "postgresql://postgres:secret@localhost:5433/leo360"
+    )
+    environment["LEOBOT_RECOVERY_TRANSPORT"] = "host"
+    result = subprocess.run(
+        [
+            "bash",
+            str(RECOVERY_SCRIPT),
+            str(backup),
+            "leobot_verify_test",
+        ],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stderr
+    commands = command_log.read_text()
+    assert "createdb " in commands
+    assert "pg_restore " in commands
+    assert "dropdb " in commands
+    assert '"rto_seconds":' in result.stdout

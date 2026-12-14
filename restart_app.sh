@@ -50,4 +50,4 @@ trap 'status=$?; log ERROR "Restart failed unexpectedly (exit=$status)."; exit "
   fi
 
   log INFO "Restart completed successfully."
-} >>"$CRON_LOG_FILE" 2>&1
+} 2>&1 | tee -a "$CRON_LOG_FILE"

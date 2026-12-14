@@ -56,6 +56,49 @@ def test_prepare_ingestion_extracts_and_chunks_without_retaining_embeddings(
     assert prepared.metadata["document"]["extracted_characters"] == len(
         "Approved document content"
     )
+    assert prepared.summary == "Approved document content"
+
+
+def test_prepare_ingestion_preserves_user_provided_summary(monkeypatch):
+    embed_model = Mock()
+    embed_model.dimensions = 768
+    embed_model.provider = "test"
+    embed_model.model_name = "test-embed"
+    monkeypatch.setattr(pipeline, "read_staged_upload", Mock(return_value=b"content"))
+    monkeypatch.setattr(
+        pipeline,
+        "extract_uploaded_text",
+        Mock(return_value="Extracted text that is longer than the curated summary."),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "tokenized_chunk_text",
+        Mock(return_value=["Extracted text"]),
+    )
+    monkeypatch.setattr(pipeline, "get_embedding_model", Mock(return_value=embed_model))
+
+    source = {
+        "name": "Curated board brief",
+        "summary": "Curated summary supplied by an administrator.",
+        "checksum_sha256": __import__("hashlib").sha256(b"content").hexdigest(),
+        "source_type": "uploaded_document",
+        "metadata": {
+            "document": {
+                "file_name": "brief.txt",
+                "summary_source": "user",
+            }
+        },
+    }
+    config = KnowledgeIngestionConfig(
+        tenant_id="enterprise",
+        source_id="00000000-0000-7000-8000-000000000001",
+        work_run_id="00000000-0000-7000-8000-000000000002",
+        staged_path="ignored.txt",
+    )
+
+    prepared = pipeline._prepare_ingestion(config, source)
+
+    assert prepared.summary == "Curated summary supplied by an administrator."
     assert prepared.metadata["embedding_provider"] == "test"
     assert prepared.metadata["embedding_model"] == "test-embed"
     assert prepared.metadata["embedding_dimensions"] == 768
@@ -125,6 +168,13 @@ def test_concurrent_embedding_batcher_bounds_and_overlaps_work(monkeypatch):
     assert maximum_active == 2
 
 
+def test_complete_ingestion_does_not_accumulate_all_embedding_rows():
+    source = __import__("inspect").getsource(pipeline._complete_ingestion)
+
+    assert "persisted_rows" not in source
+    assert "connection.commit()" in source
+
+
 def test_upload_limit_supports_documents_larger_than_twenty_megabytes():
     byte_size = 21 * 1024 * 1024
 
@@ -145,6 +195,7 @@ def test_processor_logs_knowledge_source_name_before_processing(
     )
     prepared = pipeline.PreparedKnowledgeDocument(
         chunks=["chunk"],
+        summary="Financial summary.",
         metadata={},
         model=Mock(),
         model_metadata={"provider": "test", "model": "test"},
@@ -161,6 +212,8 @@ def test_processor_logs_knowledge_source_name_before_processing(
         Mock(return_value=prepared),
     )
     monkeypatch.setattr(pipeline, "_complete_ingestion", Mock())
+    remove_staged = Mock()
+    monkeypatch.setattr(pipeline, "remove_staged_upload", remove_staged)
     monkeypatch.setattr(pipeline, "_publish", Mock())
 
     with caplog.at_level(logging.INFO):
@@ -169,9 +222,20 @@ def test_processor_logs_knowledge_source_name_before_processing(
         ).run()
 
     assert result["chunk_count"] == 1
+    remove_staged.assert_called_once_with(config.staged_path)
     assert "Starting knowledge ingestion for source 'Financial Report.pdf'" in (
         caplog.text
     )
+
+
+def test_content_summary_is_bounded_and_readable():
+    text = "First sentence. " + ("Additional useful context " * 30)
+
+    summary = pipeline.extract_content_summary(text)
+
+    assert len(summary) <= 500
+    assert summary.startswith("First sentence.")
+    assert "\n" not in summary
 
 
 def test_processing_op_marks_failure_and_publishes_terminal_event(monkeypatch):
@@ -258,10 +322,14 @@ def test_publish_event_persists_source_and_run_replay_then_publishes(monkeypatch
         work_run_id="run-1",
         dagster_run_id="dagster-1",
         status="failed",
+        progress=90,
+        phase="index",
         error="bad file",
     )
 
     assert event["status"] == "failed"
+    assert event["progress"] == 90
+    assert event["phase"] == "index"
     set_keys = [item[1][0] for item in writes if item[0] == "set"]
     published_keys = [item[1][0] for item in writes if item[0] == "publish"]
     assert set_keys == [

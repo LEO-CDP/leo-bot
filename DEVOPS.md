@@ -427,6 +427,22 @@ Restore behavior:
 Rehearse restoration regularly in an isolated staging database. Measure and
 record recovery time (RTO), data-loss window (RPO), and post-restore checks.
 
+An automated isolated restore drill is available:
+
+```bash
+LEOBOT_RECOVERY_ADMIN_URL=postgresql://<admin>:<secret>@<host>:5432/postgres \
+  ./scripts/verify_database_restore.sh /secure/leo-backups/<backup>.dump
+```
+
+The verifier checks the archive checksum, creates a unique temporary database,
+restores with the matching PostgreSQL container client, validates tenant-policy
+and core tables, reports JSON RTO, and drops only the temporary database. The
+development stack drill completed locally in 1 second. This proves database
+restore mechanics, not completion of disaster recovery. Staging must still
+deploy from a clean host, restore from an off-host copy, perform an
+application rollback, and record the approved RPO/RTO against the service tier.
+`LEOBOT_BACKUP_RETENTION=14` is a local retention default, not an approved RPO.
+
 ### 7.5 Destructive database actions
 
 ```bash

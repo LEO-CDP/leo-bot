@@ -14,11 +14,56 @@ from uuid6 import uuid7
 class KnowledgeSourceType(str, Enum):
     # Textual & Document Sources
     BOOK_SUMMARY = "book_summary"               # extracted or summarized from books
+    EBOOK = "ebook"                             # complete electronic books
     REPORT_ANALYTICS = "report_analytics"       # business or market reports
     UPLOADED_DOCUMENT = "uploaded_document"     # user-uploaded PDFs, Word docs, etc.
     WEB_PAGE = "web_page"                       # scraped website content
     RESEARCH_PAPER = "research_paper"           # scientific or academic publication
     KNOWLEDGE_BASE_ARTICLE = "knowledge_base_article"  # internal or external wiki, FAQ, SOP
+    TEXTBOOK = "textbook"                       # textbooks and training manuals
+    WHITE_PAPER = "white_paper"                 # strategic or technical papers
+    NEWS_ARTICLE = "news_article"               # news and editorial articles
+    MANUAL = "manual"                           # product and operating manuals
+    FAQ = "faq"                                 # frequently asked questions
+    POLICY_DOCUMENT = "policy_document"         # policies and procedures
+    COURSE_LECTURE = "course_lecture"           # course lessons and lecture materials
+    PRESENTATION_SLIDES = "presentation_slides" # slide decks and presentation materials
+    PROPERTY_LISTING = "property_listing"       # individual property or unit listings
+    PROJECT_BROCHURE = "project_brochure"       # real-estate project sales brochures
+    FLOOR_PLAN = "floor_plan"                   # unit, building, or master-plan layouts
+    PROPERTY_VALUATION = "property_valuation"   # valuation reports and appraisals
+    MARKET_ANALYSIS = "market_analysis"         # real-estate market and feasibility studies
+    SALES_CONTRACT = "sales_contract"           # purchase and sales contracts
+    LEASE_AGREEMENT = "lease_agreement"         # leases and tenancy agreements
+    ZONING_APPROVAL = "zoning_approval"         # zoning, planning, and land-use approvals
+    CONSTRUCTION_SPEC = "construction_spec"     # specifications and construction documents
+    HANDOVER_DOCUMENT = "handover_document"     # handover, snagging, and completion records
+    HOTEL_PROPERTY_PROFILE = "hotel_property_profile"  # hotel and resort property profiles
+    ROOM_INVENTORY = "room_inventory"           # room types, rates, and availability catalogs
+    TRAVEL_ITINERARY = "travel_itinerary"       # trip plans and day-by-day itineraries
+    TOUR_PACKAGE = "tour_package"               # tour offers and package inclusions
+    RESERVATION_POLICY = "reservation_policy"   # booking, cancellation, and refund terms
+    GUEST_REVIEW = "guest_review"               # guest feedback and travel reviews
+    HOSPITALITY_SOP = "hospitality_sop"         # hotel operations and service procedures
+    DESTINATION_GUIDE = "destination_guide"     # destination and attraction guides
+    HOMESTAY_GUESTHOUSE_PROFILE = "homestay_guesthouse_profile"  # homestay and guesthouse profiles
+    RESTAURANT_PROFILE = "restaurant_profile"   # restaurant and dining profiles
+    CAFE_BAR_PROFILE = "cafe_bar_profile"       # cafe, bar, and beverage profiles
+    BANQUET_SERVICE = "banquet_service"         # event dining and banquet services
+    TRAVEL_AGENCY_PROFILE = "travel_agency_profile"  # tour operator and travel agency profiles
+    TRAVEL_TRANSPORT = "travel_transport"       # airport, transfer, bus, rail, and cruise transport
+    AMUSEMENT_PARK_PROFILE = "amusement_park_profile"  # theme parks and entertainment venues
+    SPA_WELLNESS_PROFILE = "spa_wellness_profile"  # spas and wellness centers
+    CRUISE_PROFILE = "cruise_profile"           # cruise ship and river cruise profiles
+    EVENT_SERVICE = "event_service"             # conferences, weddings, and event services
+    COURSE_SYLLABUS = "course_syllabus"         # course outline and learning objectives
+    LESSON_PLAN = "lesson_plan"                 # teaching plan and classroom activities
+    LECTURE_NOTES = "lecture_notes"             # course and seminar notes
+    EXAM_PAPER = "exam_paper"                   # exam, quiz, and assessment papers
+    STUDENT_HANDBOOK = "student_handbook"       # student policies and campus guidance
+    ADMISSIONS_GUIDE = "admissions_guide"       # admissions and enrollment guides
+    CURRICULUM = "curriculum"                   # curriculum and program frameworks
+    TRAINING_MATERIAL = "training_material"     # training manuals and learning modules
 
     # Data & Technical Sources
     DATASET = "dataset"                         # structured tabular data (CSV, JSON, SQL)
@@ -32,6 +77,7 @@ class KnowledgeSourceType(str, Enum):
     SOCIAL_MEDIA_POST = "social_media_post"     # tweets, LinkedIn posts, or public threads
 
     # Media & Multimodal Sources
+    IMAGE = "image"                             # diagrams, screenshots, and scanned images
     VIDEO_TRANSCRIPT = "video_transcript"       # text extracted from video
     AUDIO_TRANSCRIPT = "audio_transcript"       # text extracted from podcast or call
     OTHER = "other"                             # fallback for anything unclassified
@@ -71,6 +117,9 @@ class KnowledgeSource(BaseModel):
     name: str
     code_name: Optional[str] = "DOCUMENT"
     uri: Optional[str] = None
+    public_slug: Optional[str] = None
+    qr_enabled: bool = True
+    qr_label: Optional[str] = None
     status: ProcessingStatus = Field(default=ProcessingStatus.PENDING)
     visibility_scope: KnowledgeVisibilityScope = Field(
         default=KnowledgeVisibilityScope.INTERNAL
@@ -80,6 +129,10 @@ class KnowledgeSource(BaseModel):
     )
     owner_unit: Optional[str] = None
     content_version: int = Field(default=1, gt=0)
+    chunk_count: int = Field(default=0, ge=0)
+    logical_source_id: Optional[UUID] = None
+    supersedes_source_id: Optional[UUID] = None
+    is_current: bool = True
     effective_from: Optional[datetime] = None
     effective_until: Optional[datetime] = None
     approved_by: Optional[str] = None
@@ -101,6 +154,8 @@ class KnowledgeSource(BaseModel):
 
     @model_validator(mode="after")
     def validate_approval_and_effectivity(self):
+        if self.logical_source_id is None:
+            self.logical_source_id = self.id
         if (
             self.effective_from is not None
             and self.effective_until is not None
@@ -122,6 +177,7 @@ class KnowledgeChunk(BaseModel):
     content: str
     embedding: List[float]
     chunk_sequence: Optional[int] = None
+    retrievable: bool = False
     metadata: Optional[Dict[str, Any]] = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc))
@@ -150,10 +206,55 @@ def smart_split(text: str, source_type: KnowledgeSourceType) -> List[str]:
 
     if source_type in {
         KnowledgeSourceType.BOOK_SUMMARY,
+        KnowledgeSourceType.EBOOK,
         KnowledgeSourceType.REPORT_ANALYTICS,
         KnowledgeSourceType.RESEARCH_PAPER,
         KnowledgeSourceType.KNOWLEDGE_BASE_ARTICLE,
         KnowledgeSourceType.WEB_PAGE,
+        KnowledgeSourceType.TEXTBOOK,
+        KnowledgeSourceType.WHITE_PAPER,
+        KnowledgeSourceType.NEWS_ARTICLE,
+        KnowledgeSourceType.MANUAL,
+        KnowledgeSourceType.FAQ,
+        KnowledgeSourceType.POLICY_DOCUMENT,
+        KnowledgeSourceType.COURSE_LECTURE,
+        KnowledgeSourceType.PRESENTATION_SLIDES,
+        KnowledgeSourceType.PROPERTY_LISTING,
+        KnowledgeSourceType.PROJECT_BROCHURE,
+        KnowledgeSourceType.FLOOR_PLAN,
+        KnowledgeSourceType.PROPERTY_VALUATION,
+        KnowledgeSourceType.MARKET_ANALYSIS,
+        KnowledgeSourceType.SALES_CONTRACT,
+        KnowledgeSourceType.LEASE_AGREEMENT,
+        KnowledgeSourceType.ZONING_APPROVAL,
+        KnowledgeSourceType.CONSTRUCTION_SPEC,
+        KnowledgeSourceType.HANDOVER_DOCUMENT,
+        KnowledgeSourceType.HOTEL_PROPERTY_PROFILE,
+        KnowledgeSourceType.ROOM_INVENTORY,
+        KnowledgeSourceType.TRAVEL_ITINERARY,
+        KnowledgeSourceType.TOUR_PACKAGE,
+        KnowledgeSourceType.RESERVATION_POLICY,
+        KnowledgeSourceType.GUEST_REVIEW,
+        KnowledgeSourceType.HOSPITALITY_SOP,
+        KnowledgeSourceType.DESTINATION_GUIDE,
+        KnowledgeSourceType.HOMESTAY_GUESTHOUSE_PROFILE,
+        KnowledgeSourceType.RESTAURANT_PROFILE,
+        KnowledgeSourceType.CAFE_BAR_PROFILE,
+        KnowledgeSourceType.BANQUET_SERVICE,
+        KnowledgeSourceType.TRAVEL_AGENCY_PROFILE,
+        KnowledgeSourceType.TRAVEL_TRANSPORT,
+        KnowledgeSourceType.AMUSEMENT_PARK_PROFILE,
+        KnowledgeSourceType.SPA_WELLNESS_PROFILE,
+        KnowledgeSourceType.CRUISE_PROFILE,
+        KnowledgeSourceType.EVENT_SERVICE,
+        KnowledgeSourceType.COURSE_SYLLABUS,
+        KnowledgeSourceType.LESSON_PLAN,
+        KnowledgeSourceType.LECTURE_NOTES,
+        KnowledgeSourceType.EXAM_PAPER,
+        KnowledgeSourceType.STUDENT_HANDBOOK,
+        KnowledgeSourceType.ADMISSIONS_GUIDE,
+        KnowledgeSourceType.CURRICULUM,
+        KnowledgeSourceType.TRAINING_MATERIAL,
     }:
         # Split by paragraphs or Markdown headings
         return re.split(r"\n{2,}|(?=^#{1,6}\s)", text, flags=re.MULTILINE)

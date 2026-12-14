@@ -128,6 +128,69 @@ def test_parse_survey_supports_fields_options_and_profile_mapping():
     assert schema["sections"][0]["questions"][0]["maps_to"] == "respondent_name"
 
 
+def test_parse_survey_supports_multiple_fields_in_one_heading():
+    schema = parse_survey_markdown("""
+# Housing AI Survey
+
+## C. Contact
+
+### C2. Thông tin liên hệ
+- type: text
+- required: true
+- maps_to: respondent_name
+- placeholder: Họ và tên
+
+- type: email
+- required: true
+- maps_to: respondent_email
+- placeholder: Email liên hệ
+
+- type: tel
+- required: false
+- maps_to: respondent_phone
+- placeholder: Số điện thoại
+""")
+
+    questions = schema["sections"][0]["questions"]
+    assert [question["id"] for question in questions] == [
+        "respondent_name",
+        "respondent_email",
+        "respondent_phone",
+    ]
+    assert [question["type"] for question in questions] == ["text", "email", "tel"]
+
+
+def test_parse_survey_management_api_accepts_markdown_content():
+    response = make_client().post(
+        "/api/v1/tenant-knowledge/surveys/parse",
+        json={"markdown_content": MARKDOWN},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Cost Assessment"
+    assert len(response.json()["sections"]) == 2
+
+
+def test_parse_survey_management_api_accepts_markdown_alias():
+    response = make_client().post(
+        "/api/v1/tenant-knowledge/surveys/parse",
+        json={"markdown": MARKDOWN},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Cost Assessment"
+
+
+def test_parse_survey_management_api_rejects_empty_markdown():
+    response = make_client().post(
+        "/api/v1/tenant-knowledge/surveys/parse",
+        json={"markdown_content": "   "},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["message"] == "Survey Markdown cannot be empty."
+
+
 def test_parse_existing_leobot_survey_definition():
     markdown = (
         Path(__file__).parents[2]
@@ -149,6 +212,49 @@ def test_parse_existing_leobot_survey_definition():
         "respondent_email",
         "respondent_phone",
     }
+
+
+def test_public_survey_qr_returns_png(monkeypatch):
+    monkeypatch.setattr(
+        routes.service,
+        "public_survey",
+        AsyncMock(return_value={
+            "id": uuid4(),
+            "code": "cost-assessment",
+            "public_slug": "cost-assessment",
+            "name": "Cost Assessment",
+            "qr_enabled": True,
+        }),
+    )
+
+    response = make_client().get(
+        "/api/v1/public/surveys/cost-assessment/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_public_survey_qr_hides_when_disabled(monkeypatch):
+    monkeypatch.setattr(
+        routes.service,
+        "public_survey",
+        AsyncMock(return_value={
+            "id": uuid4(),
+            "code": "cost-assessment",
+            "public_slug": "cost-assessment",
+            "qr_enabled": False,
+        }),
+    )
+
+    response = make_client().get(
+        "/api/v1/public/surveys/cost-assessment/qr.png",
+        params={"tenant": "enterprise"},
+    )
+
+    assert response.status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -173,6 +279,13 @@ def test_parse_existing_leobot_survey_definition():
 def test_parser_rejects_invalid_or_unsafe_definitions(markdown, message):
     with pytest.raises(SurveyParseError, match=message):
         parse_survey_markdown(markdown)
+
+
+def test_parser_rejects_duplicate_h1_and_section_ids():
+    with pytest.raises(SurveyParseError, match="exactly one H1"):
+        parse_survey_markdown("# One\n# Two")
+    with pytest.raises(SurveyParseError, match="Duplicate section ID"):
+        parse_survey_markdown("# Survey\n## Contact\n### name. Name\n## Contact\n### email. Email")
 
 
 def test_answer_normalization_validates_required_fields_and_options():

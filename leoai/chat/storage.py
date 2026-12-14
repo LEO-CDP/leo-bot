@@ -17,6 +17,7 @@ from leoai.ai.client import (
     get_touchpoint_embedding_model,
 )
 from leoai.infrastructure.database import get_async_pg_conn, sha256_hash, to_pgvector
+from leobot_apps.main_config import CHAT_HISTORY_RETENTION_DAYS
 
 logger = logging.getLogger("ChatDB")
 NEARBY_PLACES_RADIUS_METERS = int(
@@ -714,6 +715,8 @@ class ChatDBManager:
                             WHERE p.tenant_id IN ($5, 'global')
                               AND ST_DWithin(p.geom::geography, t.point, $3)
                               AND ks.status = 'active'
+                              AND ks.is_current
+                              AND kc.retrievable
                               AND (ks.metadata->>'source' = 'geo_places'
                                    OR ks.metadata->>'provider' = 'brave_search')
                               AND kc.embedding <=> $6::vector <= $7
@@ -827,6 +830,7 @@ class ChatDBManager:
                 FROM chat_sessions
                 WHERE tenant_id = $1 AND user_id = $2
                   AND status = 'active'
+                  AND updated_at >= NOW() - ($4 * INTERVAL '1 day')
                 ORDER BY
                     CASE WHEN metadata ->> 'pinned' = 'true' THEN 1 ELSE 0 END DESC,
                     updated_at DESC
@@ -835,6 +839,7 @@ class ChatDBManager:
                 tenant_id,
                 user_id,
                 limit,
+                CHAT_HISTORY_RETENTION_DAYS,
             )
         sessions = []
         for row in rows:
@@ -949,6 +954,7 @@ class ChatDBManager:
                 SELECT role, message, touchpoint_id, created_at
                 FROM chat_messages
                 WHERE tenant_id = $1 AND user_id = $2 AND chat_session_id = $3
+                  AND created_at >= NOW() - ($5 * INTERVAL '1 day')
                 ORDER BY created_at DESC
                 LIMIT $4
                 """,
@@ -956,6 +962,7 @@ class ChatDBManager:
                 user_id,
                 chat_session_id,
                 limit,
+                CHAT_HISTORY_RETENTION_DAYS,
             )
         return [
             {
@@ -966,6 +973,151 @@ class ChatDBManager:
             }
             for row in reversed(rows)
         ]
+
+    async def purge_expired_chat_history(
+        self,
+        *,
+        tenant_id: str = "default",
+        retention_days: int = CHAT_HISTORY_RETENTION_DAYS,
+    ) -> dict[str, int]:
+        """Delete expired chat data while preserving linked sales-lead records."""
+        if retention_days < 1:
+            raise ValueError("retention_days must be greater than zero")
+        tenant_id = tenant_id.strip()
+        if not tenant_id:
+            raise ValueError("tenant_id must not be empty")
+
+        async with get_async_pg_conn(tenant_id) as conn:
+            async with conn.transaction():
+                locked = await conn.fetchval(
+                    """
+                    SELECT pg_try_advisory_xact_lock(
+                        hashtext($1::text)::bigint
+                    )
+                    """,
+                    f"leobot:chat-retention:{tenant_id}",
+                )
+                if not locked:
+                    return {
+                        "messages": 0,
+                        "contexts": 0,
+                        "sessions": 0,
+                        "sales_leads_unlinked": 0,
+                        "skipped": 1,
+                    }
+
+                sales_leads_unlinked = await conn.fetchval(
+                    """
+                    WITH expired_sessions AS (
+                        SELECT tenant_id, user_id, chat_session_id
+                        FROM chat_sessions
+                        WHERE tenant_id = $1
+                          AND created_at < NOW() - ($2 * INTERVAL '1 day')
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM chat_messages AS cm
+                              WHERE cm.tenant_id = chat_sessions.tenant_id
+                                AND cm.user_id = chat_sessions.user_id
+                                AND cm.chat_session_id =
+                                    chat_sessions.chat_session_id
+                                AND cm.created_at >= NOW()
+                                    - ($2 * INTERVAL '1 day')
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM conversational_context AS cc
+                              WHERE cc.tenant_id = chat_sessions.tenant_id
+                                AND cc.user_id = chat_sessions.user_id
+                                AND cc.chat_session_id =
+                                    chat_sessions.chat_session_id
+                                AND cc.updated_at >= NOW()
+                                    - ($2 * INTERVAL '1 day')
+                          )
+                    ),
+                    unlinked AS (
+                        UPDATE sales_leads AS sl
+                        SET visitor_id = NULL, chat_session_id = NULL
+                        FROM expired_sessions AS expired
+                        WHERE sl.tenant_id = expired.tenant_id
+                          AND sl.visitor_id = expired.user_id
+                          AND sl.chat_session_id = expired.chat_session_id
+                        RETURNING sl.id
+                    )
+                    SELECT count(*)::int FROM unlinked
+                    """,
+                    tenant_id,
+                    retention_days,
+                )
+                messages = await conn.fetchval(
+                    """
+                    WITH deleted AS (
+                        DELETE FROM chat_messages
+                        WHERE tenant_id = $1
+                          AND created_at < NOW() - ($2 * INTERVAL '1 day')
+                        RETURNING message_hash
+                    )
+                    SELECT count(*)::int FROM deleted
+                    """,
+                    tenant_id,
+                    retention_days,
+                )
+                contexts = await conn.fetchval(
+                    """
+                    WITH deleted AS (
+                        DELETE FROM conversational_context
+                        WHERE tenant_id = $1
+                          AND updated_at < NOW() - ($2 * INTERVAL '1 day')
+                        RETURNING chat_session_id
+                    )
+                    SELECT count(*)::int FROM deleted
+                    """,
+                    tenant_id,
+                    retention_days,
+                )
+                sessions = await conn.fetchval(
+                    """
+                    WITH expired_sessions AS (
+                        SELECT tenant_id, user_id, chat_session_id
+                        FROM chat_sessions
+                        WHERE tenant_id = $1
+                          AND created_at < NOW() - ($2 * INTERVAL '1 day')
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM chat_messages AS cm
+                              WHERE cm.tenant_id = chat_sessions.tenant_id
+                                AND cm.user_id = chat_sessions.user_id
+                                AND cm.chat_session_id =
+                                    chat_sessions.chat_session_id
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM conversational_context AS cc
+                              WHERE cc.tenant_id = chat_sessions.tenant_id
+                                AND cc.user_id = chat_sessions.user_id
+                                AND cc.chat_session_id =
+                                    chat_sessions.chat_session_id
+                          )
+                    ),
+                    deleted AS (
+                        DELETE FROM chat_sessions AS cs
+                        USING expired_sessions AS expired
+                        WHERE cs.tenant_id = expired.tenant_id
+                          AND cs.user_id = expired.user_id
+                          AND cs.chat_session_id = expired.chat_session_id
+                        RETURNING cs.chat_session_id
+                    )
+                    SELECT count(*)::int FROM deleted
+                    """,
+                    tenant_id,
+                    retention_days,
+                )
+        return {
+            "messages": int(messages or 0),
+            "contexts": int(contexts or 0),
+            "sessions": int(sessions or 0),
+            "sales_leads_unlinked": int(sales_leads_unlinked or 0),
+            "skipped": 0,
+        }
 
     async def save_context_summary(self, user_id: str,
                                    touchpoint_id: str | None,
@@ -1072,3 +1224,34 @@ class ChatDBManager:
             cdp_profile_id,
         )
         return cdp_profile_id if profile_exists else None
+
+
+async def run_chat_history_retention_loop(
+    *,
+    tenant_id: str,
+    retention_days: int,
+    interval_hours: int,
+) -> None:
+    """Run retention cleanup immediately, then daily until application shutdown."""
+    manager = ChatDBManager(None)
+    interval_seconds = interval_hours * 60 * 60
+    while True:
+        try:
+            result = await manager.purge_expired_chat_history(
+                tenant_id=tenant_id,
+                retention_days=retention_days,
+            )
+            if not result["skipped"]:
+                logger.info(
+                    "Chat history retention cleanup completed for tenant %s: %s",
+                    tenant_id,
+                    result,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Chat history retention cleanup failed for tenant %s",
+                tenant_id,
+            )
+        await asyncio.sleep(interval_seconds)

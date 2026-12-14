@@ -264,7 +264,7 @@ if [[ ! -x "env/bin/python" ]]; then
   fi
   python3.12 -m venv env
   env/bin/python -m pip install --upgrade pip
-  env/bin/python -m pip install -r requirements.txt
+  env/bin/python -m pip install -r "$SCRIPT_DIR/requirements-dev.txt"
 elif [[ ! -f "$VENV_PATH" ]]; then
   log ERROR "Virtual environment is incomplete at $SCRIPT_DIR/env."
   exit 1
@@ -279,6 +279,13 @@ if [[ "$PYTHON_MINOR" != "3.12" ]]; then
   exit 1
 fi
 log INFO "Using Python ${PYTHON_MINOR}."
+
+# 5. Precompile admin Handlebars templates before starting web processes.
+log INFO "Precompiling admin dashboard templates."
+if ! python "$SCRIPT_DIR/scripts/precompile_admin_templates.py"; then
+  log ERROR "Failed to precompile admin dashboard templates."
+  exit 1
+fi
 
 # 5. Start Dagster (cluster mode, in the background)
 ensure_dagster
