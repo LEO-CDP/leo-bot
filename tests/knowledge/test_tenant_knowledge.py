@@ -2152,25 +2152,27 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "performanceActionOpportunities" in dashboard_js
     assert "metricName" in dashboard_js
     assert '"X-Dashboard-Role": state.role' in dashboard_js
-    assert (
-        "function initializeSidebarTooltips(translateText, sidebarCompact = false)"
-        in dashboard_js
-    )
+    sidebar_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/sidebar.js"
+    ).read_text()
+    assert "initializeTooltips()" in sidebar_js
+    assert "LeoDashboardSidebar" in sidebar_js
     assert "const on = (selector, eventName, handler)" in dashboard_js
     assert "const resizeEnterpriseChatInput" in dashboard_js
     assert 'on("#enterprise-chat-input", "input", resizeEnterpriseChatInput)' in dashboard_js
     assert "window.LeoDashboardUtils.create" in dashboard_js
-    assert 'placement: "right"' in dashboard_js
-    assert 'trigger: "hover focus"' in dashboard_js
-    assert "show: 300" in dashboard_js
-    assert "hide: 100" in dashboard_js
-    assert 'offset: [0, 10]' in dashboard_js
-    assert 'container: "body"' in dashboard_js
-    assert 'customClass: "sidebar-tooltip"' in dashboard_js
-    assert 'fallbackPlacements: ["right", "bottom", "top"]' in dashboard_js
-    assert "bootstrap.Tooltip.getInstance(element)" in dashboard_js
+    assert 'placement: "right"' in sidebar_js
+    assert 'trigger: "hover focus"' in sidebar_js
+    assert "show: 300" in sidebar_js
+    assert "hide: 100" in sidebar_js
+    assert 'offset: [0, 10]' in sidebar_js
+    assert 'container: "body"' in sidebar_js
+    assert 'customClass: "sidebar-tooltip"' in sidebar_js
+    assert 'fallbackPlacements: ["right", "bottom", "top"]' in sidebar_js
+    assert "bootstrap.Tooltip.getInstance(element)" in sidebar_js
     assert "new MutationObserver(" in dashboard_js
-    assert "() => refreshSidebarTooltipElements(t, state.sidebarCompact)" in dashboard_js
+    assert "sidebarController.refreshTooltipElements()" in dashboard_js
     dashboard_css = (
         Path(__file__).parents[2] / "resources/css/dashboard.css"
     ).read_text()
@@ -2259,12 +2261,20 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert "Handlebars.templates" in dashboard_js
     assert "Handlebars.compile" not in dashboard_js
     assert "/resources/js/admin/templates.precompiled.js" in response.text
+    assert "/resources/js/admin/dashboard/ownership.js" in response.text
+    assert "/resources/js/admin/dashboard/sidebar.js" in response.text
+    assert "/resources/js/admin/dashboard/management-actions.js" in response.text
     assert '["owner_subject", "owner", "user-select", true]' in (
         Path(__file__).parents[2]
         / "resources/js/admin/dashboard/config.js"
     ).read_text()
-    assert '"/api/v1/dashboard-user-options"' in dashboard_js
-    assert "populateOwnerSubjectSelect" in dashboard_js
+    ownership_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/ownership.js"
+    ).read_text()
+    assert '"/api/v1/dashboard-user-options"' in ownership_js
+    assert "populateSelect(select" in ownership_js
+    assert 'await ownership.ensureUsers();' in dashboard_js
     assert 'class="form-select owner-user-select"' in (
         Path(__file__).parents[2]
         / "resources/templates/admin/views/modals/management-action.html"
@@ -2315,13 +2325,19 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         Path(__file__).parents[2]
         / "resources/templates/admin/views/modals/management-action.html"
     ).read_text()
-    assert "openManagementActionModal" in dashboard_js
-    assert "submitManagementAction" in dashboard_js
-    assert "changeManagementActionStatus" in dashboard_js
+    management_actions_js = (
+        Path(__file__).parents[2]
+        / "resources/js/admin/dashboard/management-actions.js"
+    ).read_text()
+    assert "async open(mode" in management_actions_js
+    assert "async submit(event)" in management_actions_js
+    assert "async changeStatus(actionId, status)" in management_actions_js
+    assert 'action?.status === "resolved"' in management_actions_js
+    assert "resolution: action.resolution || null" in management_actions_js
     assert "responsible-team-select" in dashboard_js
     assert "responsibleTeamLabel" in dashboard_js
     assert "responsible-team-display" in dashboard_css
-    assert "responsibleTeamChoices" in dashboard_js
+    assert "this.teamChoices" in management_actions_js
     assert ".responsible-team-detail-select" in dashboard_css
     dashboard_css = (
         Path(__file__).parents[2]
