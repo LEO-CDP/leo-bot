@@ -2277,6 +2277,44 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
     assert 'id="dashboard-template-overview-stats"' in dashboard_templates
     assert 'id="dashboard-template-project-performance"' in dashboard_templates
     assert 'id="dashboard-template-knowledge-content-summary"' in dashboard_templates
+    assert 'id="dashboard-template-opportunity-detail"' in dashboard_templates
+    assert "opportunity-analysis-summary" in dashboard_templates
+    assert "opportunity-scenario-columns" in dashboard_templates
+    assert "investment-opportunity-name-button" in dashboard_templates
+    assert "investment-opportunity-row-icon" in dashboard_templates
+    assert "investment-pipeline-counts" in dashboard_templates
+    assert "opportunity-scenario-card-{{tone}}" in dashboard_templates
+    assert 'id="dashboard-template-executive-actions"' in dashboard_templates
+    assert "data-create-management-action" in dashboard_templates
+    assert "data-management-action-status" in dashboard_templates
+    assert "executive-action-toolbar" in dashboard_templates
+    assert "executive-action-filter" in dashboard_templates
+    sidebar_template = (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/sidebar.html"
+    ).read_text()
+    assert 'data-i18n="portfolioSales"' in sidebar_template
+    assert 'data-i18n="customerKnowledge"' in sidebar_template
+    assert 'data-i18n="insightsOperations"' in sidebar_template
+    assert sidebar_template.index("view=projects") < sidebar_template.index("view=units")
+    assert sidebar_template.index("view=units") < sidebar_template.index("view=opportunities")
+    assert sidebar_template.index("view=customer-profiles") < sidebar_template.index("view=surveys")
+    assert sidebar_template.index("view=knowledge-sources") < sidebar_template.index('id="administration-nav-toggle"')
+    assert "[data-sidebar-nav-group]" in dashboard_js
+    assert "management-action-modal" in (
+        Path(__file__).parents[2]
+        / "resources/templates/admin/views/modals/management-action.html"
+    ).read_text()
+    assert "openManagementActionModal" in dashboard_js
+    assert "submitManagementAction" in dashboard_js
+    assert "changeManagementActionStatus" in dashboard_js
+    dashboard_css = (
+        Path(__file__).parents[2]
+        / "resources/css/dashboard.css"
+    ).read_text()
+    assert "#record-modal.opportunity-analysis-modal .modal-dialog" in dashboard_css
+    assert "width: min(1320px, calc(100vw - 3rem))" in dashboard_css
+    assert "#record-modal.opportunity-analysis-modal .opportunity-scenario-columns" in dashboard_css
     assert "/resources/js/admin/mathjax-config.js" in response.text
     assert "https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js" in response.text
     enterprise_service_py = (
@@ -2310,6 +2348,11 @@ def test_dashboard_alias_renders_management_shell_in_development(monkeypatch):
         / "resources/js/admin/templates.precompiled.js"
     ).read_text()
     assert 'n["dashboard-template-knowledge-content-summary"]' in precompiled_templates
+    assert "dashboard-template-opportunity-detail" in precompiled_templates
+    assert "opportunity-scenario-columns" in precompiled_templates
+    assert "investment-opportunity-name-button" in precompiled_templates
+    assert "dashboard-template-executive-action-toolbar" in precompiled_templates
+    assert "dashboard-template-executive-actions" in precompiled_templates
     assert response.text.index("handlebars@latest/dist/handlebars.runtime.min.js") < response.text.index(
         "/resources/js/admin/dashboard/app.js"
     )

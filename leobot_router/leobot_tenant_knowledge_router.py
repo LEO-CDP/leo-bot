@@ -43,6 +43,8 @@ from leoai.enterprise.models import (
     GovernanceTransitionResult,
     GovernanceAction,
     ExecutiveBriefWorkspace,
+    ManagementActionCreateRequest,
+    ManagementActionUpdateRequest,
     InvestmentOpportunityDetail,
     InvestmentPipelineWorkspace,
     PaginatedRecords,
@@ -512,6 +514,31 @@ async def get_executive_brief(identity: TenantIdentity = Depends(_identity)):
     _require_view_access(identity, "executive-brief")
     try:
         return await service.executive_brief(identity)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/executive/management-actions")
+async def create_management_action(
+    payload: ManagementActionCreateRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "executive-brief", action="manage")
+    try:
+        return await service.create_management_action(identity, payload)
+    except TenantKnowledgeError as exc:
+        raise _error(exc) from exc
+
+
+@router.patch("/executive/management-actions/{action_id}")
+async def update_management_action(
+    action_id: UUID,
+    payload: ManagementActionUpdateRequest,
+    identity: TenantIdentity = Depends(_identity),
+):
+    _require_view_access(identity, "executive-brief", action="manage")
+    try:
+        return await service.update_management_action(identity, action_id, payload)
     except TenantKnowledgeError as exc:
         raise _error(exc) from exc
 

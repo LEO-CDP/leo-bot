@@ -131,7 +131,7 @@
 </template>
 
 <template id="dashboard-template-status-chip">
-  <span class="badge rounded-pill {{tone}} border fw-normal status-icon"><i class="bi {{icon}}" aria-hidden="true"></i>{{label}}</span>
+  <span class="status-chip status-icon" data-tone="{{tone}}"><i class="bi {{icon}}" aria-hidden="true"></i><span>{{label}}</span></span>
 </template>
 
 <template id="dashboard-template-overview-stats">
@@ -809,15 +809,75 @@
   </div>
 </template>
 
+<template id="dashboard-template-executive-action-toolbar">
+  <div class="executive-action-toolbar">
+    <div class="executive-action-filters" role="group" aria-label="{{label}}">
+      {{#each filters}}
+        <button class="executive-action-filter{{#if active}} active{{/if}}" type="button"
+          data-management-action-filter="{{value}}">
+          {{label}}
+        </button>
+      {{/each}}
+    </div>
+    <span class="executive-action-summary">{{filteredCount}} / {{totalCount}}</span>
+  </div>
+</template>
+
 <template id="dashboard-template-executive-actions">
   {{#each actions}}
-    <div class="executive-action d-flex flex-wrap align-items-start gap-3 py-3 border-bottom">
-      <span class="stat-icon flex-shrink-0"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
-      <div class="flex-grow-1">
-        <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{title}}</strong>{{{statusChip}}}</div>
-        <p class="small text-secondary mb-2">{{description}}</p>
-        <div class="small text-secondary">{{ownerLabel}}: {{owner}} · {{priorityLabel}}: {{priority}} · {{dueLabel}}: {{due}}</div>
+    <div class="executive-action-card border-bottom" data-management-action-id="{{id}}">
+      <span class="executive-action-card-icon" aria-hidden="true"><i class="bi bi-check2-square"></i></span>
+      <div class="executive-action-card-main">
+        <div class="executive-action-card-heading">
+          <strong>{{title}}</strong>
+          {{{statusChip}}}
+        </div>
+        <p class="small text-secondary mb-0">{{description}}</p>
+        {{#if resolution}}<p class="small text-success mb-0 mt-2"><i class="bi bi-check2-circle me-1" aria-hidden="true"></i>{{resolution}}</p>{{/if}}
+        <div class="executive-action-meta">
+          <span><i class="bi bi-person" aria-hidden="true"></i>{{ownerLabel}}: {{owner}}</span>
+          <span><i class="bi bi-flag" aria-hidden="true"></i>{{priorityLabel}}: {{priority}}</span>
+          <span{{#if overdue}} class="overdue"{{/if}}><i class="bi bi-calendar3" aria-hidden="true"></i>{{dueLabel}}: {{due}}</span>
+        </div>
       </div>
+      {{#if canManage}}
+        <div class="executive-action-controls">
+          <button class="btn btn-sm btn-light border" type="button" data-management-action-edit="{{id}}">
+            <i class="bi bi-pencil me-1" aria-hidden="true"></i>{{editLabel}}
+          </button>
+          {{#if statusOpen}}
+            <button class="btn btn-sm btn-outline-primary" type="button" data-management-action-status="assigned" data-action-id="{{id}}">
+              <i class="bi bi-person-check me-1" aria-hidden="true"></i>{{assignLabel}}
+            </button>
+            <button class="btn btn-sm btn-primary" type="button" data-management-action-status="in_progress" data-action-id="{{id}}">
+              <i class="bi bi-play-fill me-1" aria-hidden="true"></i>{{startLabel}}
+            </button>
+          {{/if}}
+          {{#if statusAssigned}}
+            <button class="btn btn-sm btn-primary" type="button" data-management-action-status="in_progress" data-action-id="{{id}}">
+              <i class="bi bi-play-fill me-1" aria-hidden="true"></i>{{startLabel}}
+            </button>
+          {{/if}}
+          {{#if statusInProgress}}
+            <button class="btn btn-sm btn-outline-warning" type="button" data-management-action-status="blocked" data-action-id="{{id}}">
+              <i class="bi bi-pause-circle me-1" aria-hidden="true"></i>{{blockLabel}}
+            </button>
+          {{/if}}
+          {{#if statusBlocked}}
+            <button class="btn btn-sm btn-primary" type="button" data-management-action-status="in_progress" data-action-id="{{id}}">
+              <i class="bi bi-play-fill me-1" aria-hidden="true"></i>{{startLabel}}
+            </button>
+          {{/if}}
+          {{#unless statusResolved}}
+            <button class="btn btn-sm btn-outline-success" type="button" data-management-action-status="resolved" data-action-id="{{id}}">
+              <i class="bi bi-check2 me-1" aria-hidden="true"></i>{{resolveLabel}}
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-management-action-status="cancelled" data-action-id="{{id}}">
+              <i class="bi bi-x me-1" aria-hidden="true"></i>{{cancelLabel}}
+            </button>
+          {{/unless}}
+        </div>
+      {{/if}}
     </div>
   {{else}}
     <div class="py-4 text-secondary text-center">{{noActionsLabel}}</div>
@@ -875,8 +935,17 @@
     {{#each insightSections}}
       <div class="col-12 col-xl-4">
         <section class="panel h-100">
-          <div class="panel-header d-flex align-items-center gap-2">
-            <i class="bi {{icon}} text-primary fs-5" aria-hidden="true"></i><h3 class="h6 mb-0">{{title}}</h3>
+          <div class="panel-header d-flex align-items-center justify-content-between gap-2">
+            <span class="d-flex align-items-center gap-2">
+              <i class="bi {{icon}} text-primary fs-5" aria-hidden="true"></i><h3 class="h6 mb-0">{{title}}</h3>
+            </span>
+            {{#if actionable}}
+              {{#if canManage}}
+                <button class="btn btn-sm btn-outline-primary executive-create-action" type="button" data-create-management-action="{{kind}}">
+                  <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{actionLabel}}
+                </button>
+              {{/if}}
+            {{/if}}
           </div>
           <div class="panel-body executive-json-list">{{{content}}}</div>
         </section>
@@ -887,7 +956,10 @@
         <div class="panel-header d-flex align-items-center gap-2">
           <i class="bi bi-clipboard-check text-primary fs-5" aria-hidden="true"></i><h3 class="h6 mb-0">{{actionsLabel}}</h3>
         </div>
-        <div class="panel-body py-0">{{{actions}}}</div>
+        <div class="panel-body py-0">
+          {{{actionToolbar}}}
+          {{{actions}}}
+        </div>
       </section>
     </div>
   </div>
@@ -897,7 +969,7 @@
   <section class="panel">
     <div class="panel-header"><h2 class="h5 mb-1">{{title}}</h2><p class="small text-secondary mb-0">{{description}}</p></div>
     <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0 workspace-table">
+      <table class="table table-hover align-middle mb-0 workspace-table investment-pipeline-table">
         <thead class="table-light"><tr>
           <th>{{opportunityLabel}}</th><th>{{legalEntityLabel}}</th><th>{{lifecycleLabel}}</th>
           <th>{{verificationLabel}}</th><th>{{askingPriceLabel}}</th><th>{{ownerUnitLabel}}</th>
@@ -906,10 +978,24 @@
         <tbody>
           {{#each opportunities}}
             <tr>
-              <td><strong class="d-block">{{name}}</strong><small class="text-secondary">{{code}}</small></td>
+              <td>
+                <button class="investment-opportunity-name-button" type="button" data-opportunity-id="{{id}}" aria-label="{{viewAnalysisLabel}}: {{name}}">
+                  <span class="investment-opportunity-row-icon" aria-hidden="true"><i class="bi bi-bullseye"></i></span>
+                  <span class="investment-opportunity-name-copy">
+                    <strong>{{name}}</strong>
+                    <small>{{code}}</small>
+                  </span>
+                  <i class="bi bi-chevron-right investment-opportunity-name-chevron" aria-hidden="true"></i>
+                </button>
+              </td>
               <td>{{legalEntity}}</td><td>{{{statusChip}}}</td><td>{{{verificationChip}}}</td>
               <td>{{askingPrice}}</td><td>{{ownerUnit}}</td>
-              <td><span class="badge text-bg-light border me-1">{{scenarioCount}}</span><span class="badge text-bg-light border">{{reportCount}}</span></td>
+              <td>
+                <div class="investment-pipeline-counts">
+                  <span class="investment-pipeline-count" title="{{scenariosLabel}}" aria-label="{{scenarioCount}} {{scenariosLabel}}"><i class="bi bi-sliders" aria-hidden="true"></i>{{scenarioCount}}</span>
+                  <span class="investment-pipeline-count" title="{{reportsLabel}}" aria-label="{{reportCount}} {{reportsLabel}}"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>{{reportCount}}</span>
+                </div>
+              </td>
               <td><button class="btn btn-sm btn-outline-primary" type="button" data-opportunity-id="{{id}}" aria-label="{{viewAnalysisLabel}}"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
             </tr>
           {{/each}}
@@ -920,14 +1006,16 @@
 </template>
 
 <template id="dashboard-template-opportunity-detail">
-  <div class="row g-4">
+  <div class="row g-4 opportunity-analysis-content">
     <div class="col-12">
-      <div class="d-flex flex-wrap gap-2">{{{statusChips}}}</div>
-      <p class="text-secondary mt-3 mb-0">{{address}}</p>
-      <div class="detail-grid mt-3">{{{details}}}</div>
+      <div class="opportunity-analysis-summary">
+        <div class="d-flex flex-wrap gap-2">{{{statusChips}}}</div>
+        <p class="text-secondary mt-2 mb-0"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{address}}</p>
+        <div class="detail-grid opportunity-analysis-details mt-3">{{{details}}}</div>
+      </div>
     </div>
     <div class="col-12">
-      <ul class="nav nav-pills gap-2 mb-3" role="tablist">
+      <ul class="nav nav-pills gap-2 mb-3 opportunity-analysis-tabs" role="tablist">
         <li class="nav-item" role="presentation">
           <button class="nav-link active" type="button" role="tab" data-bs-toggle="tab"
             data-bs-target="#opportunity-scenarios" aria-selected="true">{{scenariosLabel}} <span class="badge text-bg-light ms-1">{{scenarioCount}}</span></button>
@@ -944,13 +1032,26 @@
       <div class="tab-content">
         <div id="opportunity-scenarios" class="tab-pane fade show active" role="tabpanel">
           {{#each scenarios}}
-            <div class="card mb-3 border">
-              <div class="card-body">
-                <div class="d-flex justify-content-between gap-2"><strong>{{code}} · v{{version}}</strong>{{{statusChip}}}</div>
-                <div class="small text-secondary mb-3">{{calculationLabel}}: {{calculationVersion}} · {{currencyLabel}}: {{currency}} · {{calculatedLabel}}: {{calculatedAt}}</div>
-                <div class="row g-3">
-                  <div class="col-md-6"><h4 class="small fw-semibold">{{assumptionsLabel}}</h4>{{{assumptions}}}</div>
-                  <div class="col-md-6"><h4 class="small fw-semibold">{{resultsLabel}}</h4>{{{results}}}</div>
+            <div class="card mb-3 opportunity-scenario-card opportunity-scenario-card-{{tone}}">
+              <div class="card-body opportunity-scenario-card-body">
+                <div class="opportunity-scenario-heading">
+                  <div class="opportunity-scenario-title">
+                    <span class="opportunity-scenario-icon" aria-hidden="true"><i class="bi {{scenarioIcon}}"></i></span>
+                    <div>
+                      <strong>{{code}}</strong>
+                      <span>v{{version}}</span>
+                    </div>
+                  </div>
+                  {{{statusChip}}}
+                </div>
+                <div class="opportunity-scenario-meta">
+                  <span><i class="bi bi-calculator" aria-hidden="true"></i>{{calculationLabel}}: {{calculationVersion}}</span>
+                  <span><i class="bi bi-cash-stack" aria-hidden="true"></i>{{currencyLabel}}: {{currency}}</span>
+                  <span><i class="bi bi-clock" aria-hidden="true"></i>{{calculatedLabel}}: {{calculatedAt}}</span>
+                </div>
+                <div class="opportunity-scenario-columns">
+                  <section><h4 class="small fw-semibold">{{assumptionsLabel}}</h4>{{{assumptions}}}</section>
+                  <section><h4 class="small fw-semibold">{{resultsLabel}}</h4>{{{results}}}</section>
                 </div>
               </div>
             </div>

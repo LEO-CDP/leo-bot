@@ -65,6 +65,8 @@ from leoai.enterprise.models import (
     PublicKnowledgeChatResponse,
     ExecutiveRole,
     ExecutiveBriefWorkspace,
+    ManagementActionCreateRequest,
+    ManagementActionUpdateRequest,
     GovernanceAction,
     InvestmentOpportunityDetail,
     InvestmentPipelineWorkspace,
@@ -905,6 +907,68 @@ class TenantKnowledgeService:
             as_of=datetime.now(timezone.utc),
             brief=_row_dict(brief) if brief else None,
             actions=[_row_dict(action) for action in actions],
+        )
+
+    async def create_management_action(
+        self,
+        identity: TenantIdentity,
+        payload: ManagementActionCreateRequest,
+    ) -> dict[str, Any]:
+        tenant_id = _tenant(identity)
+        owner_subject = payload.owner_subject or identity.subject
+        return await self.repository.create_management_action(
+            tenant_id,
+            subject=identity.subject,
+            title=payload.title.strip(),
+            description=payload.description.strip() if payload.description else None,
+            owner_subject=owner_subject,
+            owner_unit=payload.owner_unit,
+            priority=payload.priority,
+            due_at=payload.due_at,
+            source_ref=payload.source_ref,
+        )
+
+    async def update_management_action(
+        self,
+        identity: TenantIdentity,
+        action_id: UUID,
+        payload: ManagementActionUpdateRequest,
+    ) -> dict[str, Any]:
+        tenant_id = _tenant(identity)
+        resolution = payload.resolution.strip() if payload.resolution else None
+        if payload.status == "resolved" and not resolution:
+            raise TenantKnowledgeValidationError(
+                "A resolution summary is required when resolving an action."
+            )
+        field_updates: dict[str, Any] = {}
+        for field_name in (
+            "title",
+            "description",
+            "owner_subject",
+            "owner_unit",
+            "priority",
+            "due_at",
+        ):
+            if field_name in payload.model_fields_set:
+                value = getattr(payload, field_name)
+                if isinstance(value, str) and field_name not in {"priority"}:
+                    value = value.strip()
+                if field_name == "title" and not value:
+                    raise TenantKnowledgeValidationError(
+                        "Action title cannot be blank."
+                    )
+                if field_name == "owner_subject":
+                    value = value or identity.subject
+                if field_name in {"description", "owner_unit"}:
+                    value = value or None
+                field_updates[field_name] = value
+        return await self.repository.update_management_action(
+            tenant_id,
+            action_id=action_id,
+            subject=identity.subject,
+            status=payload.status,
+            resolution=resolution,
+            field_updates=field_updates,
         )
 
     async def investment_pipeline(

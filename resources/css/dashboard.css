@@ -1559,6 +1559,119 @@ input {
   gap: 0.35rem;
 }
 
+.investment-opportunity-name-button {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.25rem 0.35rem 0;
+  color: #1d2939;
+  border: 0;
+  border-radius: 0.65rem;
+  background: transparent;
+  text-align: left;
+}
+
+.investment-opportunity-name-button:hover,
+.investment-opportunity-name-button:focus-visible {
+  color: #175cd3;
+  background: #f5f8ff;
+  outline: none;
+  box-shadow: inset 0 0 0 1px #dbe7ff;
+}
+
+.investment-opportunity-row-icon {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  color: #2563eb;
+  border: 1px solid #d8e5ff;
+  border-radius: 0.65rem;
+  background: #eff5ff;
+  font-size: 0.95rem;
+}
+
+.investment-opportunity-name-copy {
+  min-width: 0;
+}
+
+.investment-opportunity-name-copy strong,
+.investment-opportunity-name-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.investment-opportunity-name-copy strong {
+  line-height: 1.35;
+}
+
+.investment-opportunity-name-copy small {
+  margin-top: 0.18rem;
+  color: #667085;
+  font-size: 0.68rem;
+}
+
+.investment-opportunity-name-chevron {
+  color: #98a2b3;
+  font-size: 0.72rem;
+  transition: transform 140ms ease;
+}
+
+.investment-opportunity-name-button:hover .investment-opportunity-name-chevron,
+.investment-opportunity-name-button:focus-visible .investment-opportunity-name-chevron {
+  transform: translateX(0.15rem);
+  color: #2563eb;
+}
+
+.investment-pipeline-counts {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.investment-pipeline-table {
+  min-width: 980px;
+}
+
+.investment-pipeline-table th,
+.investment-pipeline-table td {
+  padding: 0.72rem 0.75rem;
+  vertical-align: middle;
+}
+
+.investment-pipeline-table tbody tr {
+  min-height: 4.25rem;
+}
+
+.investment-pipeline-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.investment-pipeline-count {
+  display: inline-flex;
+  min-width: 2.25rem;
+  min-height: 1.85rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.25rem 0.45rem;
+  color: #475467;
+  border: 1px solid #dfe5ef;
+  border-radius: 0.55rem;
+  background: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.investment-pipeline-count .bi {
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
 .activity-list .activity-item {
   padding: 0.7rem 0;
   border-bottom: 1px solid #edf0f5;
@@ -2972,6 +3085,213 @@ button.knowledge-source-metric:focus-visible {
 
 .executive-action:last-child {
   border-bottom: 0 !important;
+}
+
+.executive-action {
+  position: relative;
+  padding-right: 0.25rem;
+  border-radius: 0.65rem;
+}
+
+.executive-action:hover {
+  background: #f8fafc;
+}
+
+.executive-action-controls {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  max-width: 18rem;
+}
+
+.executive-create-action {
+  min-height: 2.15rem;
+  white-space: nowrap;
+  border-radius: 0.55rem;
+  font-size: 0.68rem;
+  font-weight: 750;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.06);
+}
+
+.management-action-modal {
+  border-radius: 1rem;
+}
+
+.management-action-modal .modal-header {
+  background: linear-gradient(135deg, #fff, #f4f7ff);
+}
+
+.management-action-eyebrow {
+  display: block;
+  margin-bottom: 0.18rem;
+  color: #2563eb;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.management-action-resolution-context {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  border: 1px solid #dbe7ff;
+  border-radius: 0.75rem;
+  background: #f7faff;
+}
+
+.management-action-resolution-context > i {
+  color: #2563eb;
+  font-size: 1.15rem;
+}
+
+.management-action-resolution-context strong,
+.management-action-resolution-context small {
+  display: block;
+}
+
+.management-action-resolution-context small {
+  margin-top: 0.18rem;
+  color: #667085;
+}
+
+.executive-action-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 0.25rem;
+  padding: 0.75rem 0 0.25rem;
+}
+
+.executive-action-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.executive-action-filter {
+  min-height: 2rem;
+  padding: 0.35rem 0.65rem;
+  color: #667085;
+  border: 1px solid #dfe5ef;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.executive-action-filter:hover,
+.executive-action-filter:focus-visible,
+.executive-action-filter.active {
+  color: #175cd3;
+  border-color: #bdcff5;
+  background: #eff5ff;
+  outline: none;
+}
+
+.executive-action-summary {
+  color: #667085;
+  font-size: 0.68rem;
+}
+
+.executive-action-card {
+  display: grid;
+  grid-template-columns: 2.35rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  width: 100%;
+  align-items: start;
+  padding: 0.85rem 0.25rem;
+  border-radius: 0.65rem;
+}
+
+.executive-action-card:hover {
+  background: #f8fafc;
+}
+
+.executive-action-card-icon {
+  display: grid;
+  width: 2.35rem;
+  height: 2.35rem;
+  place-items: center;
+  border: 1px solid #dbe7ff;
+  border-radius: 0.65rem;
+  color: #2563eb;
+  background: #eff5ff;
+}
+
+.executive-action-card-main {
+  min-width: 0;
+}
+
+.executive-action-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.executive-action-card-heading strong {
+  line-height: 1.35;
+}
+
+.executive-action-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.executive-action-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.65rem;
+  padding: 0.25rem 0.48rem;
+  color: #667085;
+  border: 1px solid #e1e6ef;
+  border-radius: 0.48rem;
+  background: #fff;
+  font-size: 0.66rem;
+}
+
+.executive-action-meta span.overdue {
+  color: #b42318;
+  border-color: #fecdca;
+  background: #fef3f2;
+}
+
+@media (max-width: 1199.98px) {
+  .executive-action-card {
+    grid-template-columns: 2.35rem minmax(0, 1fr);
+  }
+
+  .executive-action-controls {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .executive-action-card {
+    grid-template-columns: 1fr;
+  }
+
+  .executive-action-card-icon {
+    display: none;
+  }
+
+  .executive-action-controls {
+    grid-column: 1;
+  }
 }
 
 .metric-tile,
@@ -4398,6 +4718,27 @@ button.knowledge-source-metric:focus-visible {
 }
 
 @media (max-width: 991.98px) {
+  #record-modal.opportunity-analysis-modal .modal-dialog {
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
+    height: calc(100dvh - 1rem);
+    margin: 0.5rem;
+  }
+
+  #record-modal.opportunity-analysis-modal .modal-content {
+    height: calc(100dvh - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+
+  #record-modal.opportunity-analysis-modal .modal-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+
+  #record-modal.opportunity-analysis-modal .opportunity-scenario-columns {
+    grid-template-columns: 1fr;
+  }
+
   .aggregation-grain-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -6224,6 +6565,157 @@ button.lineage-node:hover,
 #record-modal.real-estate-record-modal .modal-body {
   flex: 1 1 auto;
   overflow-y: auto;
+}
+
+@media (min-width: 992px) {
+  #record-modal.opportunity-analysis-modal .modal-dialog {
+    width: min(1320px, calc(100vw - 3rem));
+    max-width: none;
+  }
+
+  #record-modal.opportunity-analysis-modal .modal-content {
+    height: min(92vh, 940px);
+    max-height: min(92vh, 940px);
+  }
+
+  #record-modal.opportunity-analysis-modal .modal-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+
+  #record-modal.opportunity-analysis-modal .opportunity-analysis-details {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-analysis-summary {
+  padding: 1rem;
+  border: 1px solid #e3e9f3;
+  border-radius: 0.85rem;
+  background: #fff;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-analysis-details .detail-item {
+  min-height: 5.25rem;
+  background: #f8fafc;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-analysis-tabs {
+  position: sticky;
+  top: -1rem;
+  z-index: 3;
+  padding: 0.55rem;
+  border: 1px solid #e3e9f3;
+  border-radius: 0.85rem;
+  background: rgba(248, 250, 252, 0.96);
+  backdrop-filter: blur(10px);
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card {
+  border-radius: 0.85rem;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.035);
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-primary {
+  border-color: #cbdcf8;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-danger {
+  border-color: #f0c7c4;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-success {
+  border-color: #b8e3cb;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-title {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-title > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-title strong {
+  text-transform: capitalize;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-title span:not(.opportunity-scenario-icon) {
+  color: #667085;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-icon {
+  display: grid;
+  width: 2.35rem;
+  height: 2.35rem;
+  place-items: center;
+  border-radius: 0.65rem;
+  font-size: 1rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-primary .opportunity-scenario-icon {
+  color: #175cd3;
+  background: #eff5ff;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-danger .opportunity-scenario-icon {
+  color: #b42318;
+  background: #fef3f2;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-success .opportunity-scenario-icon {
+  color: #067647;
+  background: #ecfdf3;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.85rem;
+  padding: 0.55rem 0.65rem;
+  color: #667085;
+  border-radius: 0.65rem;
+  background: #f6f8fb;
+  font-size: 0.68rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-card-body {
+  padding: 1.1rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+#record-modal.opportunity-analysis-modal .opportunity-scenario-columns > section {
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px solid #edf1f6;
+  border-radius: 0.75rem;
+  background: #fbfcfe;
 }
 
 #record-modal.real-estate-record-modal .data-management-form > .record-nav-tabs {

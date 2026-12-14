@@ -137,6 +137,9 @@
         result: null,
         overview: null,
         knowledgeOverviewPromise: null,
+        executiveActions: [],
+        executiveBriefData: null,
+        managementActionFilter: "all",
         filters: {},
         quickFilters: {},
         users: [],
@@ -193,6 +196,209 @@
           userRoles.length ? document.body.dataset.activeRole : "CEO / Executive"
         )
       };
+      function localDateTimeValue(value) {
+        if (!value) return "";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "";
+        const pad = number => String(number).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      }
+
+      function openManagementActionModal(mode, kindOrAction = null) {
+        const modalElement = $("management-action-modal");
+        const editFields = $("management-action-edit-fields");
+        const resolutionFields = $("management-action-resolution-fields");
+        const submit = $("management-action-submit");
+        const actionId = $("management-action-id");
+        const titleInput = $("management-action-title");
+        const descriptionInput = $("management-action-description");
+        const ownerInput = $("management-action-owner");
+        const ownerUnitInput = $("management-action-owner-unit");
+        const priorityInput = $("management-action-priority");
+        const dueInput = $("management-action-due");
+        const resolutionInput = $("management-action-resolution");
+        const sourceKindInput = $("management-action-source-kind");
+        const action = typeof kindOrAction === "string"
+          ? null
+          : kindOrAction;
+
+        $("management-action-mode").value = mode;
+        actionId.value = action?.id || "";
+        resolutionInput.value = action?.resolution || "";
+        resolutionInput.required = mode === "resolved";
+        editFields.classList.toggle("d-none", mode === "resolved" || mode === "cancelled");
+        resolutionFields.classList.toggle("d-none", mode === "create" || mode === "edit");
+        sourceKindInput.value = action?.source_kind || (typeof kindOrAction === "string" ? kindOrAction : "executive-brief");
+
+        if (mode === "create") {
+          const isRisk = kindOrAction === "risk";
+          titleInput.value = isRisk
+            ? (state.language === "vi"
+              ? "Rà soát rủi ro chính từ bản tin điều hành"
+              : "Review key executive-brief risks")
+            : (state.language === "vi"
+              ? "Xử lý các quyết định cần đưa ra"
+              : "Resolve decisions required by the executive brief");
+          descriptionInput.value = isRisk ? t("keyRisks") : t("decisionsRequired");
+          ownerInput.value = state.userSubject;
+          ownerUnitInput.value = "Executive Office";
+          priorityInput.value = isRisk ? "high" : "medium";
+          dueInput.value = "";
+          $("management-action-modal-eyebrow").textContent = t("executiveBrief");
+          $("management-action-modal-title").textContent = t("createManagementAction");
+          submit.innerHTML = render("button-content", {
+            icon: "bi-plus-lg",
+            label: t("createManagementAction"),
+          });
+        } else if (mode === "edit" && action) {
+          titleInput.value = action.title || "";
+          descriptionInput.value = action.description || "";
+          ownerInput.value = action.owner_subject || "";
+          ownerUnitInput.value = action.owner_unit || "";
+          priorityInput.value = action.priority || "medium";
+          dueInput.value = localDateTimeValue(action.due_at);
+          $("management-action-modal-eyebrow").textContent = t("actions");
+          $("management-action-modal-title").textContent = t("editManagementAction");
+          submit.innerHTML = render("button-content", {
+            icon: "bi-check2",
+            label: t("managementActionSaved"),
+          });
+        } else if (mode === "resolved" || mode === "cancelled") {
+          $("management-action-modal-eyebrow").textContent = mode === "resolved"
+            ? t("resolveAction")
+            : t("cancelAction");
+          $("management-action-modal-title").textContent = mode === "resolved"
+            ? t("resolveManagementAction")
+            : t("cancelManagementAction");
+          $("management-action-resolution-title").textContent = action?.title || "";
+          $("management-action-resolution-copy").textContent = mode === "resolved"
+            ? t("resolutionSummary")
+            : t("cancelManagementAction");
+          submit.className = mode === "resolved"
+            ? "btn btn-success"
+            : "btn btn-outline-danger";
+          submit.innerHTML = render("button-content", {
+            icon: mode === "resolved" ? "bi-check2" : "bi-x-lg",
+            label: mode === "resolved" ? t("resolveAction") : t("cancelAction"),
+          });
+        }
+
+        if (mode === "create" || mode === "edit") {
+          submit.className = "btn btn-primary";
+        }
+        bootstrap.Modal.getOrCreateInstance(modalElement).show();
+        window.requestAnimationFrame(() => {
+          if (mode === "resolved" || mode === "cancelled") resolutionInput.focus();
+          else titleInput.focus();
+        });
+      }
+
+      async function submitManagementAction(event) {
+        event.preventDefault();
+        const mode = $("management-action-mode").value;
+        const actionId = $("management-action-id").value;
+        const resolutionInput = $("management-action-resolution");
+        const submit = $("management-action-submit");
+        submit.disabled = true;
+        try {
+          if (mode === "create") {
+            const dueValue = $("management-action-due").value;
+            await api(`${apiBase}/executive/management-actions`, {
+              method: "POST",
+              body: JSON.stringify({
+                title: $("management-action-title").value.trim(),
+                description: $("management-action-description").value.trim() || null,
+                owner_subject: $("management-action-owner").value.trim() || null,
+                owner_unit: $("management-action-owner-unit").value.trim() || null,
+                priority: $("management-action-priority").value,
+                due_at: dueValue ? new Date(dueValue).toISOString() : null,
+                source_ref: {
+                  kind: $("management-action-source-kind").value,
+                  source: "executive-brief",
+                },
+              }),
+            });
+            toast(t("actionCreated"));
+          } else if (mode === "edit") {
+            const dueValue = $("management-action-due").value;
+            const action = state.executiveActions.find(item => item.id === actionId);
+            await api(
+              `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
+              {
+                method: "PATCH",
+                body: JSON.stringify({
+                  status: action?.status || "open",
+                  title: $("management-action-title").value.trim(),
+                  description: $("management-action-description").value.trim() || null,
+                  owner_subject: $("management-action-owner").value.trim() || null,
+                  owner_unit: $("management-action-owner-unit").value.trim() || null,
+                  priority: $("management-action-priority").value,
+                  due_at: dueValue ? new Date(dueValue).toISOString() : null,
+                }),
+              }
+            );
+            toast(t("managementActionSaved"));
+          } else {
+            const resolution = resolutionInput.value.trim();
+            if (mode === "resolved" && !resolution) {
+              resolutionInput.focus();
+              return;
+            }
+            await api(
+              `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
+              {
+                method: "PATCH",
+                body: JSON.stringify({
+                  status: mode,
+                  resolution: resolution || null,
+                }),
+              }
+            );
+            toast(
+              mode === "resolved"
+                ? t("actionResolved")
+                : t("actionCancelled")
+            );
+          }
+          bootstrap.Modal.getOrCreateInstance($("management-action-modal")).hide();
+          await loadExecutiveWorkspace();
+        } catch (error) {
+          toast(error.message, "danger");
+        } finally {
+          submit.disabled = false;
+        }
+      }
+
+      async function changeManagementActionStatus(actionId, status) {
+        if (status === "resolved" || status === "cancelled") {
+          const action = state.executiveActions.find(item => item.id === actionId);
+          openManagementActionModal(status, action);
+          return;
+        }
+        try {
+          await api(
+            `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({status}),
+            }
+          );
+          toast(status === "in_progress" ? t("actionStarted") : t("managementActionSaved"));
+          await loadExecutiveWorkspace();
+        } catch (error) {
+          toast(error.message, "danger");
+        }
+      }
+
+      function setManagementActionFilter(filter) {
+        state.managementActionFilter = filter;
+        if (state.executiveBriefData) {
+          const content = $("executive-content");
+          content.innerHTML = renderExecutiveBrief(state.executiveBriefData);
+          bindExecutiveBriefActions(content);
+        }
+      }
+
       let listController;
       let customerProfilesController;
       let importContext = null;
@@ -346,6 +552,33 @@
             "d-none",
             !canAccessView(view)
           );
+        });
+        LeoAdminDom.all("[data-sidebar-nav-group]").forEach(group => {
+          const menuItems = LeoAdminDom.all(
+            "[data-view-link], [data-view], [data-go-view]",
+            group
+          );
+          const hasVisibleItem = menuItems.some(
+            item => !item.classList.contains("d-none")
+          );
+          group.classList.toggle("d-none", !hasVisibleItem);
+          const label = group.previousElementSibling;
+          if (label?.hasAttribute("data-sidebar-label")) {
+            label.classList.toggle("d-none", !hasVisibleItem);
+          }
+        });
+        LeoAdminDom.all("[data-nav-toggle][aria-controls]").forEach(toggle => {
+          const children = LeoAdminDom.byId(toggle.getAttribute("aria-controls"));
+          if (!children) return;
+          const visibleItems = LeoAdminDom.all(
+            "[data-view-link], [data-view], [data-go-view]",
+            children
+          ).filter(item => !item.classList.contains("d-none"));
+          toggle.classList.toggle("d-none", visibleItems.length === 0);
+          if (visibleItems.length === 0) {
+            children.classList.add("is-collapsed");
+            toggle.setAttribute("aria-expanded", "false");
+          }
         });
         LeoAdminDom.all("[data-current-user-role]").forEach(element => {
           element.textContent = state.role;
@@ -1186,21 +1419,24 @@
       function chip(value, tone) {
         const icon = statusIcon(value);
         return render("status-chip", {
-          tone: tone || "text-bg-light",
+          tone: tone || statusTone(value),
           icon,
           label: humanize(value),
         });
       }
       function statusIcon(value) {
         if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "bi-check-circle-fill";
-        if (["pending","pending_review","processing","queued","screening","under_review","hold"].includes(value)) return "bi-hourglass-split";
-        if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "bi-exclamation-circle-fill";
+        if (["pending","pending_review","processing","queued","screening","under_review","hold","needs_input","partially_verified","stale"].includes(value)) return "bi-hourglass-split";
+        if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "bi-x-circle-fill";
+        if (["ready_for_review","review","new"].includes(value)) return "bi-eye";
+        if (["converted","won"].includes(value)) return "bi-trophy-fill";
         return "bi-circle";
       }
       function statusTone(value) {
         if (["approved","active","completed","verified","fresh","selling"].includes(value)) return "green";
-        if (["pending","pending_review","processing","queued","screening","under_review","hold"].includes(value)) return "amber";
+        if (["pending","pending_review","processing","queued","screening","under_review","hold","needs_input","partially_verified","stale"].includes(value)) return "amber";
         if (["rejected","failed","conflicting","withdrawn","expired"].includes(value)) return "red";
+        if (["ready_for_review","review","converted","won"].includes(value)) return "blue";
         return "blue";
       }
 
@@ -2736,6 +2972,7 @@
         const view = state.view;
         const config = managementConfig[view];
         if (!config || !canManageCurrentView()) return;
+        $("record-modal").classList.remove("opportunity-analysis-modal");
         $("record-modal").classList.toggle(
           "real-estate-record-modal",
           ["projects", "units"].includes(view)
@@ -4151,18 +4388,67 @@
         }
         const brief = data.brief;
         const content = brief.content || {};
+        state.executiveBriefData = data;
+        state.executiveActions = data.actions || [];
+        const canManageActions =
+          effectivePermissions()["executive-brief"]?.manage === true;
+        const filteredActions = state.executiveActions.filter(action => {
+          if (state.managementActionFilter === "all") return true;
+          if (state.managementActionFilter === "open") {
+            return ["open", "assigned"].includes(action.status);
+          }
+          return action.status === state.managementActionFilter;
+        });
+        const filterLabels = {
+          all: t("actionFilterAll"),
+          open: t("actionFilterOpen"),
+          in_progress: t("actionFilterInProgress"),
+          resolved: t("actionFilterResolved"),
+          cancelled: t("actionFilterCancelled"),
+          blocked: t("actionFilterBlocked"),
+        };
+        const filterStatuses = ["all", "open", "in_progress", "blocked", "resolved", "cancelled"];
+        const actionToolbar = render("executive-action-toolbar", {
+          label: t("managementActions"),
+          filteredCount: compactNumber(filteredActions.length),
+          totalCount: compactNumber(state.executiveActions.length),
+          filters: filterStatuses.map(filter => ({
+            value: filter,
+            label: filterLabels[filter],
+            active: state.managementActionFilter === filter,
+          })),
+        });
         const actionRows = render("executive-actions", {
           noActionsLabel: t("noManagementActions"),
-          actions: data.actions.map(action => ({
+          actions: filteredActions.map(action => ({
+            id: action.id,
+            status: action.status,
+            statusOpen: ["open", "assigned"].includes(action.status),
+            statusAssigned: action.status === "assigned",
+            statusInProgress: action.status === "in_progress",
+            statusBlocked: action.status === "blocked",
+            statusResolved: ["resolved", "cancelled"].includes(action.status),
+            canManage: canManageActions,
             title: action.title,
             statusChip: chip(action.status, null),
             description: action.description || "—",
+            resolution: action.resolution || "",
             ownerLabel: t("ownerUnit"),
             owner: action.owner_unit || action.owner_subject,
             priorityLabel: t("priority"),
             priority: humanize(action.priority),
             dueLabel: t("due"),
             due: formatDate(action.due_at),
+            overdue: action.status !== "resolved"
+              && action.status !== "cancelled"
+              && action.due_at
+              && new Date(action.due_at).getTime() < Date.now(),
+            startLabel: t("startAction"),
+            assignLabel: t("assignAction"),
+            blockLabel: t("blockAction"),
+            resolveLabel: t("resolveAction"),
+            cancelLabel: t("cancelAction"),
+            editLabel: t("editAction"),
           })),
         });
         return render("executive-brief", {
@@ -4173,6 +4459,7 @@
           statusChip: chip(brief.status, null),
           headline: content.headline,
           actionsLabel: t("managementActions"),
+          actionToolbar,
           actions: actionRows,
           insightSections: [
             ["materialChanges", "bi-graph-up-arrow", "material"],
@@ -4181,6 +4468,10 @@
           ].map(([titleKey, icon, kind]) => ({
             title: t(titleKey),
             icon,
+            kind,
+            actionable: kind !== "material",
+            actionLabel: kind === "risk" ? t("createRiskAction") : t("createDecisionAction"),
+            canManage: canManageActions,
             content: renderExecutiveInsights(
               titleKey === "materialChanges" ? content.material_changes
                 : titleKey === "keyRisks" ? content.risks
@@ -4265,6 +4556,8 @@
 
       async function openOpportunityAnalysis(opportunityId) {
         try {
+          $("record-modal").classList.remove("real-estate-record-modal");
+          $("record-modal").classList.add("opportunity-analysis-modal");
           const detail = await api(`${apiBase}/executive/investment-pipeline/${opportunityId}`);
           const opportunity = detail.opportunity;
           $("record-modal-title").textContent = opportunity.name;
@@ -4289,6 +4582,16 @@
             scenarios: detail.scenarios.map(scenario => ({
               code: scenario.scenario_code,
               version: compactNumber(scenario.version),
+              tone: scenario.scenario_code === "downside"
+                ? "danger"
+                : scenario.scenario_code === "upside"
+                  ? "success"
+                  : "primary",
+              scenarioIcon: scenario.scenario_code === "downside"
+                ? "bi-arrow-down-circle"
+                : scenario.scenario_code === "upside"
+                  ? "bi-arrow-up-circle"
+                  : "bi-bullseye",
               statusChip: chip(scenario.status),
               calculationLabel: t("calculationVersion"),
               calculationVersion: scenario.calculation_version,
@@ -4787,6 +5090,32 @@
         return `${formatDecimal(value)}${metric.unit && metric.unit !== "count" ? ` ${metric.unit}` : ""}`;
       }
 
+      function bindExecutiveBriefActions(content) {
+        LeoAdminDom.all("[data-create-management-action]", content).forEach(button => {
+          button.addEventListener("click", () => openManagementActionModal(
+            "create",
+            button.dataset.createManagementAction
+          ));
+        });
+        LeoAdminDom.all("[data-management-action-edit]", content).forEach(button => {
+          button.addEventListener("click", () => {
+            const action = state.executiveActions.find(item => item.id === button.dataset.managementActionEdit);
+            if (action) openManagementActionModal("edit", action);
+          });
+        });
+        LeoAdminDom.all("[data-management-action-status]", content).forEach(button => {
+          button.addEventListener("click", () => changeManagementActionStatus(
+            button.dataset.actionId,
+            button.dataset.managementActionStatus
+          ));
+        });
+        LeoAdminDom.all("[data-management-action-filter]", content).forEach(button => {
+          button.addEventListener("click", () => setManagementActionFilter(
+            button.dataset.managementActionFilter
+          ));
+        });
+      }
+
       async function loadExecutiveWorkspace() {
         const config = executiveConfig[state.view];
         if (!config) return;
@@ -4797,7 +5126,10 @@
           const data = await api(`${apiBase}${config.endpoint}`);
           if (state.view === "project-performance") state.projectPerformance = data;
           const content = $("executive-content");
-          if (state.view === "executive-brief") content.innerHTML = renderExecutiveBrief(data);
+          if (state.view === "executive-brief") {
+            content.innerHTML = renderExecutiveBrief(data);
+            bindExecutiveBriefActions(content);
+          }
           if (state.view === "investment-pipeline") {
             content.innerHTML = renderInvestmentPipeline(data);
             LeoAdminDom.all("[data-opportunity-id]", content).forEach(button => {
@@ -5621,6 +5953,7 @@
 
       async function openRecord(record) {
         const config = moduleConfig[state.view];
+        $("record-modal").classList.remove("opportunity-analysis-modal");
         $("record-modal").classList.toggle(
           "real-estate-record-modal",
           ["projects", "units"].includes(state.view)
@@ -5965,6 +6298,7 @@
       }
 
       const on = (selector, eventName, handler) => jQuery(selector).on(eventName, handler);
+      on("#management-action-form", "submit", submitManagementAction);
       const resizeEnterpriseChatInput = () => {
         const input = $("enterprise-chat-input");
         if (!input) return;

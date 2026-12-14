@@ -2939,6 +2939,8 @@ class TenantKnowledgeRepository:
                     management_actions.c.priority,
                     management_actions.c.status,
                     management_actions.c.due_at,
+                    management_actions.c.resolved_at,
+                    management_actions.c.resolution,
                     management_actions.c.created_at,
                     management_actions.c.updated_at,
                 )
@@ -2959,6 +2961,176 @@ class TenantKnowledgeRepository:
             action_result = await unit.session.execute(action_query)
             actions = [dict(row) for row in action_result.mappings()]
         return (dict(brief) if brief else None, actions)
+
+    async def create_management_action(
+        self,
+        tenant_id: str,
+        *,
+        subject: str,
+        title: str,
+        description: str | None,
+        owner_subject: str,
+        owner_unit: str | None,
+        priority: str,
+        due_at: datetime | None,
+        source_ref: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            action_id = uuid7()
+            brief_result = await unit.session.execute(
+                select(executive_briefs.c.id)
+                .where(executive_briefs.c.tenant_id == tenant_id)
+                .order_by(
+                    executive_briefs.c.brief_date.desc(),
+                    executive_briefs.c.version.desc(),
+                )
+                .limit(1)
+            )
+            brief_id = brief_result.scalar_one_or_none()
+            result = await unit.session.execute(
+                insert(management_actions).values(
+                    id=action_id,
+                    tenant_id=tenant_id,
+                    brief_id=brief_id,
+                    title=title,
+                    description=description,
+                    owner_subject=owner_subject,
+                    owner_unit=owner_unit,
+                    priority=priority,
+                    status="open",
+                    due_at=due_at,
+                    source_ref=dict(source_ref),
+                    created_by=subject,
+                ).returning(
+                    management_actions.c.id,
+                    management_actions.c.brief_id,
+                    management_actions.c.title,
+                    management_actions.c.description,
+                    management_actions.c.owner_subject,
+                    management_actions.c.owner_unit,
+                    management_actions.c.priority,
+                    management_actions.c.status,
+                    management_actions.c.due_at,
+                    management_actions.c.created_at,
+                    management_actions.c.updated_at,
+                )
+            )
+            row = result.mappings().one()
+            await unit.append_audit_event(
+                subject=subject,
+                action="management_action.created",
+                entity_type="management_actions",
+                entity_id=action_id,
+                detail={"title": title, "priority": priority, "status": "open"},
+            )
+            return dict(row)
+
+    async def update_management_action(
+        self,
+        tenant_id: str,
+        *,
+        action_id: UUID,
+        subject: str,
+        status: str,
+        resolution: str | None,
+        field_updates: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        async with self.transaction(tenant_id) as unit:
+            existing_result = await unit.session.execute(
+                select(
+                    management_actions.c.id,
+                    management_actions.c.status,
+                    management_actions.c.title,
+                ).where(
+                    management_actions.c.tenant_id == tenant_id,
+                    management_actions.c.id == action_id,
+                )
+            )
+            existing = existing_result.mappings().one_or_none()
+            if existing is None:
+                raise TenantKnowledgeNotFoundError("Management action not found.")
+
+            allowed_transitions = {
+                "open": {"assigned", "in_progress", "blocked", "resolved", "cancelled"},
+                "assigned": {"in_progress", "blocked", "resolved", "cancelled"},
+                "in_progress": {"blocked", "resolved", "cancelled"},
+                "blocked": {"assigned", "in_progress", "resolved", "cancelled"},
+                "resolved": set(),
+                "cancelled": set(),
+            }
+            current_status = str(existing["status"])
+            if status != current_status and status not in allowed_transitions.get(
+                current_status,
+                set(),
+            ):
+                raise TenantKnowledgeConflictError(
+                    f"Cannot transition management action from {current_status} to {status}."
+                )
+
+            values: dict[str, Any] = {
+                "status": status,
+                "updated_at": func.now(),
+            }
+            if field_updates:
+                for field_name, value in field_updates.items():
+                    if field_name in {
+                        "title",
+                        "description",
+                        "owner_subject",
+                        "owner_unit",
+                        "priority",
+                        "due_at",
+                    }:
+                        values[field_name] = value
+            if status == "resolved":
+                if status != current_status:
+                    values["resolved_at"] = func.now()
+                if resolution is not None:
+                    values["resolution"] = resolution
+            elif status == "cancelled":
+                if status != current_status:
+                    values["resolved_at"] = func.now()
+                if resolution is not None:
+                    values["resolution"] = resolution
+            else:
+                values["resolved_at"] = None
+                values["resolution"] = None
+
+            result = await unit.session.execute(
+                update(management_actions)
+                .where(
+                    management_actions.c.tenant_id == tenant_id,
+                    management_actions.c.id == action_id,
+                )
+                .values(**values)
+                .returning(
+                    management_actions.c.id,
+                    management_actions.c.title,
+                    management_actions.c.description,
+                    management_actions.c.owner_subject,
+                    management_actions.c.owner_unit,
+                    management_actions.c.priority,
+                    management_actions.c.status,
+                    management_actions.c.due_at,
+                    management_actions.c.resolved_at,
+                    management_actions.c.resolution,
+                    management_actions.c.created_at,
+                    management_actions.c.updated_at,
+                )
+            )
+            row = result.mappings().one()
+            await unit.append_audit_event(
+                subject=subject,
+                action="management_action.status_changed",
+                entity_type="management_actions",
+                entity_id=action_id,
+                detail={
+                    "title": existing["title"],
+                    "before_status": existing["status"],
+                    "after_status": status,
+                },
+            )
+            return dict(row)
 
     async def investment_pipeline(
         self, tenant_id: str

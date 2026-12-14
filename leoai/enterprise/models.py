@@ -793,6 +793,67 @@ class ExecutiveBriefWorkspace(BaseModel):
     actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class ManagementActionCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    description: str | None = Field(default=None, max_length=4000)
+    owner_subject: str | None = Field(default=None, max_length=255)
+    owner_unit: str | None = Field(default=None, max_length=100)
+    priority: Literal["low", "medium", "high", "critical"] = "medium"
+    due_at: datetime | None = None
+    source_ref: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("title")
+    @classmethod
+    def clean_management_action_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Action title cannot be blank.")
+        return cleaned
+
+    @field_validator("owner_subject", "owner_unit")
+    @classmethod
+    def clean_optional_management_action_owner(
+        cls,
+        value: str | None,
+    ) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class ManagementActionUpdateRequest(BaseModel):
+    status: Literal["open", "assigned", "in_progress", "blocked", "resolved", "cancelled"]
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    description: str | None = Field(default=None, max_length=4000)
+    owner_subject: str | None = Field(default=None, max_length=255)
+    owner_unit: str | None = Field(default=None, max_length=100)
+    priority: Literal["low", "medium", "high", "critical"] | None = None
+    due_at: datetime | None = None
+    resolution: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("title")
+    @classmethod
+    def clean_management_action_update_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Action title cannot be blank.")
+        return cleaned
+
+    @field_validator("owner_subject", "owner_unit")
+    @classmethod
+    def clean_management_action_update_owner(
+        cls,
+        value: str | None,
+    ) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
 class InvestmentPipelineWorkspace(BaseModel):
     tenant_id: str
     as_of: datetime
