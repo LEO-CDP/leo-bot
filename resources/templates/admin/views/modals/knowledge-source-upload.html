@@ -181,7 +181,23 @@
             </div>
             <div class="col-lg-3">
               <label class="form-label" for="knowledge-source-upload-owner"><i class="bi bi-people me-1" aria-hidden="true"></i><span data-i18n="ownerUnit">Owner team</span></label>
-              <input id="knowledge-source-upload-owner" class="form-control" name="owner_unit" maxlength="200">
+              <select id="knowledge-source-upload-owner" class="form-select responsible-team-select"
+                name="owner_unit" aria-label="Responsible team">
+                <option value="" data-i18n="notSet">Select responsible team</option>
+                <option value="CEO / Executive" data-i18n="ownerTeamExecutive">CEO / Executive</option>
+                <option value="Business Director" data-i18n="ownerTeamBusinessDirector">Business Director</option>
+                <option value="Sales" data-i18n="ownerTeamSales">Sales</option>
+                <option value="Finance" data-i18n="ownerTeamFinance">Finance</option>
+                <option value="Legal &amp; Compliance" data-i18n="ownerTeamLegal">Legal &amp; Compliance</option>
+                <option value="IT &amp; Security" data-i18n="ownerTeamIT">IT &amp; Security</option>
+                <option value="Khối Kinh doanh" data-i18n="ownerTeamSalesVN">Khối Kinh doanh</option>
+                <option value="Khối Tài chính" data-i18n="ownerTeamFinanceVN">Khối Tài chính</option>
+                <option value="Pháp chế" data-i18n="ownerTeamLegalVN">Pháp chế</option>
+                <option value="Pháp chế &amp; Tuân thủ" data-i18n="ownerTeamLegalComplianceVN">Pháp chế &amp; Tuân thủ</option>
+                <option value="Executive Office" data-i18n="ownerTeamExecutiveOffice">Executive Office</option>
+                <option value="Project Management" data-i18n="ownerTeamProjectManagement">Project Management</option>
+                <option value="Operations" data-i18n="ownerTeamOperations">Operations</option>
+              </select>
             </div>
             <div class="col-lg-4">
               <label class="form-label" for="knowledge-source-upload-slug" data-i18n="publicSlug">Public link slug</label>

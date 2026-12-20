@@ -462,6 +462,45 @@ def test_development_login_creates_role_bound_session(monkeypatch):
     )
 
 
+def test_dashboard_user_options_are_available_to_authenticated_sales(monkeypatch):
+    app = FastAPI()
+    app.include_router(admin.router)
+    app.dependency_overrides[admin.require_authenticated_admin] = lambda: {
+        "tenant_id": "enterprise_demo",
+        "subject": "local:2",
+        "roles": ["leo-admin", "Sales"],
+        "user": {"preferred_username": "sales"},
+    }
+    monkeypatch.setattr(
+        admin.dashboard_user_service,
+        "list_users",
+        lambda tenant_id: [
+            {
+                "id": 2,
+                "subject": "local:2",
+                "display_name": "Sales Owner",
+                "email": "sales-owner@example.test",
+                "username": "sales-owner",
+                "role": "Sales",
+                "is_active": True,
+            }
+        ],
+    )
+
+    response = TestClient(app).get("/api/v1/dashboard-user-options")
+
+    assert response.status_code == 200
+    assert response.json() == [{
+        "id": 2,
+        "subject": "local:2",
+        "display_name": "Sales Owner",
+        "email": "sales-owner@example.test",
+        "username": "sales-owner",
+        "role": "Sales",
+        "is_active": True,
+    }]
+
+
 def test_dashboard_user_management_requires_ceo(monkeypatch):
     app = FastAPI()
     app.include_router(admin.router)

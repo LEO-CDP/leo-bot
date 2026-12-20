@@ -256,7 +256,7 @@
             ["land_area_m2", "landArea", "number"],
             ["asking_price", "askingPrice", "number"],
             ["currency", "currency", "text", true, "VND"],
-            ["owner_subject", "owner", "text", true],
+            ["owner_subject", "owner", "user-select", true],
             ["owner_unit", "ownerUnit", "select", true, "Business Director", this.roleOrder],
             ["status", "status", "select", true, "new", ["new", "screening", "needs_input", "ready_for_review", "rejected", "approved", "converted", "archived"]],
             ["verification_status", "verification", "select", true, "unverified", ["unverified", "partially_verified", "verified", "conflicting", "stale"]],

@@ -1,67 +1,6 @@
 (() => {
       "use strict";
 
-      function refreshSidebarTooltipElements(translateText, sidebarCompact = false) {
-        jQuery(
-          ".sidebar .brand-link, .sidebar .sidebar-close, " +
-          ".sidebar .sidebar-collapse, .sidebar .workspace-nav a, " +
-          ".sidebar .workspace-nav-group"
-        ).each(function () {
-          this.setAttribute("data-bs-toggle", "tooltip");
-          this.setAttribute("data-bs-placement", "right");
-        });
-        initializeSidebarTooltips(translateText, sidebarCompact);
-      }
-
-      function initializeSidebarTooltips(translateText, sidebarCompact = false) {
-        if (
-          typeof bootstrap === "undefined"
-          || !bootstrap.Tooltip
-        ) {
-          return;
-        }
-        jQuery(
-          '.sidebar [data-bs-toggle="tooltip"]'
-        ).each(function () {
-          const element = this;
-          const tooltipKey =
-            element.dataset.tooltipI18n
-            || (
-              element.id === "sidebar-collapse"
-                ? (sidebarCompact ? "expandSidebar" : "collapseSidebar")
-                : null
-            );
-          const tooltipLabel = tooltipKey && typeof translateText === "function"
-            ? translateText(tooltipKey)
-            : "";
-          const label =
-            tooltipLabel
-            || element.querySelector("[data-i18n]")?.textContent.trim()
-            || element.getAttribute("aria-label")
-            || element.getAttribute("data-bs-title")
-            || "";
-          if (label) element.setAttribute("data-bs-title", label);
-          element.removeAttribute("title");
-          const existing = bootstrap.Tooltip.getInstance(element);
-          if (existing) {
-            if (label) existing.setContent({".tooltip-inner": label});
-            return;
-          }
-          new bootstrap.Tooltip(element, {
-            placement: "right",
-            trigger: "hover focus",
-            delay: {
-              show: 300,
-              hide: 100
-            },
-            offset: [0, 10],
-            container: "body",
-            customClass: "sidebar-tooltip",
-            fallbackPlacements: ["right", "bottom", "top"]
-          });
-        });
-      }
-
       class DashboardApplication {
         start() {
       const LANGUAGE_STORAGE_KEY = "leobot_ui_language";
@@ -204,203 +143,21 @@
         return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
       }
 
-      function openManagementActionModal(mode, kindOrAction = null) {
-        const modalElement = $("management-action-modal");
-        const editFields = $("management-action-edit-fields");
-        const resolutionFields = $("management-action-resolution-fields");
-        const submit = $("management-action-submit");
-        const actionId = $("management-action-id");
-        const titleInput = $("management-action-title");
-        const descriptionInput = $("management-action-description");
-        const ownerInput = $("management-action-owner");
-        const ownerUnitInput = $("management-action-owner-unit");
-        const priorityInput = $("management-action-priority");
-        const dueInput = $("management-action-due");
-        const resolutionInput = $("management-action-resolution");
-        const sourceKindInput = $("management-action-source-kind");
-        const action = typeof kindOrAction === "string"
-          ? null
-          : kindOrAction;
-
-        $("management-action-mode").value = mode;
-        actionId.value = action?.id || "";
-        resolutionInput.value = action?.resolution || "";
-        resolutionInput.required = mode === "resolved";
-        editFields.classList.toggle("d-none", mode === "resolved" || mode === "cancelled");
-        resolutionFields.classList.toggle("d-none", mode === "create" || mode === "edit");
-        sourceKindInput.value = action?.source_kind || (typeof kindOrAction === "string" ? kindOrAction : "executive-brief");
-
-        if (mode === "create") {
-          const isRisk = kindOrAction === "risk";
-          titleInput.value = isRisk
-            ? (state.language === "vi"
-              ? "Rà soát rủi ro chính từ bản tin điều hành"
-              : "Review key executive-brief risks")
-            : (state.language === "vi"
-              ? "Xử lý các quyết định cần đưa ra"
-              : "Resolve decisions required by the executive brief");
-          descriptionInput.value = isRisk ? t("keyRisks") : t("decisionsRequired");
-          ownerInput.value = state.userSubject;
-          ownerUnitInput.value = "Executive Office";
-          priorityInput.value = isRisk ? "high" : "medium";
-          dueInput.value = "";
-          $("management-action-modal-eyebrow").textContent = t("executiveBrief");
-          $("management-action-modal-title").textContent = t("createManagementAction");
-          submit.innerHTML = render("button-content", {
-            icon: "bi-plus-lg",
-            label: t("createManagementAction"),
-          });
-        } else if (mode === "edit" && action) {
-          titleInput.value = action.title || "";
-          descriptionInput.value = action.description || "";
-          ownerInput.value = action.owner_subject || "";
-          ownerUnitInput.value = action.owner_unit || "";
-          priorityInput.value = action.priority || "medium";
-          dueInput.value = localDateTimeValue(action.due_at);
-          $("management-action-modal-eyebrow").textContent = t("actions");
-          $("management-action-modal-title").textContent = t("editManagementAction");
-          submit.innerHTML = render("button-content", {
-            icon: "bi-check2",
-            label: t("managementActionSaved"),
-          });
-        } else if (mode === "resolved" || mode === "cancelled") {
-          $("management-action-modal-eyebrow").textContent = mode === "resolved"
-            ? t("resolveAction")
-            : t("cancelAction");
-          $("management-action-modal-title").textContent = mode === "resolved"
-            ? t("resolveManagementAction")
-            : t("cancelManagementAction");
-          $("management-action-resolution-title").textContent = action?.title || "";
-          $("management-action-resolution-copy").textContent = mode === "resolved"
-            ? t("resolutionSummary")
-            : t("cancelManagementAction");
-          submit.className = mode === "resolved"
-            ? "btn btn-success"
-            : "btn btn-outline-danger";
-          submit.innerHTML = render("button-content", {
-            icon: mode === "resolved" ? "bi-check2" : "bi-x-lg",
-            label: mode === "resolved" ? t("resolveAction") : t("cancelAction"),
-          });
-        }
-
-        if (mode === "create" || mode === "edit") {
-          submit.className = "btn btn-primary";
-        }
-        bootstrap.Modal.getOrCreateInstance(modalElement).show();
-        window.requestAnimationFrame(() => {
-          if (mode === "resolved" || mode === "cancelled") resolutionInput.focus();
-          else titleInput.focus();
-        });
-      }
-
-      async function submitManagementAction(event) {
-        event.preventDefault();
-        const mode = $("management-action-mode").value;
-        const actionId = $("management-action-id").value;
-        const resolutionInput = $("management-action-resolution");
-        const submit = $("management-action-submit");
-        submit.disabled = true;
-        try {
-          if (mode === "create") {
-            const dueValue = $("management-action-due").value;
-            await api(`${apiBase}/executive/management-actions`, {
-              method: "POST",
-              body: JSON.stringify({
-                title: $("management-action-title").value.trim(),
-                description: $("management-action-description").value.trim() || null,
-                owner_subject: $("management-action-owner").value.trim() || null,
-                owner_unit: $("management-action-owner-unit").value.trim() || null,
-                priority: $("management-action-priority").value,
-                due_at: dueValue ? new Date(dueValue).toISOString() : null,
-                source_ref: {
-                  kind: $("management-action-source-kind").value,
-                  source: "executive-brief",
-                },
-              }),
-            });
-            toast(t("actionCreated"));
-          } else if (mode === "edit") {
-            const dueValue = $("management-action-due").value;
-            const action = state.executiveActions.find(item => item.id === actionId);
-            await api(
-              `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
-              {
-                method: "PATCH",
-                body: JSON.stringify({
-                  status: action?.status || "open",
-                  title: $("management-action-title").value.trim(),
-                  description: $("management-action-description").value.trim() || null,
-                  owner_subject: $("management-action-owner").value.trim() || null,
-                  owner_unit: $("management-action-owner-unit").value.trim() || null,
-                  priority: $("management-action-priority").value,
-                  due_at: dueValue ? new Date(dueValue).toISOString() : null,
-                }),
-              }
-            );
-            toast(t("managementActionSaved"));
-          } else {
-            const resolution = resolutionInput.value.trim();
-            if (mode === "resolved" && !resolution) {
-              resolutionInput.focus();
-              return;
-            }
-            await api(
-              `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
-              {
-                method: "PATCH",
-                body: JSON.stringify({
-                  status: mode,
-                  resolution: resolution || null,
-                }),
-              }
-            );
-            toast(
-              mode === "resolved"
-                ? t("actionResolved")
-                : t("actionCancelled")
-            );
-          }
-          bootstrap.Modal.getOrCreateInstance($("management-action-modal")).hide();
-          await loadExecutiveWorkspace();
-        } catch (error) {
-          toast(error.message, "danger");
-        } finally {
-          submit.disabled = false;
-        }
-      }
-
-      async function changeManagementActionStatus(actionId, status) {
-        if (status === "resolved" || status === "cancelled") {
-          const action = state.executiveActions.find(item => item.id === actionId);
-          openManagementActionModal(status, action);
-          return;
-        }
-        try {
-          await api(
-            `${apiBase}/executive/management-actions/${encodeURIComponent(actionId)}`,
-            {
-              method: "PATCH",
-              body: JSON.stringify({status}),
-            }
-          );
-          toast(status === "in_progress" ? t("actionStarted") : t("managementActionSaved"));
-          await loadExecutiveWorkspace();
-        } catch (error) {
-          toast(error.message, "danger");
-        }
-      }
-
-      function setManagementActionFilter(filter) {
-        state.managementActionFilter = filter;
-        if (state.executiveBriefData) {
-          const content = $("executive-content");
-          content.innerHTML = renderExecutiveBrief(state.executiveBriefData);
-          bindExecutiveBriefActions(content);
-        }
-      }
+      const ownership = new window.LeoDashboardOwnership({
+        state,
+        api,
+        translate: t,
+      });
+      const sidebarController = new window.LeoDashboardSidebar({
+        state,
+        dom: window.LeoAdminDom,
+        translate: t,
+        compactStorageKey: SIDEBAR_COMPACT_KEY,
+      });
 
       let listController;
       let customerProfilesController;
+      let managementActions;
       let importContext = null;
       const dashboardConfig = new window.LeoDashboardConfig();
       const {
@@ -531,9 +288,9 @@
           });
         });
         $("dashboard-language").value = state.language;
-        renderConnectionState(navigator.onLine);
-        setSidebarCompact(state.sidebarCompact, false);
-        refreshSidebarTooltipElements(t, state.sidebarCompact);
+        sidebarController.renderConnectionState(navigator.onLine);
+        sidebarController.setCompact(state.sidebarCompact, false);
+        sidebarController.refreshTooltipElements();
       }
       function applyRoleAccess() {
         LeoAdminDom.all("[data-agent-type]").forEach(group => {
@@ -1416,6 +1173,21 @@
         $("app-toast-body").textContent = message;
         bootstrap.Toast.getOrCreateInstance(element, { delay: 4200 }).show();
       }
+      managementActions = new window.LeoDashboardManagementActions({
+        state,
+        dom: window.LeoAdminDom,
+        api,
+        apiBase,
+        translate: t,
+        render,
+        toast,
+        ownership,
+        responsibleTeamLabel,
+        localDateTimeValue,
+        loadExecutiveWorkspace,
+        renderExecutiveBrief,
+        bindExecutiveBriefActions,
+      });
       function chip(value, tone) {
         const icon = statusIcon(value);
         return render("status-chip", {
@@ -1990,6 +1762,41 @@
             ? new Date().toISOString()
             : defaultValue;
         const label = t(labelKey);
+        let control;
+        if (key === "owner_subject" || type === "user-select") {
+            const options = state.users
+              .filter(user => user.is_active !== false)
+              .sort((a, b) => ownership.labelForUser(a).localeCompare(ownership.labelForUser(b)))
+              .map(user => ({
+                value: user.subject,
+                label: ownership.labelForUser(user),
+                selected: ownership.matches(user, current),
+              }));
+            const matched = state.users.find(user =>
+              ownership.matches(user, current)
+            );
+            const legacyValue = current && !matched ? String(current) : "";
+            control = render("form-select", {
+              id,
+              name: key,
+              required,
+              showEmpty: !required,
+              notSetLabel: t("notSet"),
+              legacy: Boolean(legacyValue),
+              legacyValue,
+              legacyLabel: legacyValue
+                ? `${ownership.subjectLabel(legacyValue)} (${t("existingValue")})`
+                : "",
+              options: render("select-options", {options}),
+              className: "owner-user-select",
+            });
+            return render("form-field", {
+              id,
+              label,
+              hint: "",
+              control,
+            });
+        }
         if (type === "boolean") {
           return render("form-boolean-field", {
             id,
@@ -1998,12 +1805,36 @@
             label,
           });
         }
-        let control;
         if (type === "select" || type === "multi-select") {
-          const legacyValues = type === "multi-select" && Array.isArray(current)
+          let legacyValues = type === "multi-select" && Array.isArray(current)
             ? current.map(String).filter(value => !choices.includes(value))
             : [];
-          const availableChoices = [...choices, ...legacyValues];
+          let availableChoices = [...choices, ...legacyValues];
+          if (key === "owner_unit") {
+            const responsibleTeams = [
+              "CEO / Executive",
+              "Business Director",
+              "Sales",
+              "Finance",
+              "Khối Tài chính",
+              "Legal & Compliance",
+              "Pháp chế",
+              "Pháp chế & Tuân thủ",
+              "Khối Kinh doanh",
+              "IT & Security",
+              "Marketing",
+              "Executive Office",
+              "Project Management",
+              "Operations",
+              "Accounting",
+              "HR",
+            ];
+            availableChoices = [...responsibleTeams];
+            if (current && !availableChoices.includes(String(current))) {
+              availableChoices.push(String(current));
+            }
+            legacyValues = [];
+          }
           const hasLegacyValue = type !== "multi-select"
             && current != null
             && current !== ""
@@ -2012,6 +1843,9 @@
             ? current.map(String).includes(choice)
             : String(current ?? "") === choice;
           const optionLabel = choice => {
+            if (key === "owner_unit") {
+              return responsibleTeamLabel(choice);
+            }
             const translationKey = `${key}Option_${choice}`;
             const translated = t(translationKey);
             return translated === translationKey ? humanize(choice) : translated;
@@ -2048,7 +1882,11 @@
             multiple: type === "multi-select",
             hideEmpty: type === "multi-select",
             size: Math.min(choices.length, 5),
-            className: type === "multi-select" ? "record-multi-select" : "",
+            className: type === "multi-select"
+              ? "record-multi-select"
+              : key === "owner_unit"
+                ? "responsible-team-select"
+                : "",
           });
         } else if (type === "relation") {
           control = render("form-select", {
@@ -2993,7 +2831,10 @@
         });
         bootstrap.Modal.getOrCreateInstance($("record-modal")).show();
         try {
-          const relationOptions = await formRelationOptions(view, config.fields);
+          const [relationOptions] = await Promise.all([
+            formRelationOptions(view, config.fields),
+            ownership.ensureUsers(),
+          ]);
           if (view === "legal-entities" && relationOptions.parent_legal_entity_code && record) {
             relationOptions.parent_legal_entity_code =
               relationOptions.parent_legal_entity_code.filter(
@@ -4270,11 +4111,56 @@
         });
       }
 
-      function detailItem(label, value, icon = "bi-info-circle") {
+      function responsibleTeamLabel(value) {
+        if (!value) return t("notSet");
+        const enLabels = {
+          "CEO / Executive": "CEO / Executive",
+          "Business Director": "Business Director",
+          "Sales": "Sales",
+          "Finance": "Finance",
+          "Khối Tài chính": "Finance Team",
+          "Legal & Compliance": "Legal & Compliance",
+          "Pháp chế": "Legal",
+          "Pháp chế & Tuân thủ": "Legal & Compliance",
+          "Khối Kinh doanh": "Sales Team",
+          "IT & Security": "IT & Security",
+          "Marketing": "Marketing",
+          "Executive Office": "Executive Office",
+          "Project Management": "Project Management",
+          "Operations": "Operations",
+          "Accounting": "Accounting",
+          "HR": "Human Resources",
+        };
+        const viLabels = {
+          "CEO / Executive": "Ban điều hành",
+          "Business Director": "Giám đốc kinh doanh",
+          "Sales": "Kinh doanh",
+          "Finance": "Tài chính",
+          "Khối Tài chính": "Khối Tài chính",
+          "Legal & Compliance": "Pháp chế & Tuân thủ",
+          "Pháp chế": "Pháp chế",
+          "Pháp chế & Tuân thủ": "Pháp chế & Tuân thủ",
+          "Khối Kinh doanh": "Khối Kinh doanh",
+          "IT & Security": "Công nghệ & An ninh",
+          "Marketing": "Tiếp thị",
+          "Executive Office": "Văn phòng điều hành",
+          "Project Management": "Quản lý dự án",
+          "Operations": "Vận hành",
+          "Accounting": "Kế toán",
+          "HR": "Nhân sự",
+        };
+        return state.language === "vi"
+          ? (viLabels[value] || value)
+          : (enLabels[value] || value);
+      }
+
+      function detailItem(label, value, icon = "bi-info-circle", responsibleTeam = false, ownerSubject = false) {
         return render("detail-item", {
           icon,
           label,
           value: value ?? "—",
+          responsibleTeam,
+          ownerSubject,
         });
       }
 
@@ -4434,7 +4320,9 @@
             description: action.description || "—",
             resolution: action.resolution || "",
             ownerLabel: t("ownerUnit"),
-            owner: action.owner_unit || action.owner_subject,
+            owner: action.owner_unit
+              ? responsibleTeamLabel(action.owner_unit)
+              : ownership.subjectLabel(action.owner_subject),
             priorityLabel: t("priority"),
             priority: humanize(action.priority),
             dueLabel: t("due"),
@@ -4547,7 +4435,7 @@
             statusChip: chip(opportunity.status),
             verificationChip: chip(opportunity.verification_status),
             askingPrice: formatMoney(opportunity.asking_price, opportunity.currency),
-            ownerUnit: opportunity.owner_unit,
+            ownerUnit: responsibleTeamLabel(opportunity.owner_unit),
             scenarioCount: compactNumber(opportunity.scenario_count),
             reportCount: compactNumber(opportunity.report_count),
           })),
@@ -4569,7 +4457,7 @@
               detailItem(t("askingPrice"), formatMoney(opportunity.asking_price, opportunity.currency), "bi-cash-coin"),
               detailItem(t("landArea"), formatArea(opportunity.land_area_m2), "bi-bounding-box"),
               detailItem(t("legalEntity"), opportunity.legal_entity_code, "bi-buildings"),
-              detailItem(t("ownerUnit"), opportunity.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(opportunity.owner_unit), "bi-people", true),
             ].join(""),
             scenariosLabel: t("scenarios"),
             reportsLabel: t("reports"),
@@ -5092,7 +4980,7 @@
 
       function bindExecutiveBriefActions(content) {
         LeoAdminDom.all("[data-create-management-action]", content).forEach(button => {
-          button.addEventListener("click", () => openManagementActionModal(
+          button.addEventListener("click", () => managementActions.open(
             "create",
             button.dataset.createManagementAction
           ));
@@ -5100,17 +4988,17 @@
         LeoAdminDom.all("[data-management-action-edit]", content).forEach(button => {
           button.addEventListener("click", () => {
             const action = state.executiveActions.find(item => item.id === button.dataset.managementActionEdit);
-            if (action) openManagementActionModal("edit", action);
+            if (action) managementActions.open("edit", action);
           });
         });
         LeoAdminDom.all("[data-management-action-status]", content).forEach(button => {
-          button.addEventListener("click", () => changeManagementActionStatus(
+          button.addEventListener("click", () => managementActions.changeStatus(
             button.dataset.actionId,
             button.dataset.managementActionStatus
           ));
         });
         LeoAdminDom.all("[data-management-action-filter]", content).forEach(button => {
-          button.addEventListener("click", () => setManagementActionFilter(
+          button.addEventListener("click", () => managementActions.setFilter(
             button.dataset.managementActionFilter
           ));
         });
@@ -5123,6 +5011,9 @@
         $("executive-loading").classList.remove("d-none");
         $("executive-content").classList.add("d-none");
         try {
+          if (state.view === "executive-brief") {
+            await ownership.ensureUsers();
+          }
           const data = await api(`${apiBase}${config.endpoint}`);
           if (state.view === "project-performance") state.projectPerformance = data;
           const content = $("executive-content");
@@ -5177,7 +5068,7 @@
           if (active) link.setAttribute("aria-current", "page");
           else link.removeAttribute("aria-current");
         });
-        syncNavigationGroups();
+        sidebarController.syncNavigationGroups();
         const isList = accessAllowed && Boolean(moduleConfig[state.view]);
         const isExecutive = accessAllowed && Boolean(executiveConfig[state.view]);
         const isEnterpriseChat = accessAllowed && state.view === "enterprise-chat";
@@ -5283,7 +5174,7 @@
           $("linked-view-title").textContent = title;
           $("linked-view-description").textContent = t("linkedWorkspaceDescription");
         }
-        setSidebarOpen(false);
+        sidebarController.setOpen(false);
       }
 
       function detailHero(record, icon, title, subtitle, badges = []) {
@@ -5527,9 +5418,14 @@
           fields: [
             [t("askingPrice"), formatMoney(record.asking_price, record.currency || "VND"), "bi-cash-coin"],
             [t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"],
-            [t("ownerUnit"), record.owner_unit, "bi-people"],
+            [t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true],
             [t("verification"), humanize(record.verification_status), "bi-patch-check"],
-          ].map(([label, value, icon]) => ({label, value: value ?? "—", icon})),
+          ].map(([label, value, icon, responsibleTeam]) => ({
+            label,
+            value: value ?? "—",
+            icon,
+            responsibleTeam,
+          })),
           gallery: "",
         }) + detailTabs([
           {
@@ -5538,8 +5434,8 @@
             content: render("detail-grid", {items: [
               detailItem(t("askingPrice"), formatMoney(record.asking_price, record.currency), "bi-cash-coin"),
               detailItem(t("landArea"), formatArea(record.land_area_m2), "bi-bounding-box"),
-              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
-              detailItem(t("owner"), record.owner_subject, "bi-person-badge"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
+              detailItem(t("owner"), ownership.subjectLabel(record.owner_subject), "bi-person-badge", false, true),
               detailItem(t("legalEntity"), record.legal_entity_code, "bi-buildings"),
               detailItem(t("linkedProject"), record.project_id ? t("linked") : "—", "bi-link-45deg"),
             ].join("")})
@@ -5615,7 +5511,7 @@
               detailItem(t("category"), humanize(record.category), "bi-tag"),
               detailItem(t("unitLabel"), record.unit, "bi-rulers"),
               detailItem(t("direction"), direction, "bi-arrow-up-right"),
-              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
               detailItem(t("freshnessSla"), record.freshness_sla_minutes == null
                 ? "—"
                 : `${compactNumber(record.freshness_sla_minutes)} min`, "bi-clock-history"),
@@ -5729,7 +5625,7 @@
               detailItem(t("approval"), humanize(record.approval_status), "bi-patch-check"),
               detailItem(t("visibility"), humanize(record.visibility_scope), "bi-eye"),
               detailItem(t("ingestion"), humanize(record.status), "bi-arrow-repeat"),
-              detailItem(t("ownerUnit"), record.owner_unit, "bi-people"),
+              detailItem(t("ownerUnit"), responsibleTeamLabel(record.owner_unit), "bi-people", true),
               detailItem(t("approvedBy"), record.approved_by, "bi-person-check"),
               detailItem(t("approvedAt"), formatDate(record.approved_at), "bi-calendar-check"),
               detailItem(t("effectiveFrom"), formatDate(record.effective_from), "bi-calendar-event"),
@@ -5793,8 +5689,13 @@
             [approvalIcon, t("approval"), humanize(record.approval_status)],
             [record.status === "active" ? "bi-database-check" : "bi-arrow-repeat", t("ingestion"), humanize(record.status)],
             ["bi-eye", t("visibility"), humanize(record.visibility_scope)],
-            ["bi-people", t("responsibleTeam"), record.owner_unit || "—"],
-          ].map(([icon,label,value]) => ({icon,label,value})),
+            ["bi-people", t("responsibleTeam"), responsibleTeamLabel(record.owner_unit)],
+          ].map(([icon,label,value]) => ({
+            icon,
+            label,
+            value,
+            responsibleTeam: label === t("responsibleTeam"),
+          })),
         }) + detailTabs(tabs);
       }
 
@@ -5959,6 +5860,7 @@
           ["projects", "units"].includes(state.view)
         );
         state.recordEditorMode = "view";
+        await ownership.ensureUsers();
         const renderers = {
           "legal-entities": renderLegalEntityDetail,
           "projects": renderProjectDetail,
@@ -6230,75 +6132,8 @@
         });
       }
 
-      function setSidebarOpen(open) {
-        $("sidebar").classList.toggle("show", open);
-        $("sidebar-backdrop").classList.toggle("d-none", !open);
-        $("sidebar-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-        document.body.classList.toggle("sidebar-open", open);
-        if (open) $("sidebar-close").focus();
-      }
-      function setSidebarCompact(compact, persist = true) {
-        state.sidebarCompact = Boolean(compact);
-        document.body.classList.toggle(
-          "sidebar-compact",
-          state.sidebarCompact
-        );
-        const button = $("sidebar-collapse");
-        button.setAttribute(
-          "aria-expanded",
-          state.sidebarCompact ? "false" : "true"
-        );
-        button.setAttribute(
-          "aria-label",
-          t(state.sidebarCompact ? "expandSidebar" : "collapseSidebar")
-        );
-        button.setAttribute(
-          "data-bs-title",
-          t(state.sidebarCompact ? "expandSidebar" : "collapseSidebar")
-        );
-        button.dataset.tooltipI18n =
-          state.sidebarCompact ? "expandSidebar" : "collapseSidebar";
-        LeoAdminDom.one("i", button).className =
-          `bi ${state.sidebarCompact
-            ? "bi-chevron-double-right"
-            : "bi-chevron-double-left"}`;
-        if (persist) {
-          try {
-            window.localStorage.setItem(
-              SIDEBAR_COMPACT_KEY,
-              String(state.sidebarCompact)
-            );
-          } catch (error) {
-            console.warn("Unable to save sidebar preference.", error);
-          }
-        }
-        refreshSidebarTooltipElements(t, state.sidebarCompact);
-      }
-
-      function syncNavigationGroups() {
-        LeoAdminDom.all("[data-nav-toggle]").forEach(button => {
-          const children = LeoAdminDom.byId(button.getAttribute("aria-controls"));
-          button.classList.toggle(
-            "active",
-            Boolean(LeoAdminDom.one(".active", children))
-          );
-        });
-      }
-
-      function renderConnectionState(online) {
-        const stateElement = $("connection-state");
-        stateElement.replaceChildren();
-        const icon = document.createElement("i");
-        icon.className = `bi bi-circle-fill me-1 ${online ? "text-success" : "text-danger"}`;
-        icon.setAttribute("aria-hidden", "true");
-        const label = document.createElement("span");
-        label.className = "connection-label";
-        label.textContent = t(online ? "online" : "offline");
-        stateElement.append(icon, label);
-      }
-
       const on = (selector, eventName, handler) => jQuery(selector).on(eventName, handler);
-      on("#management-action-form", "submit", submitManagementAction);
+      on("#management-action-form", "submit", event => managementActions.submit(event));
       const resizeEnterpriseChatInput = () => {
         const input = $("enterprise-chat-input");
         if (!input) return;
@@ -6570,12 +6405,12 @@
       jQuery(document).on("click", "[data-user-role-option]", function () {
         setRole(this.dataset.userRoleOption);
       });
-      on("#sidebar-toggle", "click", () => setSidebarOpen(true));
-      on("#sidebar-close", "click", () => setSidebarOpen(false));
+      on("#sidebar-toggle", "click", () => sidebarController.setOpen(true));
+      on("#sidebar-close", "click", () => sidebarController.setOpen(false));
       on("#sidebar-collapse", "click", () =>
-        setSidebarCompact(!state.sidebarCompact)
+        sidebarController.setCompact(!state.sidebarCompact)
       );
-      on("#sidebar-backdrop", "click", () => setSidebarOpen(false));
+      on("#sidebar-backdrop", "click", () => sidebarController.setOpen(false));
       jQuery("#identity-modal").on("shown.bs.modal", function () {
         renderIdentityAccess();
         jQuery(this).find(".btn-close").trigger("focus");
@@ -6596,7 +6431,7 @@
       });
       on(document, "keydown", event => {
         if (event.key === "Escape" && $("sidebar").classList.contains("show")) {
-          setSidebarOpen(false);
+          sidebarController.setOpen(false);
           $("sidebar-toggle").focus();
         }
       });
@@ -6614,17 +6449,17 @@
         tabs[target].focus();
         showView(tabs[target].dataset.view);
       });
-      on(window, "online", () => renderConnectionState(true));
-      on(window, "offline", () => renderConnectionState(false));
+      on(window, "online", () => sidebarController.renderConnectionState(true));
+      on(window, "offline", () => sidebarController.renderConnectionState(false));
       window.LEO_UI_LANGUAGE = state.language;
       applyStaticTranslations();
       applyRoleAccess();
-      setSidebarCompact(state.sidebarCompact, false);
-      const sidebar = $("sidebar");
-      if (sidebar && typeof MutationObserver === "function") {
+      sidebarController.setCompact(state.sidebarCompact, false);
+      const sidebarElement = $("sidebar");
+      if (sidebarElement && typeof MutationObserver === "function") {
         new MutationObserver(
-          () => refreshSidebarTooltipElements(t, state.sidebarCompact)
-        ).observe(sidebar, {
+          () => sidebarController.refreshTooltipElements()
+        ).observe(sidebarElement, {
           childList: true,
           subtree: true
         });

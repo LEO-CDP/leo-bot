@@ -761,7 +761,19 @@
 <template id="dashboard-template-detail-item">
   <div class="detail-item">
     <span class="detail-item-label"><i class="bi {{icon}} me-1" aria-hidden="true"></i>{{label}}</span>
-    <div class="detail-item-value">{{value}}</div>
+    {{#if responsibleTeam}}
+      <select class="form-select responsible-team-detail-select" aria-label="{{label}}" disabled>
+        <option selected>{{value}}</option>
+      </select>
+    {{else}}
+      {{#if ownerSubject}}
+      <select class="form-select owner-user-detail-select" aria-label="{{label}}" disabled>
+        <option selected>{{value}}</option>
+      </select>
+    {{else}}
+      <div class="detail-item-value">{{value}}</div>
+    {{/if}}
+    {{/if}}
   </div>
 </template>
 
@@ -994,7 +1006,8 @@
                 </button>
               </td>
               <td>{{legalEntity}}</td><td>{{{statusChip}}}</td><td>{{{verificationChip}}}</td>
-              <td>{{askingPrice}}</td><td>{{ownerUnit}}</td>
+              <td>{{askingPrice}}</td>
+              <td><span class="responsible-team-display"><i class="bi bi-people" aria-hidden="true"></i>{{ownerUnit}}</span></td>
               <td>
                 <div class="investment-pipeline-counts">
                   <span class="investment-pipeline-count" title="{{scenariosLabel}}" aria-label="{{scenarioCount}} {{scenariosLabel}}"><i class="bi bi-sliders" aria-hidden="true"></i>{{scenarioCount}}</span>
@@ -1463,7 +1476,16 @@
     {{#each cards}}
       <article class="knowledge-source-summary-card">
         <span class="knowledge-source-summary-icon"><i class="bi {{icon}}" aria-hidden="true"></i></span>
-        <div><small>{{label}}</small><strong>{{value}}</strong></div>
+        <div>
+          <small>{{label}}</small>
+          {{#if responsibleTeam}}
+            <select class="form-select responsible-team-detail-select" aria-label="{{label}}" disabled>
+              <option selected>{{value}}</option>
+            </select>
+          {{else}}
+            <strong>{{value}}</strong>
+          {{/if}}
+        </div>
       </article>
     {{/each}}
   </div>
@@ -1484,7 +1506,16 @@
     {{#each fields}}
       <div class="unit-detail-stat">
         <span><i class="bi {{icon}}" aria-hidden="true"></i></span>
-        <div><small>{{label}}</small><strong>{{value}}</strong></div>
+        <div>
+          <small>{{label}}</small>
+          {{#if responsibleTeam}}
+            <select class="form-select responsible-team-detail-select" aria-label="{{label}}" disabled>
+              <option selected>{{value}}</option>
+            </select>
+          {{else}}
+            <strong>{{value}}</strong>
+          {{/if}}
+        </div>
       </div>
     {{/each}}
   </div>
